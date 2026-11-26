@@ -134,9 +134,14 @@ def razcleni_ip_seznam(besedilo: str) -> frozenset:
     return frozenset(izhod)
 
 
+#: AAAA, ki vodi na naslov IPv4: ::ffff:a.b.c.d (Linux z njim poveze na IPv4) in NAT64 64:ff9b::a.b.c.d (RFC 6052).
+#: Vrsta 44 (26. 11. 2026): ime C2 z AAAA ::ffff:<naslov Feodo> je slo mimo blokade po IP (repro_f1_aaaa.py).
+_V4_V_AAAA = (b"\0" * 10 + b"\xff\xff", b"\x00\x64\xff\x9b" + b"\0" * 8)
+
+
 def naslovi4(d: bytes) -> List[str]:
-    """Naslovi IPv4 iz zapisov A (razred IN, 4 bajti) v odgovoru DNS, najvec 64 zapisov; pokvarjen odgovor vrne, kar je
-    do napake prebral (enako kot cname_cilji; TV DnsPaket.naslovi4)."""
+    """Naslovi IPv4 iz zapisov A (razred IN, 4 bajti) in iz AAAA z vgrajenim IPv4 (_V4_V_AAAA) v odgovoru DNS, najvec 64
+    zapisov; pokvarjen odgovor vrne, kar je do napake prebral (enako kot cname_cilji; TV DnsPaket.naslovi4)."""
     if len(d) < 12:
         return []
     qd, an = struct.unpack("!HH", d[4:8])
@@ -155,8 +160,8 @@ def naslovi4(d: bytes) -> List[str]:
         vrsta, razred, rdl = struct.unpack("!HH", d[k:k + 4]) + (struct.unpack("!H", d[k + 8:k + 10])[0],)
         if k + 10 + rdl > len(d):
             return izhod
-        if vrsta == 1 and razred == 1 and rdl == 4:
-            izhod.append(".".join(str(b) for b in d[k + 10:k + 14]))
+        if razred == 1 and (vrsta == 1 and rdl == 4 or vrsta == 28 and rdl == 16 and d[k + 10:k + 22] in _V4_V_AAAA):
+            izhod.append(".".join(str(b) for b in d[k + 6 + rdl:k + 10 + rdl]))
         i = k + 10 + rdl
     return izhod
 
@@ -1179,6 +1184,10 @@ class Nabor:
                 if f.read(len(cls.GLAVA)) != cls.GLAVA:
                     return None
                 n = struct.unpack("<Q", f.read(8))[0]
+                # Vrsta 44: stevilo iz datoteke brez meje je fromfile poslalo v MemoryError/OverflowError (mimo except) -
+                # Seznami() in z njim Scit se ne bi zagnal. Velikost mora ustrezati natanko n zgoscenkam in kategorijam.
+                if os.fstat(f.fileno()).st_size != len(cls.GLAVA) + 8 + 9 * n:
+                    return None
                 nabor = cls()
                 nabor.zgoscenke.fromfile(f, n)
                 nabor.kategorije.fromfile(f, n)

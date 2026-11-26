@@ -68,6 +68,17 @@ class NaborDomen(unittest.TestCase):
                 f.write(b"smeti")
             self.assertIsNone(os_scit.Nabor.nalozi(pot))
 
+    def test_nabor_nalozi_pokvarjeno_stevilo(self):
+        """Vrsta 44 (fuzzing): stevilo zapisov v glavi ne ustreza datoteki - None, ne izjema (Seznami() mora zazeti)."""
+        with tempfile.TemporaryDirectory() as m:
+            pot = os.path.join(m, "domene.bin")
+            for n in (2 ** 31, 2 ** 63 - 1, 2 ** 64 - 1, 3):
+                with open(pot, "wb") as f:
+                    f.write(os_scit.Nabor.GLAVA + struct.pack("<Q", n) + b"\x01" * 9)
+                self.assertIsNone(os_scit.Nabor.nalozi(pot), n)
+            s = os_scit.Seznami(m, prenesi_fn=lambda u, e, cas=60.0: (0, b"", ""), kljuc_fn=lambda: None)
+            self.assertEqual(len(s.nabor), 0)
+
 
 KLJUC_PREIZKUS = "a1b2c3d4e5f6a7b8c9d0e1f2"
 
@@ -1134,6 +1145,17 @@ class IpOdgovoraTest(unittest.TestCase):
         cname = bytearray(self._odgovor("a.si", ["203.0.113.9"]))
         cname[cname.index(b"\x00\x01\x00\x01\x00\x00\x00\x3c") + 1] = 5       # tip CNAME: ni naslova
         self.assertEqual(os_scit.naslovi4(bytes(cname)), [])
+
+    def test_naslovi4_v4_v_aaaa(self):
+        """Vrsta 44: AAAA ::ffff:<IPv4> in 64:ff9b::<IPv4> vodita na naslov IPv4 - sicer ime C2 obide blokado po IP."""
+        glava = b"\x00\x01\x81\x80\x00\x01\x00\x03\x00\x00\x00\x00" + _ime_dns("c2.stran.si") + b"\x00\x1c\x00\x01"
+        zapis = lambda v6: b"\xc0\x0c\x00\x1c\x00\x01\x00\x00\x00\x3c\x00\x10" + v6   # noqa: E731
+        odg = (glava + zapis(b"\0" * 10 + b"\xff\xff" + bytes([198, 51, 100, 7]))
+               + zapis(b"\x00\x64\xff\x9b" + b"\0" * 8 + bytes([203, 0, 113, 9]))
+               + zapis(b"\x20\x01\x0d\xb8" + b"\0" * 8 + bytes([198, 51, 100, 7])))        # 2001:db8::/32 ni IPv4
+        self.assertEqual(os_scit.naslovi4(odg), ["198.51.100.7", "203.0.113.9"])
+        r = os_scit.Razresevalnik(lambda i: None, lambda: [], ip_groznje=lambda a: a == "198.51.100.7")
+        self.assertTrue(r._ip_ustavi("c2.stran.si", odg))
 
     def test_razcleni_ip_seznam(self):
         b = "# komentar\n203.0.113.9\n127.0.0.1\n192.168.1.5\n8.8.8.8 # z opombo\nsmeti\n01.2.3.4\n256.1.1.1\n8.8.8.8\n"
