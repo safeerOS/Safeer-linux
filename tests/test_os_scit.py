@@ -1,4 +1,5 @@
 """Scit za Safeer OS na Linuxu: razresevalnik DNS, nabor domen, seznami (brez omrezja in brez resolvectl)."""
+import json
 import os
 import socket
 import struct
@@ -84,6 +85,8 @@ class NaborDomen(unittest.TestCase):
         """Neodvisni pregled vrsta 44: kategorija izven KATEGORIJE (IndexError v poizvedbi) in neurejene zgoscenke."""
         with tempfile.TemporaryDirectory() as m:
             pot = os.path.join(m, "domene.bin")
+            os_scit.Nabor.iz_domen([]).shrani(pot)
+            self.assertEqual(len(os_scit.Nabor.nalozi(pot)), 0)          # prazen nabor je veljaven
             os_scit.Nabor.iz_domen([("a.example", "phishing"), ("b.example", "oglasi")]).shrani(pot)
             self.assertIsNotNone(os_scit.Nabor.nalozi(pot))
             dobra = open(pot, "rb").read()
@@ -98,12 +101,20 @@ class NaborDomen(unittest.TestCase):
     def test_meta_napacne_vrste(self):
         """Fuzzing vrsta 44: seznami.json z napacnimi vrstami ne ustavi osvezevanja in ne podre stanja."""
         with tempfile.TemporaryDirectory() as m:
-            for meta in ('{"cas": "abc", "hagezi-pro": [], "urlhaus": {"domen": "x", "etag": 5}}', "[" * 100000):
+            for meta in ('{"cas": "abc", "hagezi-pro": [], "urlhaus": {"domen": "x", "etag": 5}}', "[" * 100000,
+                         '{"cas": {"etag": "a"}, "napaka": {"x": 1}, "stevenblack": {"etag": "a\\r\\nX: y"}}'):
                 with open(os.path.join(m, "seznami.json"), "w") as f:
                     f.write(meta)
                 s = os_scit.Seznami(m, prenesi_fn=lambda u, e, cas=60.0: (0, b"", ""), kljuc_fn=lambda: None)
                 self.assertGreater(s._do_naslednje(), 0)
                 self.assertIsInstance(s.stanje()["seznami"], dict)
+                self.assertNotIn("etag", s.meta.get("stevenblack", {}))
+            # veljavne vrednosti, kot jih zapise program sam, ostanejo
+            dobro = {"cas": 1790000000.5, "napaka": "", "hagezi-pro": {"etag": "W/\"ab\"", "cas": 1790000000.0, "domen": 1500},
+                     "ip-feodo": {"etag": "x", "cas": 1790000000.0}}
+            with open(os.path.join(m, "seznami.json"), "w") as f:
+                json.dump(dobro, f)
+            self.assertEqual(os_scit.Seznami(m, prenesi_fn=lambda u, e, cas=60.0: (0, b"", ""), kljuc_fn=lambda: None).meta, dobro)
 
 
 KLJUC_PREIZKUS = "a1b2c3d4e5f6a7b8c9d0e1f2"

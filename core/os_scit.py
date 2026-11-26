@@ -34,6 +34,7 @@ import bisect
 import hashlib
 import ipaddress
 import json
+import operator
 import os
 import re
 import shutil
@@ -1194,7 +1195,7 @@ class Nabor:
                 # Neodvisni pregled vrsta 44: kategorija izven KATEGORIJE je IndexError v poizvedbi (nit brez odgovora),
                 # neurejene zgoscenke tiho pokvarijo bisekcijo. Tak nabor zavrzemo - zgradi se znova iz seznamov.
                 z = nabor.zgoscenke
-                if max(nabor.kategorije, default=0) >= len(KATEGORIJE) or any(z[i] >= z[i + 1] for i in range(n - 1)):
+                if max(nabor.kategorije, default=0) >= len(KATEGORIJE) or not all(map(operator.lt, z, z[1:])):
                     return None
                 return nabor
         except (OSError, EOFError, struct.error):
@@ -1309,10 +1310,12 @@ class Seznami:
         st = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e15  # noqa: E731
         izid: dict = {}
         for k, v in (m.items() if isinstance(m, dict) else ()):
-            if k == "cas" and st(v) or k == "napaka" and isinstance(v, str):
-                izid[k] = v
+            if k in ("cas", "napaka"):
+                if st(v) if k == "cas" else isinstance(v, str):
+                    izid[k] = v
             elif isinstance(v, dict):
-                izid[k] = {p: x for p, x in v.items() if p == "etag" and isinstance(x, str) or p in ("cas", "domen") and st(x)}
+                izid[k] = {p: x for p, x in v.items() if p in ("cas", "domen") and st(x) or p == "etag" and isinstance(x, str)
+                           and len(x) <= 256 and x.isascii() and x.isprintable()}
         return izid
 
     def _zapisi_meta(self) -> None:
