@@ -140,9 +140,25 @@ def razcleni_ip_seznam(besedilo: str) -> frozenset:
 _V4_V_AAAA = (b"\0" * 10 + b"\xff\xff", b"\x00\x64\xff\x9b" + b"\0" * 8)
 
 
+def _za_imenom(d: bytes, i: int) -> Optional[int]:
+    """Odmik takoj za imenom na mestu i (oznake do 0 ali do kazalca); None za pokvarjeno ime."""
+    while i < len(d):
+        n = d[i]
+        if n == 0:
+            return i + 1
+        if n & 0xC0 == 0xC0:
+            return i + 2 if i + 1 < len(d) else None
+        if n & 0xC0:
+            return None
+        i += 1 + n
+    return None
+
+
 def naslovi4(d: bytes) -> List[str]:
-    """Naslovi IPv4 iz zapisov A (razred IN, 4 bajti) in iz AAAA z vgrajenim IPv4 (_V4_V_AAAA) v odgovoru DNS, najvec 64
-    zapisov; pokvarjen odgovor vrne, kar je do napake prebral (enako kot cname_cilji; TV DnsPaket.naslovi4)."""
+    """Naslovi IPv4 iz zapisov A (razred IN, 4 bajti) in iz AAAA z vgrajenim IPv4 (_V4_V_AAAA) v odgovoru DNS, VSI zapisi
+    odgovorov; pokvarjen odgovor vrne, kar je do napake prebral (enako kot cname_cilji; TV DnsPaket.naslovi4).
+    Vrsta 44: prej najvec 64 - naslov C2 za 64 polnili je sel skozi (repro_f6_64zapisov.py). Vsak zapis premakne odmik
+    za vsaj 11 bajtov, zato je zanka omejena z dolzino sporocila (64 KB prek TCP: ~6000 zapisov)."""
     if len(d) < 12:
         return []
     qd, an = struct.unpack("!HH", d[4:8])
@@ -153,11 +169,10 @@ def naslovi4(d: bytes) -> List[str]:
             return []
         i = r[1] + 4
     izhod: List[str] = []
-    for _ in range(min(an, 64)):
-        r = _ime_odgovora(d, i)
-        if r is None or r[1] + 10 > len(d):
+    for _ in range(an):
+        k = _za_imenom(d, i)       # ime lastnika ni pomembno: preskok brez sledenja kazalcem (delo ~ dolzina sporocila)
+        if k is None or k + 10 > len(d):
             return izhod
-        k = r[1]
         vrsta, razred, rdl = struct.unpack("!HH", d[k:k + 4]) + (struct.unpack("!H", d[k + 8:k + 10])[0],)
         if k + 10 + rdl > len(d):
             return izhod

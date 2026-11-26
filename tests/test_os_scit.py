@@ -1183,6 +1183,18 @@ class IpOdgovoraTest(unittest.TestCase):
         cname[cname.index(b"\x00\x01\x00\x01\x00\x00\x00\x3c") + 1] = 5       # tip CNAME: ni naslova
         self.assertEqual(os_scit.naslovi4(bytes(cname)), [])
 
+    def test_naslovi4_za_64_zapisi(self):
+        """Vrsta 44: naslov C2 za 300 polnili (prej je bilo prebranih samo prvih 64 zapisov)."""
+        polnila = ["192.0.%d.%d" % (2 + i // 250, i % 250) for i in range(300)]
+        odg = self._odgovor("c2.stran.si", [])          # glava z 0 odgovori; zapise in stevilo dodamo sami (> 255)
+        odg = odg[:6] + struct.pack("!H", 301) + odg[8:] + b"".join(
+            b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + bytes(int(x) for x in a.split("."))
+            for a in polnila + ["198.51.100.7"])
+        self.assertEqual(os_scit.naslovi4(odg)[-1], "198.51.100.7")
+        self.assertEqual(len(os_scit.naslovi4(odg)), 301)
+        r = os_scit.Razresevalnik(lambda i: None, lambda: [], ip_groznje=lambda a: a == "198.51.100.7")
+        self.assertTrue(r._ip_ustavi("c2.stran.si", odg))
+
     def test_naslovi4_v4_v_aaaa(self):
         """Vrsta 44: AAAA ::ffff:<IPv4> in 64:ff9b::<IPv4> vodita na naslov IPv4 - sicer ime C2 obide blokado po IP."""
         glava = b"\x00\x01\x81\x80\x00\x01\x00\x03\x00\x00\x00\x00" + _ime_dns("c2.stran.si") + b"\x00\x1c\x00\x01"
