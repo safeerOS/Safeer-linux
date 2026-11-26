@@ -72,12 +72,38 @@ class NaborDomen(unittest.TestCase):
         """Vrsta 44 (fuzzing): stevilo zapisov v glavi ne ustreza datoteki - None, ne izjema (Seznami() mora zazeti)."""
         with tempfile.TemporaryDirectory() as m:
             pot = os.path.join(m, "domene.bin")
-            for n in (2 ** 31, 2 ** 63 - 1, 2 ** 64 - 1, 3):
+            for n in (3, 2 ** 31, 2 ** 63 - 1, 2 ** 64 - 1):
                 with open(pot, "wb") as f:
                     f.write(os_scit.Nabor.GLAVA + struct.pack("<Q", n) + b"\x01" * 9)
                 self.assertIsNone(os_scit.Nabor.nalozi(pot), n)
+            # zadnja datoteka ima n = 2**64-1: Seznami() se zazene s praznim naborom
             s = os_scit.Seznami(m, prenesi_fn=lambda u, e, cas=60.0: (0, b"", ""), kljuc_fn=lambda: None)
             self.assertEqual(len(s.nabor), 0)
+
+    def test_nabor_nalozi_pokvarjena_vsebina(self):
+        """Neodvisni pregled vrsta 44: kategorija izven KATEGORIJE (IndexError v poizvedbi) in neurejene zgoscenke."""
+        with tempfile.TemporaryDirectory() as m:
+            pot = os.path.join(m, "domene.bin")
+            os_scit.Nabor.iz_domen([("a.example", "phishing"), ("b.example", "oglasi")]).shrani(pot)
+            self.assertIsNotNone(os_scit.Nabor.nalozi(pot))
+            dobra = open(pot, "rb").read()
+            glava = len(os_scit.Nabor.GLAVA) + 8
+            slaba_kat = dobra[:-1] + bytes([len(os_scit.KATEGORIJE)])
+            neurejena = dobra[:glava] + dobra[glava + 8:glava + 16] + dobra[glava:glava + 8] + dobra[glava + 16:]
+            for vsebina in (slaba_kat, neurejena):
+                with open(pot, "wb") as f:
+                    f.write(vsebina)
+                self.assertIsNone(os_scit.Nabor.nalozi(pot))
+
+    def test_meta_napacne_vrste(self):
+        """Fuzzing vrsta 44: seznami.json z napacnimi vrstami ne ustavi osvezevanja in ne podre stanja."""
+        with tempfile.TemporaryDirectory() as m:
+            for meta in ('{"cas": "abc", "hagezi-pro": [], "urlhaus": {"domen": "x", "etag": 5}}', "[" * 100000):
+                with open(os.path.join(m, "seznami.json"), "w") as f:
+                    f.write(meta)
+                s = os_scit.Seznami(m, prenesi_fn=lambda u, e, cas=60.0: (0, b"", ""), kljuc_fn=lambda: None)
+                self.assertGreater(s._do_naslednje(), 0)
+                self.assertIsInstance(s.stanje()["seznami"], dict)
 
 
 KLJUC_PREIZKUS = "a1b2c3d4e5f6a7b8c9d0e1f2"
@@ -1154,6 +1180,12 @@ class IpOdgovoraTest(unittest.TestCase):
                + zapis(b"\x00\x64\xff\x9b" + b"\0" * 8 + bytes([203, 0, 113, 9]))
                + zapis(b"\x20\x01\x0d\xb8" + b"\0" * 8 + bytes([198, 51, 100, 7])))        # 2001:db8::/32 ni IPv4
         self.assertEqual(os_scit.naslovi4(odg), ["198.51.100.7", "203.0.113.9"])
+        # negativno: razred ni IN, delna predpona ::ffff:, AAAA dolzine 4
+        ch = bytearray(glava[:7] + b"\x02" + glava[8:] + zapis(b"\0" * 10 + b"\xff\xff" + bytes([198, 51, 100, 7])).replace(
+            b"\x00\x1c\x00\x01\x00\x00", b"\x00\x1c\x00\x03\x00\x00", 1) + zapis(b"\0" * 11 + b"\xff" + bytes([198, 51, 100, 7])))
+        self.assertEqual(os_scit.naslovi4(bytes(ch)), [])
+        kratek = glava[:7] + b"\x01" + glava[8:] + b"\xc0\x0c\x00\x1c\x00\x01\x00\x00\x00\x3c\x00\x04" + bytes([198, 51, 100, 7])
+        self.assertEqual(os_scit.naslovi4(kratek), [])
         r = os_scit.Razresevalnik(lambda i: None, lambda: [], ip_groznje=lambda a: a == "198.51.100.7")
         self.assertTrue(r._ip_ustavi("c2.stran.si", odg))
 

@@ -1191,6 +1191,11 @@ class Nabor:
                 nabor = cls()
                 nabor.zgoscenke.fromfile(f, n)
                 nabor.kategorije.fromfile(f, n)
+                # Neodvisni pregled vrsta 44: kategorija izven KATEGORIJE je IndexError v poizvedbi (nit brez odgovora),
+                # neurejene zgoscenke tiho pokvarijo bisekcijo. Tak nabor zavrzemo - zgradi se znova iz seznamov.
+                z = nabor.zgoscenke
+                if max(nabor.kategorije, default=0) >= len(KATEGORIJE) or any(z[i] >= z[i + 1] for i in range(n - 1)):
+                    return None
                 return nabor
         except (OSError, EOFError, struct.error):
             return None
@@ -1297,9 +1302,18 @@ class Seznami:
         try:
             with open(self._meta_pot(), encoding="utf-8") as f:
                 m = json.load(f)
-            return m if isinstance(m, dict) else {}
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return {}
+        # Fuzzing vrsta 44: napacna vrsta ({"cas": "x"}, seznam namesto slovarja) je v _do_naslednje ustavila nit
+        # osvezevanja za vedno in podrla stanje(); obdrzimo samo vrednosti z vrsto, ki jo koda bere.
+        st = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e15  # noqa: E731
+        izid: dict = {}
+        for k, v in (m.items() if isinstance(m, dict) else ()):
+            if k == "cas" and st(v) or k == "napaka" and isinstance(v, str):
+                izid[k] = v
+            elif isinstance(v, dict):
+                izid[k] = {p: x for p, x in v.items() if p == "etag" and isinstance(x, str) or p in ("cas", "domen") and st(x)}
+        return izid
 
     def _zapisi_meta(self) -> None:
         from core import shramba_json
