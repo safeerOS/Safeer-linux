@@ -1280,6 +1280,20 @@ class CnameTest(unittest.TestCase):
         lazno = bytearray(odg); lazno[6:8] = b"\xff\xff"
         self.assertEqual(os_scit.cname_cilji(bytes(lazno)), ["trk.sledilec.net"])
 
+    def test_cname_za_64_zapisi(self):
+        """Vrsta 44: CNAME na sledilca za 100 zapisi A (prej so bili prebrani samo prvi 64); najvec 64 ciljev."""
+        d = bytearray(b"\x00\x01\x81\x80\x00\x01" + struct.pack("!H", 101) + b"\x00\x00\x00\x00")
+        d += _ime_dns("stat.stran.si") + b"\x00\x01\x00\x01"
+        d += b"".join(b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\xc0\x00\x02" + bytes([i]) for i in range(100))
+        cilj = _ime_dns("trk.sledilec.net")
+        d += b"\xc0\x0c\x00\x05\x00\x01\x00\x00\x00\x3c\x00" + bytes([len(cilj)]) + cilj
+        self.assertEqual(os_scit.cname_cilji(bytes(d)), ["trk.sledilec.net"])
+        r = os_scit.Razresevalnik(lambda i: "oglasi" if i.endswith("sledilec.net") else None, lambda: [])
+        self.assertTrue(r._cname_ustavi("stat.stran.si", bytes(d)))
+        mnogo = bytearray(b"\x00\x01\x81\x80\x00\x01" + struct.pack("!H", 200) + b"\x00\x00\x00\x00")
+        mnogo += _ime_dns("a.si") + b"\x00\x01\x00\x01" + (b"\xc0\x0c\x00\x05\x00\x01\x00\x00\x00\x3c\x00\x02\xc0\x0c") * 200
+        self.assertEqual(len(os_scit.cname_cilji(bytes(mnogo))), 64)
+
     def test_razresevalnik_ustavi_prikrit_sledilec(self):
         r = os_scit.Razresevalnik(lambda i: "oglasi" if i.endswith("sledilec.net") else None, lambda: [])
         odg = self._odgovor()

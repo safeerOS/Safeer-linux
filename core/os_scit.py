@@ -385,8 +385,10 @@ def _ime_odgovora(d: bytes, i: int) -> Optional[Tuple[str, int]]:
 
 
 def cname_cilji(d: bytes) -> List[str]:
-    """Cilji zapisov CNAME v odgovoru DNS (najvec 64 zapisov). Lastnik 9. 11. 2026: Scit kot Pi-hole preveri verigo
-    CNAME - sledilec, skrit pod poddomeno strani (stat.stran.si CNAME sledilec.net), se ustavi, ce je cilj na seznamu."""
+    """Cilji zapisov CNAME v odgovoru DNS (najvec 64 ciljev). Lastnik 9. 11. 2026: Scit kot Pi-hole preveri verigo
+    CNAME - sledilec, skrit pod poddomeno strani (stat.stran.si CNAME sledilec.net), se ustavi, ce je cilj na seznamu.
+    Vrsta 44: pregledajo se vsi zapisi (prej prvih 64 - CNAME za 64 polnili je sel skozi); ime lastnika se samo preskoci
+    (_za_imenom), meja 64 velja za cilje, ki jih klicatelj preveri na seznamu."""
     if len(d) < 12:
         return []
     qd, an = struct.unpack("!HH", d[4:8])
@@ -398,11 +400,10 @@ def cname_cilji(d: bytes) -> List[str]:
             return []
         i = r[1] + 4
     izhod: List[str] = []
-    for _ in range(min(an, 64)):
-        r = _ime_odgovora(d, i)
-        if r is None or r[1] + 10 > len(d):
+    for _ in range(an):
+        k = _za_imenom(d, i)
+        if k is None or k + 10 > len(d) or len(izhod) >= 64:
             return izhod
-        k = r[1]
         vrsta, rdl = struct.unpack("!H", d[k:k + 2])[0], struct.unpack("!H", d[k + 8:k + 10])[0]
         if k + 10 + rdl > len(d):
             return izhod
