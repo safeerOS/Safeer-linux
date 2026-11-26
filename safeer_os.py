@@ -5764,9 +5764,12 @@ class SafeerOS(Gtk.Application):
         return {"ok": True, "plank": bool(vrsta), "vecNastavitev": vrsta == "plank", "programi": programi}
 
     def _ikona(self, ime: str) -> str:
-        if ime not in self._ikone:
+        # Prazen izid ne v spomin: ikona nastane lahko kasneje (nova icon-theme.cache po namestitvi, testni PC 26. 11.).
+        if not self._ikone.get(ime):
             pot = os_programi.pot_ikone(ime)
-            self._ikone[ime] = ("file://" + GLib.uri_escape_string(pot, "/", False)) if pot else ""
+            if not pot:
+                return ""
+            self._ikone[ime] = "file://" + GLib.uri_escape_string(pot, "/", False)
         return self._ikone[ime]
 
     def _zazeni_vnos(self, pot: str) -> bool:
