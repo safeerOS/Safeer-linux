@@ -27,10 +27,18 @@ stage {
   color: #eaf2ff;
   background-color: rgba(16, 24, 39, 0.88);
 }
-.panel-top    { box-shadow: 0 1px rgba(183, 216, 255, 0.13); }
+.panel-top    { box-shadow: 0 1px rgba(183, 216, 255, 0.13); margin-top: 3px; }
 .panel-bottom { box-shadow: 0 -1px rgba(183, 216, 255, 0.13); }
 .panel-left   { box-shadow: 1px 0 rgba(183, 216, 255, 0.13); }
 .panel-right  { box-shadow: -1px 0 rgba(183, 216, 255, 0.13); }
+
+#panelLeft {
+  padding-left: 30px;
+}
+
+#panelRight {
+  padding-right: 30px;
+}
 
 .applet-box {
   color: #d5e6fa;

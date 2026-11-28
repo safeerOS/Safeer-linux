@@ -845,6 +845,7 @@ class Namizje:
             return
         z = QGuiApplication.primaryScreen()
         robovi = robovi_delovnega_obmocja(z.geometry(), z.availableGeometry())
+        robovi["robZgoraj"] = max(robovi.get("robZgoraj", 0), 50)
         if not hasattr(self, "_dock_rob"):
             try:
                 from core import os_dock
