@@ -317,6 +317,8 @@ _GPU: Dict[str, bool] = {}
 _GPU_ODPOVED = "odpoved"
 #: Pomanjsava na graficni (enaka v preizkusu in v seji): izmerjeno 10. 10. 2026 - glej ukaz_ffmpeg.
 SCALE_VAAPI = "scale_vaapi={sirina}:{visina}:format=nv12:mode=default"
+BSF_H264 = "h264_metadata=aud=insert:video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
+BSF_HEVC = "hevc_metadata=aud=insert:video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
 
 
 def gpu_vklopljena() -> bool:
@@ -524,14 +526,23 @@ def ukaz_ffmpeg(display: str, sirina: int, visina: int, izvor_sirina: int, izvor
         u += ["-vaapi_device", vaapi,
               "-vf", filter_slike,
               "-c:v", "hevc_vaapi" if hevc else "h264_vaapi", "-profile:v", "main" if hevc else "high",
+              "-color_range", "pc",
+              "-colorspace", "bt709",
+              "-color_primaries", "bt709",
+              "-color_trc", "bt709",
               "-rc_mode", "CQP", "-qp", str(qp)]
     else:
-        u += ["-vf", f"{filter_lestvica}format=yuv420p",
+        u += ["-vf", f"{filter_lestvica}scale=in_range=full:out_range=full,format=yuv420p" if filter_lestvica else "scale=in_range=full:out_range=full,format=yuv420p",
               "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-profile:v", "high",
+              "-color_range", "pc",
+              "-colorspace", "bt709",
+              "-color_primaries", "bt709",
+              "-color_trc", "bt709",
               "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", "1M"]
     # Brez B-slik in z rednim kljucnim okvirjem: televizor se lahko prikljuci hitro,
     # izguba paketa pa se popravi v eni sekundi.
     u += ["-g", str(gop if gop > 0 else max(1, fps)), "-bf", "0", "-flags", "+low_delay",
+          "-bsf:v", BSF_HEVC if hevc else BSF_H264,
           "-f", "hevc" if hevc else "h264", "-"]
     return u
 
