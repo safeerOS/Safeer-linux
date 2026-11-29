@@ -11,7 +11,7 @@ Rectangle {
     width: Math.min(koren.px(420), koren.width - 2 * koren.rob)
     height: Math.min(vsebina.implicitHeight + 28, koren.height - y - koren.rob)
     radius: 16
-    color: koren.plosca(koren.prosojnostPlosc)
+    color: koren.plosca(Math.max(0.96, koren.prosojnostPlosc))
     border.width: 1; border.color: koren.crta(0.12)
     Accessible.role: Accessible.Pane
     Accessible.name: koren.t("zasloniNaslov")
