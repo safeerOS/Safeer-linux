@@ -2,6 +2,7 @@
 # Safeer OS: podaljsani (navidezni) zaslon prek evdi 1.15.1. Zazeni ENKRAT kot root (pkexec/sudo).
 # Po tem navidezni monitor dodaja in odstranjuje navaden uporabnik, brez gesla in brez pogovornih oken.
 # Secure Boot mora biti izklopljen (mokutil --sb-state); MOK kljuca ne uporabljamo.
+# Argument 2 (neobvezno): pot do libevdi.so.1.15.1 iz istega izvora; namesti se v /usr/local/lib (ldconfig), da jo odjemalec najde.
 # Argument 1: pot do evdi.ko (upstream DisplayLink/evdi v1.15.1, ne paket Ubuntu 1.14.2 - ta se na jedru 7.x ne prevede).
 set -eu
 KO="${1:?pot do evdi.ko}"
@@ -11,6 +12,11 @@ MAPA="/lib/modules/$(uname -r)/extra"
 mkdir -p "$MAPA"
 install -m644 "$KO" "$MAPA/evdi.ko"
 depmod -a
+if [ -n "${2:-}" ]; then
+    install -m644 "$2" /usr/local/lib/libevdi.so.1.15.1
+    ln -sf libevdi.so.1.15.1 /usr/local/lib/libevdi.so.1
+    ldconfig
+fi
 printf 'drm_kms_helper\ndrm_ttm_helper\nevdi\n' > /etc/modules-load.d/safeer-evdi.conf
 printf 'options evdi initial_device_count=0\n' > /etc/modprobe.d/safeer-evdi.conf
 # sysfs add/remove_all: pisanje za skupino aktivnega uporabnika (ob zagonu modula)
