@@ -104,5 +104,8 @@ class NavideznZaslon:
             except subprocess.TimeoutExpired:
                 self.proces.kill()
             self.proces = None
-        self._pisi(SYS_REMOVE_ALL, "1")
+        # Naprave odstranimo samo, ce je ta primerek res naredil izhod: sicer bi remove_all podrl monitor, ki ga drzi
+        # drug proces (29. 11. 2026: preizkusna skripta je ugasnila razsirjeni zaslon uporabnika).
+        if self.izhod:
+            self._pisi(SYS_REMOVE_ALL, "1")
         self.izhod = None

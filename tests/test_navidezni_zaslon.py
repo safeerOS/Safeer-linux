@@ -112,3 +112,11 @@ class PodaljsanTest(unittest.TestCase):
             m = lz._deljeni_monitor("DVI-I-1-1")
             self.assertEqual((m["ime"], m["x"], m["sirina"]), ("DVI-I-1-1", 1440, 1920))
             self.assertEqual(lz._deljeni_monitor("ni-takega")["ime"], "VGA-1")   # ni monitorja: primarni
+
+
+class TujMonitorTest(unittest.TestCase):
+    def test_ustavitev_brez_lastnega_izhoda_ne_odstrani_tujih_naprav(self):
+        klici = []
+        n = nz.NavideznZaslon(["x"], zazeni=lambda u: "", pisi=lambda p, v: klici.append((p, v)), spi=lambda s: None)
+        n.ustavi()
+        self.assertEqual(klici, [])
