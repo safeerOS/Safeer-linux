@@ -9,6 +9,7 @@ Rectangle {
     property bool povezan: false
     property bool podaljsanNalozen: false
     property bool podaljsanAktiven: false
+    property var razp: ({ vec: false, nacin: "en_zaslon" })
     visible: false
     width: Math.min(koren.px(420), koren.width - 2 * koren.rob)
     height: Math.min(vsebina.implicitHeight + 28, koren.height - y - koren.rob)
@@ -26,6 +27,7 @@ Rectangle {
             zasloni.povezan = !!(r && r.ok)
             zasloni.prostori = (r && r.prostori) || []
         })
+        koren.klic("zaslonRazporeditev", ["stanje"], function (r) { if (r && r.ok) zasloni.razp = r })
         koren.klic("navideznZaslon", ["stanje"], function (r) {
             zasloni.podaljsanNalozen = !!(r && r.nalozen)
             zasloni.podaljsanAktiven = !!(r && r.aktiven)
@@ -40,6 +42,11 @@ Rectangle {
             })
         }, function () { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo")) })
     }
+    function razporedi(nacin) {
+        koren.klic("zaslonRazporeditev", ["nastavi", nacin], function (r) {
+            if (!r || !r.ok) koren.obvesti(koren.t("zasloniRazpNiUspela")); else zasloni.razp = r
+        }, function () { koren.obvesti(koren.t("zasloniRazpNiUspela")) })
+    }
     function podaljsaj() {
         koren.klic("navideznZaslon", [zasloni.podaljsanAktiven ? "izklop" : "vklop"], function (r) {
             if (!r || !r.ok) koren.obvesti(koren.t("zasloniPodaljsajNiUspelo"))
@@ -53,6 +60,17 @@ Rectangle {
         id: vsebina
         x: 14; y: 14; width: parent.width - 28; spacing: 8
         Text { text: koren.t("zasloniNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
+        // Dva fizicna zaslona (HDMI): prvi je glavni, uporabnik izbere podvojen ali razsirjen drugi zaslon (kot Win+P).
+        Column {
+            visible: zasloni.razp.vec; width: parent.width; spacing: 6
+            Text { text: koren.t("zasloniFizicni"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+            Row {
+                spacing: 6
+                Cip { objectName: "gumbRazpPodvojeno"; besedilo: koren.t("zasloniPodvoji") + (zasloni.razp.nacin === "podvojeno" ? " ✓" : ""); onKlik: zasloni.razporedi("podvojeno") }
+                Cip { objectName: "gumbRazpRazsirjeno"; besedilo: koren.t("zasloniPodaljsajNa") + (zasloni.razp.nacin === "razsirjeno" ? " ✓" : ""); onKlik: zasloni.razporedi("razsirjeno") }
+                Cip { objectName: "gumbRazpSamoPrvi"; besedilo: koren.t("zasloniSamoPrvi") + (zasloni.razp.nacin === "samo_prvi" ? " ✓" : ""); onKlik: zasloni.razporedi("samo_prvi") }
+            }
+        }
         Cip { objectName: "gumbPodaljsaj"; visible: zasloni.podaljsanNalozen
               besedilo: koren.t(zasloni.podaljsanAktiven ? "zasloniPodaljsajIzklop" : "zasloniPodaljsaj")
               onKlik: zasloni.podaljsaj() }

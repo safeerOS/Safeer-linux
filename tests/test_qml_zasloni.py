@@ -8,7 +8,7 @@ import pytest
 
 KOREN = Path(__file__).resolve().parent.parent
 QML = KOREN / "assets" / "os" / "qml"
-KLJUCI = ("zasloniGumb", "zasloniNaslov", "zasloniPrazno", "zasloniBrezPovezave", "zasloniNiUspelo", "zasloniNamizje", "zasloniPodaljsaj", "zasloniPodaljsajIzklop", "zasloniPodaljsajNiUspelo", "zasloniPodaljsajNa", "zasloniPodvoji")
+KLJUCI = ("zasloniGumb", "zasloniNaslov", "zasloniPrazno", "zasloniBrezPovezave", "zasloniNiUspelo", "zasloniNamizje", "zasloniPodaljsaj", "zasloniPodaljsajIzklop", "zasloniPodaljsajNiUspelo", "zasloniPodaljsajNa", "zasloniPodvoji", "zasloniSamoPrvi", "zasloniRazpNiUspela", "zasloniFizicni")
 
 
 def test_cip_zasloni_je_viden_v_vrstici_cipov():
@@ -24,7 +24,7 @@ def test_cip_zasloni_je_viden_v_vrstici_cipov():
 def test_plosca_uporablja_obstojece_metode_mostu():
     plosca = (QML / "Zasloni.qml").read_text(encoding="utf-8")
     klici = set(re.findall(r'koren\.klic\("(\w+)"', plosca))
-    assert klici == {"prostori", "prostorOdpri", "navideznZaslon"}
+    assert klici == {"prostori", "prostorOdpri", "navideznZaslon", "zaslonRazporeditev"}
     os_py = (KOREN / "safeer_os.py").read_text(encoding="utf-8")
     for metoda in klici:
         assert f'"{metoda}": lambda' in os_py

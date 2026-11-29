@@ -5136,6 +5136,7 @@ class SafeerOS(Gtk.Application):
             "prostorNovoNamizje": lambda: _lokalna_namizja().dodaj(),
             "prostoriRob": lambda: self._prostori_rob(a[0] if a else None),
             # Podaljsani zaslon (evdi): stanje / vklop / izklop; izklop najprej xrandr --off (core/navidezni_zaslon.py).
+            "zaslonRazporeditev": lambda: self._zaslon_razporeditev(str(a[0]) if a else "stanje", str(a[1]) if len(a) > 1 else ""),
             "navideznZaslon": lambda: self._navidezni_zaslon(str(a[0]) if a else "stanje", str(a[1]) if len(a) > 1 else ""),
             "namizjeZaslon": lambda: self._namizje_zaslon(a[0] if a else None),
             "odjava": lambda: control_dejanje("odjava"),
@@ -8452,6 +8453,14 @@ class SafeerOS(Gtk.Application):
         return {"ok": bool(izid.get("ok")), "koda": str(izid.get("koda") or ""),
                 "prostori": link_prostori.prostori(nove, zive), "namizja": _lokalna_namizja().seznam(),
                 "najvec_namizij": os_delovni_prostori.NAJVEC_NAMIZIJ, "rob": bool(self.shramba.get("prostori_rob", False))}
+
+    def _zaslon_razporeditev(self, dejanje: str, nacin: str = "") -> dict:
+        """Fizicni zasloni racunalnika: stanje ali nastavitev podvoji / razsiri / samo prvi (core/razporeditev_zaslonov.py)."""
+        from core import razporeditev_zaslonov
+        try:
+            return razporeditev_zaslonov.nastavi(nacin) if dejanje == "nastavi" else razporeditev_zaslonov.stanje()
+        except Exception as e:
+            return {"ok": False, "koda": type(e).__name__}
 
     def _navidezni_zaslon(self, dejanje: str, naprava: str = "") -> dict:
         """Podaljsani zaslon (evdi): "stanje" | "vklop" | "izklop". Vklop traja do 8 s (ne na glavni niti); modul mora
