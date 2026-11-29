@@ -64,6 +64,55 @@ def _win_skrivnosti():
     return skrivnosti
 
 
+#: Zrcalo skrivnosti (Linux): kopija vrednosti iz sistemske zbirke v datoteki samo za lastnika (0600). Lastnik 29. 11. 2026:
+#: zbirka gesel se po samodejni prijavi ne sme zakleniti in filmi ne smejo obstati (ni_toka); brez zrcala je po vsakem
+#: zagonu s samodejno prijavo ključe (TorBox, Usenet, dodatki) mogoče prebrati šele po ročnem odklepu zbirke.
+ZRCALO_POT: Optional[str] = None
+
+
+def _zrcalo_pot() -> str:
+    if ZRCALO_POT:
+        return ZRCALO_POT
+    osnova = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(osnova, "safeer-os", "media", "zrcalo-skrivnosti.json")
+
+
+def _zrcalo_beri() -> dict:
+    try:
+        with open(_zrcalo_pot(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _zrcalo_pisi(d: dict) -> None:
+    pot = _zrcalo_pot()
+    try:
+        os.makedirs(os.path.dirname(pot), exist_ok=True)
+        tmp = pot + ".%d.tmp" % os.getpid()
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, pot)
+    except OSError:
+        pass        # zrcalo je pomoč: brez njega ostane samo sistemska zbirka
+
+
+def _zrcalo_shrani(oznaka: str, geslo: str) -> None:
+    d = _zrcalo_beri()
+    if d.get(oznaka) != geslo:
+        d[oznaka] = geslo
+        _zrcalo_pisi(d)
+
+
+def _zrcalo_pozabi(oznaka: str) -> None:
+    d = _zrcalo_beri()
+    if oznaka in d:
+        del d[oznaka]
+        _zrcalo_pisi(d)
+
+
 def skrij(skrivnost: str) -> str:
     """Geslo ali zeton shrani v zbirko skrivnosti in vrne oznako zanj. Prazno ostane prazno (dodatki nimajo gesla)."""
     if not skrivnost:
@@ -81,6 +130,7 @@ def skrij(skrivnost: str) -> str:
     if not Secret.password_store_sync(shema, {"id": oznaka}, Secret.COLLECTION_DEFAULT, "Safeer OS – medijski strežnik",
                                       skrivnost, None):
         raise RuntimeError("Gesla ni bilo mogoče shraniti.")
+    _zrcalo_shrani(oznaka, skrivnost)
     return "zbirka:" + oznaka
 
 
@@ -99,9 +149,16 @@ def razkrij(vrednost: str) -> str:
         raise RuntimeError("Zbirka skrivnosti ni na voljo.")
     Secret, shema = z
     atributi = {"id": vrednost[len("zbirka:"):]}
+    oznaka = atributi["id"]
     geslo = Secret.password_lookup_sync(shema, atributi, None)
+    if geslo is not None:
+        _zrcalo_shrani(oznaka, geslo)       # naslednji zagon z zaklenjeno zbirko ne sme ostati brez kljuca
+        return geslo
+    geslo = _zrcalo_beri().get(oznaka)      # zaklenjena zbirka: najprej zrcalo (brez poziva za geslo)
     if geslo is None and _odkleni_zbirko(Secret):
         geslo = Secret.password_lookup_sync(shema, atributi, None)
+        if geslo is not None:
+            _zrcalo_shrani(oznaka, geslo)
     if geslo is None:
         raise RuntimeError("Gesla ni v zbirki skrivnosti.")
     return geslo
@@ -128,6 +185,7 @@ def pozabi(vrednost: str) -> None:
     if sys.platform == "win32":
         _win_skrivnosti().pozabi(_PREDPONA_WIN + vrednost[len("zbirka:"):])
         return
+    _zrcalo_pozabi(vrednost[len("zbirka:"):])
     z = _zbirka()
     if z is not None:
         try:
