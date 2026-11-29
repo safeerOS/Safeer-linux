@@ -1661,6 +1661,8 @@ class Katalog:
         # ["id", {"p2p": true}]: uporabnik je na strani izbral »Predvajaj neposredno« (naslov IP v roju, os_media.resolve).
         p2p = len(a) > 1 and isinstance(a[1], dict) and a[1].get("p2p") is True
         item = self.mc.resolve(ident, p2p=True) if p2p else self.mc.resolve(ident)
+        if not item:
+            item = self._razresi_iz_zgodovine(ident, p2p)      # »Nadaljuj«, priljubljeni: kartice ni vec v katalogu
         uporabi = getattr(self.mc, "uporabi_izbiro", None)
         if uporabi is not None:
             item = uporabi(item)            # rocno izbrana razlicica (podrobnosti) najprej
@@ -1670,6 +1672,39 @@ class Katalog:
             print("[SafeerMedia] vnosa ni mogoce razresiti", file=sys.stderr, flush=True)
             return None
         return self._predvajaj_razresen(item, ident, moja)
+
+    def _opis_shranjenega(self, ident: str) -> dict:
+        """Opis vnosa, ki ga je Safeer shranil ob predvajanju ali priljubljeni (naslov, vrsta, leto)."""
+        najden = self.police.kljuc_za_id(ident)
+        if najden:
+            return dict(najden[1])
+        for x in self.police.priljubljene():
+            m = x.get("m") if isinstance(x, dict) else None
+            if isinstance(m, dict) and m.get("id") == ident:
+                return dict(m)
+        return {}
+
+    def _razresi_iz_zgodovine(self, ident: str, p2p: bool = False) -> Optional[dict]:
+        """Shranjen film ali serija (Nadaljuj z gledanjem, priljubljeni), ki ga katalog po zagonu nima (kartica je bila
+        samo v pomnilniku): isti naslov poiscemo v katalogu (id, sicer naslov in leto) in razresimo. Testni PC
+        29. 11. 2026: 2 od 4 shranjenih filmov »vnosa ni mogoce razresiti«, Predvajaj in Nadaljuj nista naredila nic."""
+        try:
+            m = self._opis_shranjenega(ident)
+            naslov, vrsta = str(m.get("naslov") or "").strip(), str(m.get("vrsta") or "")
+            if not naslov or vrsta not in ("film", "serija"):
+                return None
+            vnosi = [v for v in (self.mc.catalog(query=naslov, kind=vrsta).get("vnosi") or []) if isinstance(v, dict)]
+            leto = str(m.get("leto") or "")
+            najden = next((v for v in vnosi if v.get("id") == ident), None)
+            if najden is None:
+                najden = next((v for v in vnosi if str(v.get("naslov") or "").casefold() == naslov.casefold()
+                               and v.get("vrsta") == vrsta and (not leto or str(v.get("leto") or "") == leto)), None)
+            if not najden or not najden.get("id"):
+                return None
+            return self.mc.resolve(najden["id"], p2p=True) if p2p else self.mc.resolve(najden["id"])
+        except Exception as e:  # noqa: BLE001 - iskanje ne sme podreti predvajanja
+            print("[SafeerMedia] zgodovina: iskanje po naslovu ni uspelo (%s)" % type(e).__name__, file=sys.stderr, flush=True)
+            return None
 
     def _predvajaj_razresen(self, item: dict, ident: str, moja: Optional[int] = None) -> Optional[dict]:
         if not self._zahteva_velja(moja):
