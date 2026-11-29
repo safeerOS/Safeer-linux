@@ -45,21 +45,29 @@ Rectangle {
                 opacity: modelData.povezana ? 1 : 0.55
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.ime + (modelData.povezana ? "" : " · " + koren.t("zasloniBrezPovezave"))
-                function odpri() {
+                function odpri(nacin) {
                     if (!modelData.povezana) return
-                    koren.klic("prostorOdpri", [modelData.id, "zrcaljenje"], function (r) {
+                    koren.klic("prostorOdpri", [modelData.id, nacin || "zrcaljenje"], function (r) {
                         if (r && r.ok === false) koren.obvesti(koren.t("zasloniNiUspelo")); else zasloni.zapri()
                     }, function () { koren.obvesti(koren.t("zasloniNiUspelo")) })
                 }
                 Keys.onReturnPressed: odpri(); Keys.onEnterPressed: odpri(); Keys.onSpacePressed: odpri()
+                readonly property bool imaNamizje: (modelData.nacini || []).indexOf("namizni") >= 0
                 Row {
                     anchors.verticalCenter: parent.verticalCenter; x: 12; spacing: 8
                     Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter
                                 color: modelData.povezana ? koren.paleta.poudarek : koren.paleta.medlo }
                     Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13)
-                           elide: Text.ElideRight; width: vsebina.width - 50 }
+                           elide: Text.ElideRight; width: vsebina.width - 50 - (imaNamizje ? koren.px(96) : 0) }
                 }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.odpri() }
+                // Naprava, ki zna namizni nacin (kot »razsirjen zaslon« pri Any Display): drugi cip odpre njeno namizje.
+                Cip {
+                    visible: imaNamizje
+                    anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                    besedilo: koren.t("zasloniNamizje")
+                    onKlik: parent.odpri("namizni")
+                }
             }
         }
     }
