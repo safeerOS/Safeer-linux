@@ -63,7 +63,7 @@ Rectangle {
                 function odpri(nacin) {
                     if (!modelData.povezana) return
                     koren.klic("prostorOdpri", [modelData.id, nacin || "zrcaljenje"], function (r) {
-                        if (r && r.ok === false) koren.obvesti(koren.t("zasloniNiUspelo")); else zasloni.zapri()
+                        if (r && r.ok === false) koren.obvesti(koren.t("zasloniNiUspelo") + (r.koda ? " (" + r.koda + ")" : "")); else zasloni.zapri()
                     }, function () { koren.obvesti(koren.t("zasloniNiUspelo")) })
                 }
                 Keys.onReturnPressed: odpri(); Keys.onEnterPressed: odpri(); Keys.onSpacePressed: odpri()

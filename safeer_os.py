@@ -8539,6 +8539,7 @@ class SafeerOS(Gtk.Application):
         zive = izid.get("naprave") if izid.get("ok") and isinstance(izid.get("naprave"), list) else []
         p = link_prostori.za_odpiranje(zive, id_naprave)
         if p is None:
+            print("[SafeerOS] prostorOdpri: prostor ni v Linku", id_naprave, izid.get("koda"), flush=True)
             return {"ok": False, "koda": str(izid.get("koda") or "") if not izid.get("ok") else "ni_prostora"}
         program = link_prostori.program_za(p, prikaz)
         if program is None:
@@ -8560,7 +8561,10 @@ class SafeerOS(Gtk.Application):
         if isinstance(r, dict) and r.get("koda") == "stari_control":
             # Locen, starejsi Safeer Control (brez ProstorOdpri): odpre v oknu kot v MVP.
             r = _control_naprave("Upravljaj", p["id"]) if program == "" else _control_naprave("OdpriTukaj", p["id"], program)
-        return dict(r if isinstance(r, dict) else {"ok": False}, nacin=p["nacin"], ime=p["ime"])
+        izid = dict(r if isinstance(r, dict) else {"ok": False}, nacin=p["nacin"], ime=p["ime"])
+        if not izid.get("ok"):
+            print("[SafeerOS] prostorOdpri ni uspel:", p["id"], prikaz, {k: izid[k] for k in izid if k in ("koda", "message", "nacin")}, flush=True)
+        return izid
 
     def _odpri_control(self) -> bool:
         """Safeer Control: prijavno okno (QR / koda) ali seznam naprav, ce je racunalnik ze povezan.
