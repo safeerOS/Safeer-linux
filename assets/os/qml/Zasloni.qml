@@ -47,6 +47,12 @@ Rectangle {
             if (!r || !r.ok) koren.obvesti(koren.t("zasloniRazpNiUspela")); else zasloni.razp = r
         }, function () { koren.obvesti(koren.t("zasloniRazpNiUspela")) })
     }
+    function deli(nacin, id, ime) {
+        koren.klic("zaslonDeli", [nacin, id, ime], function (r) {
+            if (!r || !r.ok) { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo") + (r && r.koda ? " (" + r.koda + ")" : "")); return }
+            zasloni.zapri()
+        }, function () { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo")) })
+    }
     function podaljsaj() {
         koren.klic("navideznZaslon", [zasloni.podaljsanAktiven ? "izklop" : "vklop"], function (r) {
             if (!r || !r.ok) koren.obvesti(koren.t("zasloniPodaljsajNiUspelo"))
@@ -111,15 +117,15 @@ Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0)
                     anchors.verticalCenter: parent.verticalCenter
                     besedilo: koren.t("zasloniPodvoji")
-                    onKlik: parent.odpri("zrcaljenje")
+                    onKlik: zasloni.deli("podvoji", modelData.id, modelData.ime)
                 }
                 Cip {
                     objectName: "gumbPodaljsajNa_" + modelData.id
-                    visible: zasloni.podaljsanNalozen && modelData.povezana && modelData.nacin !== "racunalnik"
+                    visible: modelData.povezana && modelData.nacin !== "racunalnik"
                     anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0) + koren.px(96)
                     anchors.verticalCenter: parent.verticalCenter
                     besedilo: koren.t("zasloniPodaljsajNa")
-                    onKlik: zasloni.podaljsajNa(modelData.id)
+                    onKlik: zasloni.deli("razsiri", modelData.id, modelData.ime)
                 }
                 Cip {
                     visible: imaNamizje

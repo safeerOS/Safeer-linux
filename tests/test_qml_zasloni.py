@@ -24,7 +24,7 @@ def test_cip_zasloni_je_viden_v_vrstici_cipov():
 def test_plosca_uporablja_obstojece_metode_mostu():
     plosca = (QML / "Zasloni.qml").read_text(encoding="utf-8")
     klici = set(re.findall(r'koren\.klic\("(\w+)"', plosca))
-    assert klici == {"prostori", "prostorOdpri", "navideznZaslon", "zaslonRazporeditev"}
+    assert klici == {"prostori", "prostorOdpri", "navideznZaslon", "zaslonRazporeditev", "zaslonDeli"}
     os_py = (KOREN / "safeer_os.py").read_text(encoding="utf-8")
     for metoda in klici:
         assert f'"{metoda}": lambda' in os_py

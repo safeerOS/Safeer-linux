@@ -113,6 +113,7 @@ pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom: omrezni procesi We
 # prebere ob nastanku konteksta - varcni profil brez predpomnilnika procesov (core/profil_naprave.py).
 profil_naprave.nastavi_model(WebKit2)
 from core import en_proces  # noqa: E402
+from core import link_deljenje  # noqa: E402
 # Lupina namizja v svojem procesu pod varuhom (lastnik, 18. 10. 2026: moznost B) - core/lupina_streznik.py.
 from core import lupina_streznik, varuh_procesov  # noqa: E402
 
@@ -5136,6 +5137,7 @@ class SafeerOS(Gtk.Application):
             "prostorNovoNamizje": lambda: _lokalna_namizja().dodaj(),
             "prostoriRob": lambda: self._prostori_rob(a[0] if a else None),
             # Podaljsani zaslon (evdi): stanje / vklop / izklop; izklop najprej xrandr --off (core/navidezni_zaslon.py).
+            "zaslonDeli": lambda: self._zaslon_deli(str(a[0]) if a else "", str(a[1]) if len(a) > 1 else "", str(a[2]) if len(a) > 2 else ""),
             "zaslonRazporeditev": lambda: self._zaslon_razporeditev(str(a[0]) if a else "stanje", str(a[1]) if len(a) > 1 else ""),
             "navideznZaslon": lambda: self._navidezni_zaslon(str(a[0]) if a else "stanje", str(a[1]) if len(a) > 1 else ""),
             "namizjeZaslon": lambda: self._namizje_zaslon(a[0] if a else None),
@@ -8461,6 +8463,29 @@ class SafeerOS(Gtk.Application):
             return razporeditev_zaslonov.nastavi(nacin) if dejanje == "nastavi" else razporeditev_zaslonov.stanje()
         except Exception as e:
             return {"ok": False, "koda": type(e).__name__}
+
+    def _zaslon_deli(self, dejanje: str, naprava: str, ime: str = "") -> dict:
+        """Zaslon TEGA racunalnika na izbrani napravi (Link): "podvoji" = primarni monitor, "razsiri" = navidezni monitor
+        (drugi zaslon desno od glavnega), "ustavi" = konec deljenja in navidezni monitor ugasne."""
+        c = en_proces.control_app()
+        link = getattr(c, "link", None)
+        if link is None:
+            return {"ok": False, "koda": "ni_controla"}
+        if dejanje == "ustavi":
+            link._koncaj_deljenje_zaslona()
+            link_deljenje.IZHOD_ZAJEMA = ""
+            self._navidezni_zaslon("izklop")
+            return {"ok": True}
+        if dejanje not in ("podvoji", "razsiri") or not naprava:
+            return {"ok": False, "koda": "napacna_zahteva"}
+        link_deljenje.IZHOD_ZAJEMA = ""
+        if dejanje == "razsiri":
+            r = self._navidezni_zaslon("vklop", naprava)
+            if not r.get("ok"):
+                return r
+            link_deljenje.IZHOD_ZAJEMA = r.get("izhod", "")
+        link._zacni_deljenje_zaslona(naprava, ime)
+        return {"ok": True, "nacin": dejanje, "izhod": link_deljenje.IZHOD_ZAJEMA}
 
     def _navidezni_zaslon(self, dejanje: str, naprava: str = "") -> dict:
         """Podaljsani zaslon (evdi): "stanje" | "vklop" | "izklop". Vklop traja do 8 s (ne na glavni niti); modul mora

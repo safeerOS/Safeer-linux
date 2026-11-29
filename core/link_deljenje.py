@@ -510,6 +510,10 @@ class _ZajemPortala:
         self.seja.zapri()
 
 
+#: Izhod X, ki ga zajamemo namesto primarnega monitorja (razsirjen zaslon: navidezni monitor); "" = primarni.
+IZHOD_ZAJEMA = ""
+
+
 class DeljenjeZaslona:
     """Deli zaslon tega računalnika z eno napravo, dokler ga uporabnik ne prekine."""
 
@@ -674,6 +678,11 @@ class DeljenjeZaslona:
         m = x11.primarni_monitor(self._x11)
         if m and len(self._x11.monitorji()) > 1:
             self._obmocje = (m["x"], m["y"], m["sirina"], m["visina"])
+        if IZHOD_ZAJEMA:
+            for izb in self._x11.monitorji():
+                if izb.get("ime") == IZHOD_ZAJEMA:
+                    self._obmocje = (izb["x"], izb["y"], izb["sirina"], izb["visina"])
+                    break
 
     def _zapri_x11(self) -> None:
         p, self._x11 = getattr(self, "_x11", None), None
