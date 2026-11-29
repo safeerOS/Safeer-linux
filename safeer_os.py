@@ -5136,7 +5136,7 @@ class SafeerOS(Gtk.Application):
             "prostorNovoNamizje": lambda: _lokalna_namizja().dodaj(),
             "prostoriRob": lambda: self._prostori_rob(a[0] if a else None),
             # Podaljsani zaslon (evdi): stanje / vklop / izklop; izklop najprej xrandr --off (core/navidezni_zaslon.py).
-            "navideznZaslon": lambda: self._navidezni_zaslon(str(a[0]) if a else "stanje"),
+            "navideznZaslon": lambda: self._navidezni_zaslon(str(a[0]) if a else "stanje", str(a[1]) if len(a) > 1 else ""),
             "namizjeZaslon": lambda: self._namizje_zaslon(a[0] if a else None),
             "odjava": lambda: control_dejanje("odjava"),
             "omrezje": lambda: os_omrezje.stanje(bool(a[0]) if a else False),
@@ -8453,18 +8453,21 @@ class SafeerOS(Gtk.Application):
                 "prostori": link_prostori.prostori(nove, zive), "namizja": _lokalna_namizja().seznam(),
                 "najvec_namizij": os_delovni_prostori.NAJVEC_NAMIZIJ, "rob": bool(self.shramba.get("prostori_rob", False))}
 
-    def _navidezni_zaslon(self, dejanje: str) -> dict:
+    def _navidezni_zaslon(self, dejanje: str, naprava: str = "") -> dict:
         """Podaljsani zaslon (evdi): "stanje" | "vklop" | "izklop". Vklop traja do 8 s (ne na glavni niti); modul mora
         namestiti packaging/namesti_navidezni_zaslon.sh (enkrat), sicer koda "ni_modula"."""
         with _navidezni_zaklep:
             nav = getattr(self, "_navidezni", None)
             if dejanje == "izklop":
+                link_zaslon.nastavi_podaljsan()      # seje se vrnejo na primarni monitor, SELE nato ugasne monitor
                 if nav is not None:
                     nav.ustavi()
                     self._navidezni = None
                 return {"ok": True, "aktiven": False}
             if dejanje == "vklop":
                 if nav is not None and nav.izhod:
+                    if naprava:
+                        link_zaslon.nastavi_podaljsan(link_prostori.kljuc(naprava) or naprava, nav.izhod)
                     return {"ok": True, "aktiven": True, "izhod": nav.izhod}
                 if not navidezni_zaslon.modul_nalozen():
                     return {"ok": False, "koda": "ni_modula"}
@@ -8474,6 +8477,8 @@ class SafeerOS(Gtk.Application):
                                                       cwd=os.path.dirname(os.path.abspath(__file__)))
                 izhod = nav.zacni()
                 self._navidezni = nav if izhod else None
+                if izhod and naprava:
+                    link_zaslon.nastavi_podaljsan(link_prostori.kljuc(naprava) or naprava, izhod)
                 return {"ok": bool(izhod), "aktiven": bool(izhod), "izhod": izhod or "",
                         "koda": "" if izhod else "ni_monitorja"}
             return {"ok": True, "nalozen": navidezni_zaslon.modul_nalozen(),

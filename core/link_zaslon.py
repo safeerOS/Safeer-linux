@@ -548,9 +548,34 @@ def _izvor_zaslona(display: str) -> tuple:
     return izvor
 
 
-def _deljeni_monitor() -> Optional[dict]:
+#: Podaljsani zaslon (core/navidezni_zaslon.py): naprava, ki ji je racunalnik podaljsan (npr. televizor), in ime
+#: izhoda RandR navideznega monitorja. Seja TE naprave zajema navidezni monitor, vse druge seje primarnega.
+_PODALJSAN: Dict[str, str] = {}
+
+
+_PRIPONA_SORODNIKA = re.compile(r"-(os|control)$")   # kot core/link_prostori: x, x-os in x-control so ena naprava
+
+
+def _kljuc_naprave(id_naprave: str) -> str:
+    return _PRIPONA_SORODNIKA.sub("", str(id_naprave or ""))
+
+
+def nastavi_podaljsan(naprava: str = "", izhod: str = "") -> None:
+    """Vklop (obe vrednosti) ali izklop (prazno) podaljsanega zaslona za eno napravo."""
+    if naprava and izhod:
+        _PODALJSAN.update({"naprava": _kljuc_naprave(naprava), "izhod": str(izhod)})
+    else:
+        _PODALJSAN.clear()
+
+
+def izhod_za_napravo(naprava: str) -> str:
+    """Ime izhoda, ki ga zajema seja te naprave (prazno = primarni monitor)."""
+    return _PODALJSAN.get("izhod", "") if naprava and _PODALJSAN.get("naprava") == _kljuc_naprave(naprava) else ""
+
+
+def _deljeni_monitor(izhod: str = "") -> Optional[dict]:
     """X11 z vec monitorji (RandR): primarni monitor v pikah X - deli se ta, ne vsi stisnjeni v eno sliko. En monitor
-    ali brez RandR: None (ves zaslon, kot prej)."""
+    ali brez RandR: None (ves zaslon, kot prej). `izhod`: ime monitorja (podaljsani zaslon); ce ga ni, primarni."""
     from core import x11
     try:
         p = x11.Povezava()
@@ -560,14 +585,18 @@ def _deljeni_monitor() -> Optional[dict]:
         monitorji = p.monitorji()
     finally:
         p.zapri()
+    if izhod:
+        izbran = next((m for m in monitorji if m.get("ime") == izhod), None)
+        if izbran:
+            return izbran
     return monitorji[0] if len(monitorji) > 1 else None
 
 
-def _geometrija_zajema(display: str) -> Optional[tuple]:
+def _geometrija_zajema(display: str, izhod: str = "") -> Optional[tuple]:
     """(velikost, odmik) zajema X11, kot ju izbere zacetek seje: primarni monitor (vec monitorjev), sicer ves zaslon.
     None, ce je ni mogoce izmeriti: straza seje takrat nic ne sklepa (ne ugibamo)."""
     try:
-        monitor = _deljeni_monitor()
+        monitor = _deljeni_monitor(izhod) if izhod else _deljeni_monitor()
         if monitor and monitor["sirina"] and monitor["visina"]:
             return (int(monitor["sirina"]), int(monitor["visina"])), (int(monitor["x"]), int(monitor["y"]))
         koren = _zaslon_geometrija(display)
@@ -2231,6 +2260,7 @@ class Zaslon:
         kodek_x11 = vaapi_x11 = None
         odmik = (0, 0)
         kms = None
+        self._izhod_zajema = ""
         if na_drugem:
             rob = 0
             # Drugi zaslon je natanko tako velik, kot ga naprava prikaze: brez prevzorcenja in brez crnih robov.
@@ -2250,7 +2280,8 @@ class Zaslon:
         else:
             # Vec monitorjev: delimo primarni monitor (prej ves koren, oba zaslona stisnjena v eno sliko - drobno
             # besedilo neberljivo). En monitor ali brez RandR: kot prej, ves zaslon.
-            monitor = _deljeni_monitor()
+            self._izhod_zajema = izhod_za_napravo(id_naprave)
+            monitor = _deljeni_monitor(self._izhod_zajema) if self._izhod_zajema else _deljeni_monitor()
             if monitor and monitor["sirina"] and monitor["visina"]:
                 izvor = (monitor["sirina"], monitor["visina"])
                 odmik = (monitor["x"], monitor["y"])
@@ -2928,7 +2959,8 @@ class Zaslon:
         while not konec.wait(GEOMETRIJA_PREVERI_S):
             if self._seja_st != seja:
                 return
-            zdaj = _geometrija_zajema(display)
+            _izh = getattr(self, "_izhod_zajema", "")
+            zdaj = _geometrija_zajema(display, _izh) if _izh else _geometrija_zajema(display)
             if zdaj is None or zdaj == (tuple(izvor), tuple(odmik)):
                 razlik = 0
                 continue

@@ -31,6 +31,15 @@ Rectangle {
             zasloni.podaljsanAktiven = !!(r && r.aktiven)
         })
     }
+    function podaljsajNa(id) {
+        koren.klic("navideznZaslon", ["vklop", id], function (r) {
+            if (!r || !r.ok) { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo") + (r && r.koda ? " (" + r.koda + ")" : "")); return }
+            koren.klic("prostorOdpri", [id, "zrcaljenje"], function (r2) {
+                if (r2 && r2.ok === false) koren.obvesti(koren.t("zasloniNiUspelo") + (r2.koda ? " (" + r2.koda + ")" : "")); else zasloni.zapri()
+                zasloni.osvezi()
+            })
+        }, function () { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo")) })
+    }
     function podaljsaj() {
         koren.klic("navideznZaslon", [zasloni.podaljsanAktiven ? "izklop" : "vklop"], function (r) {
             if (!r || !r.ok) koren.obvesti(koren.t("zasloniPodaljsajNiUspelo"))
@@ -73,10 +82,18 @@ Rectangle {
                     Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter
                                 color: modelData.povezana ? koren.paleta.poudarek : koren.paleta.medlo }
                     Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13)
-                           elide: Text.ElideRight; width: vsebina.width - 50 - (imaNamizje ? koren.px(96) : 0) }
+                           elide: Text.ElideRight; width: vsebina.width - 50 - (imaNamizje ? koren.px(96) : 0) - (zasloni.podaljsanNalozen ? koren.px(96) : 0) }
                 }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.odpri() }
                 // Naprava, ki zna namizni nacin (kot »razsirjen zaslon« pri Any Display): drugi cip odpre njeno namizje.
+                Cip {
+                    objectName: "gumbPodaljsajNa_" + modelData.id
+                    visible: zasloni.podaljsanNalozen && modelData.povezana && modelData.nacin !== "racunalnik"
+                    anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0)
+                    anchors.verticalCenter: parent.verticalCenter
+                    besedilo: koren.t("zasloniPodaljsajNa")
+                    onKlik: zasloni.podaljsajNa(modelData.id)
+                }
                 Cip {
                     visible: imaNamizje
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter

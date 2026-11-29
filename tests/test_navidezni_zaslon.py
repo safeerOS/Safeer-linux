@@ -75,3 +75,40 @@ class EdidTest(unittest.TestCase):
         from core import evdi_odjemalec as eo
         with self.assertRaises(ValueError):
             eo.Odjemalec(b"\x00" * 10, lib=object())
+
+
+class PodaljsanTest(unittest.TestCase):
+    def tearDown(self):
+        from core import link_zaslon as lz
+        lz.nastavi_podaljsan()
+
+    def test_izhod_samo_za_izbrano_napravo_in_sorodnike(self):
+        from core import link_zaslon as lz
+        lz.nastavi_podaljsan("tv-1-os", "DVI-I-1-1")
+        self.assertEqual(lz.izhod_za_napravo("tv-1"), "DVI-I-1-1")
+        self.assertEqual(lz.izhod_za_napravo("tv-1-control"), "DVI-I-1-1")
+        self.assertEqual(lz.izhod_za_napravo("tablica-2"), "")
+        self.assertEqual(lz.izhod_za_napravo(""), "")
+
+    def test_izklop_vrne_primarni_monitor(self):
+        from core import link_zaslon as lz
+        lz.nastavi_podaljsan("tv-1", "DVI-I-1-1")
+        lz.nastavi_podaljsan()
+        self.assertEqual(lz.izhod_za_napravo("tv-1"), "")
+
+    def test_deljeni_monitor_izbere_navideznega_po_imenu(self):
+        from core import link_zaslon as lz
+        from core import x11
+
+        class P:
+            def monitorji(self):
+                return [{"ime": "VGA-1", "x": 0, "y": 0, "sirina": 1440, "visina": 900, "primarni": True},
+                        {"ime": "DVI-I-1-1", "x": 1440, "y": 0, "sirina": 1920, "visina": 1080, "primarni": False}]
+
+            def zapri(self):
+                pass
+        with mock.patch.object(x11, "Povezava", return_value=P()):
+            self.assertEqual(lz._deljeni_monitor()["ime"], "VGA-1")
+            m = lz._deljeni_monitor("DVI-I-1-1")
+            self.assertEqual((m["ime"], m["x"], m["sirina"]), ("DVI-I-1-1", 1440, 1920))
+            self.assertEqual(lz._deljeni_monitor("ni-takega")["ime"], "VGA-1")   # ni monitorja: primarni
