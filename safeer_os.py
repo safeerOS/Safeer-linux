@@ -6947,6 +6947,16 @@ class SafeerOS(Gtk.Application):
             return False
         threading.Thread(target=lambda: GLib.idle_add(pokazi, naprave()), name="safeer-poslji-naprave", daemon=True).start()
 
+    def _medijski_tece_video(self) -> bool:
+        """Ali okno predvajalnika zdaj predvaja video (ne glasbe ali radia)."""
+        try:
+            from core import link_predvajanje
+            s = self._medijski_predvajalnik.trenutna if self._medijski_predvajalnik is not None else None
+            return bool(s and link_predvajanje.je_video(s.uri, s.vrsta))
+        except Exception as e:  # noqa: BLE001
+            print("[SafeerOS] predvajaj na: vrsta predvajanja ni znana:", e, flush=True)
+            return False
+
     def _medijski_poslji(self, naprava: dict) -> None:
         ime = str(naprava.get("ime") or naprava.get("id") or "")
 
@@ -7007,6 +7017,10 @@ class SafeerOS(Gtk.Application):
             if m is None or m["aktiven"]:
                 return
             okence.popdown()
+            if m["vrsta"] == "naprava" and self._medijski_tece_video():
+                # Film na televizor: samo zvok bi pustil sliko na racunalniku (lastnik 29. 11. 2026) - ponudimo ves film.
+                self._medijski_poslji({"id": m["id"], "ime": m.get("ime") or ""})
+                return
             soglasje = bool(potrdi.pop(m["id"], None))
 
             def delo() -> None:
