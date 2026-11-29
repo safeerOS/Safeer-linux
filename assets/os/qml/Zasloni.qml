@@ -7,6 +7,8 @@ Rectangle {
     objectName: "zasloni"
     property var prostori: []
     property bool povezan: false
+    property bool podaljsanNalozen: false
+    property bool podaljsanAktiven: false
     visible: false
     width: Math.min(koren.px(420), koren.width - 2 * koren.rob)
     height: Math.min(vsebina.implicitHeight + 28, koren.height - y - koren.rob)
@@ -24,6 +26,16 @@ Rectangle {
             zasloni.povezan = !!(r && r.ok)
             zasloni.prostori = (r && r.prostori) || []
         })
+        koren.klic("navideznZaslon", ["stanje"], function (r) {
+            zasloni.podaljsanNalozen = !!(r && r.nalozen)
+            zasloni.podaljsanAktiven = !!(r && r.aktiven)
+        })
+    }
+    function podaljsaj() {
+        koren.klic("navideznZaslon", [zasloni.podaljsanAktiven ? "izklop" : "vklop"], function (r) {
+            if (!r || !r.ok) koren.obvesti(koren.t("zasloniPodaljsajNiUspelo"))
+            zasloni.osvezi()
+        }, function () { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo")) })
     }
     Timer { interval: 5000; repeat: true; running: zasloni.visible; onTriggered: zasloni.osvezi() }
     Keys.onEscapePressed: zasloni.zapri()
@@ -32,6 +44,9 @@ Rectangle {
         id: vsebina
         x: 14; y: 14; width: parent.width - 28; spacing: 8
         Text { text: koren.t("zasloniNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
+        Cip { objectName: "gumbPodaljsaj"; visible: zasloni.podaljsanNalozen
+              besedilo: koren.t(zasloni.podaljsanAktiven ? "zasloniPodaljsajIzklop" : "zasloniPodaljsaj")
+              onKlik: zasloni.podaljsaj() }
         Text { visible: zasloni.prostori.length === 0; width: parent.width; wrapMode: Text.WordWrap
                text: koren.t("zasloniPrazno"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
         Repeater {

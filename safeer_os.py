@@ -32,6 +32,7 @@ if KOREN not in sys.path:
     sys.path.insert(0, KOREN)
 
 from core import urejen_izhod  # noqa: E402
+from core import navidezni_zaslon  # noqa: E402
 urejen_izhod.namesti_zgodnje_signale("safeer-os")
 
 import hmac
@@ -43,6 +44,7 @@ import subprocess
 from shutil import which  # Straza zaslona (_zacni_strazo_zaslona, _izhodi_randr, _nastavi_primarni)
 import weakref
 import threading
+_navidezni_zaklep = threading.Lock()
 import time
 import urllib.parse
 from pathlib import Path
@@ -5132,6 +5134,8 @@ class SafeerOS(Gtk.Application):
             "prostorNamizje": lambda: _lokalna_namizja().preklopi(a[0] if a else None),
             "prostorNovoNamizje": lambda: _lokalna_namizja().dodaj(),
             "prostoriRob": lambda: self._prostori_rob(a[0] if a else None),
+            # Podaljsani zaslon (evdi): stanje / vklop / izklop; izklop najprej xrandr --off (core/navidezni_zaslon.py).
+            "navideznZaslon": lambda: self._navidezni_zaslon(str(a[0]) if a else "stanje"),
             "namizjeZaslon": lambda: self._namizje_zaslon(a[0] if a else None),
             "odjava": lambda: control_dejanje("odjava"),
             "omrezje": lambda: os_omrezje.stanje(bool(a[0]) if a else False),
@@ -8447,6 +8451,32 @@ class SafeerOS(Gtk.Application):
         return {"ok": bool(izid.get("ok")), "koda": str(izid.get("koda") or ""),
                 "prostori": link_prostori.prostori(nove, zive), "namizja": _lokalna_namizja().seznam(),
                 "najvec_namizij": os_delovni_prostori.NAJVEC_NAMIZIJ, "rob": bool(self.shramba.get("prostori_rob", False))}
+
+    def _navidezni_zaslon(self, dejanje: str) -> dict:
+        """Podaljsani zaslon (evdi): "stanje" | "vklop" | "izklop". Vklop traja do 8 s (ne na glavni niti); modul mora
+        namestiti packaging/namesti_navidezni_zaslon.sh (enkrat), sicer koda "ni_modula"."""
+        with _navidezni_zaklep:
+            nav = getattr(self, "_navidezni", None)
+            if dejanje == "izklop":
+                if nav is not None:
+                    nav.ustavi()
+                    self._navidezni = None
+                return {"ok": True, "aktiven": False}
+            if dejanje == "vklop":
+                if nav is not None and nav.izhod:
+                    return {"ok": True, "aktiven": True, "izhod": nav.izhod}
+                if not navidezni_zaslon.modul_nalozen():
+                    return {"ok": False, "koda": "ni_modula"}
+                odjemalec = os.environ.get("SAFEER_EVDI_ODJEMALEC") or "/usr/lib/safeer-os/evdi-odjemalec"
+                if not os.path.exists(odjemalec):
+                    return {"ok": False, "koda": "ni_odjemalca"}
+                nav = navidezni_zaslon.NavideznZaslon([odjemalec])
+                izhod = nav.zacni()
+                self._navidezni = nav if izhod else None
+                return {"ok": bool(izhod), "aktiven": bool(izhod), "izhod": izhod or "",
+                        "koda": "" if izhod else "ni_monitorja"}
+            return {"ok": True, "nalozen": navidezni_zaslon.modul_nalozen(),
+                    "aktiven": bool(nav is not None and nav.izhod)}
 
     def _monitorji(self) -> list:
         """Monitorji tega racunalnika (glavna nit, Gdk); zadnji seznam ostane za _prostor_odpri v ozadju."""
