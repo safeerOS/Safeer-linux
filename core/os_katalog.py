@@ -446,6 +446,8 @@ class Katalog:
 
     #: Identiteta (IMDb) vsebine, ki jo Safeer zdaj predvaja iz kataloga; za »Predvajaj na« TV.
     zdaj_identiteta: Optional[dict] = None
+    #: Naslov, vrsta in leto iste vsebine (Link media.open: naprava jo odpre v svojem Medijskem centru).
+    zdaj_medij: Optional[dict] = None
 
     def __init__(self, config_dir: str, dogodek: Callable[[str, Any], None], v_glavni: Callable[[Callable[[], Any]], Any],
                  predvajaj: Callable[..., bool], vdelano: Callable[[str], bool], youtube: Callable[[str, str], bool],
@@ -1741,6 +1743,14 @@ class Katalog:
             self.zdaj_identiteta = predvajaj_na_tv.identiteta(item)      # za »Predvajaj na« TV (isti film z lastnimi viri)
         except Exception:  # noqa: BLE001 - brez identitete gre ponudba datoteke
             self.zdaj_identiteta = None
+        try:
+            kind = str(item.get("vrsta") or "")
+            leto = item.get("leto")
+            self.zdaj_medij = ({"title": str(item.get("naslov") or "")[:200], "kind": kind if kind in ("film", "serija") else "",
+                                "year": int(leto) if str(leto or "").isdigit() else None}
+                               if item.get("naslov") and kind in ("film", "serija") else None)
+        except Exception:  # noqa: BLE001
+            self.zdaj_medij = None
         self._yt = None       # nova izbira: prejsnja skladba v vgradnem predvajalniku ne sprozi vec nicesar
         if nacin:
             self._preklici_ponudbo()  # uporabnik je izbral drugo vsebino: ponujena epizoda se ne zacne sama

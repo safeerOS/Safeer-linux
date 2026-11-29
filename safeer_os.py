@@ -6973,6 +6973,21 @@ class SafeerOS(Gtk.Application):
                 print("[SafeerOS] predvajaj na: identiteta ni uspela (%s), ponudba datoteke" % r.get("razlog"), flush=True)
         except Exception as e:  # noqa: BLE001
             print("[SafeerOS] predvajaj na:", e, flush=True)
+        try:
+            # Naprava predvajanja po identiteti se ne zna (TV brez media.play): naslov odpre v SVOJEM Medijskem centru
+            # (media.open, ze v TV), uporabnik tam pritisne Predvajaj - z lastnimi viri naprave.
+            medij = getattr(self._katalog, "zdaj_medij", None) if self._katalog is not None else None
+            servis = self._medijski_predvajalnik
+            if medij and servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
+                nap = next((n for n in (_control_naprave("Seznam").get("naprave") or [])
+                            if str(n.get("id")) == id_naprave and "media" in (n.get("zmoznosti") or [])), None)
+                if nap is not None:
+                    r = odpri_medij_na(id_naprave, json.dumps(medij, ensure_ascii=False))
+                    if r.get("ok"):
+                        return {"ok": True, "prikaz": "odprto", "ime": str(nap.get("ime") or "")}
+                    print("[SafeerOS] predvajaj na: media.open ni uspel (%s)" % r.get("koda"), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("[SafeerOS] predvajaj na (media.open):", e, flush=True)
         return _control_naprave("Ponudi", id_naprave)
 
     def _medijski_poslji(self, naprava: dict) -> None:
@@ -6981,7 +6996,8 @@ class SafeerOS(Gtk.Application):
         def delo() -> None:
             r = self._predvajaj_na_zdaj(str(naprava.get("id") or ""))
             koda = str(r.get("koda") or "")
-            b = (self._mb("poslano_odpri") if r.get("ok") and r.get("prikaz") == "later" else
+            b = (self._mb("poslano_medij") if r.get("ok") and r.get("prikaz") == "odprto" else
+                 self._mb("poslano_odpri") if r.get("ok") and r.get("prikaz") == "later" else
                  self._mb("poslano") if r.get("ok") else
                  self._mb("poslji_stara") if koda == "stara" else
                  self._mb("poslji_ni_deljeno") if koda == "ni_deljeno" else
