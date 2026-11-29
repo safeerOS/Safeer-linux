@@ -8520,6 +8520,10 @@ class SafeerOS(Gtk.Application):
                     self._navidezni = None
                 return {"ok": True, "aktiven": False}
             if dejanje == "vklop":
+                if nav is not None and nav.izhod and nav.izhod not in navidezni_zaslon.izhodi_xrandr():
+                    # Monitor je med tem izginil (kabel, ponovni zagon X, tuj remove_all): staro stanje pocistimo.
+                    nav.ustavi()
+                    self._navidezni = nav = None
                 if nav is not None and nav.izhod:
                     if naprava:
                         link_zaslon.nastavi_podaljsan(link_prostori.kljuc(naprava) or naprava, nav.izhod)
