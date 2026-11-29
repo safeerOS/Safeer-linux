@@ -1,6 +1,7 @@
 import io
 import queue
 import threading
+import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -253,3 +254,63 @@ def test_obstanek_tudi_ko_vrsta_caka_kljuc():
             vrsta.dodaj(b'odvisna', False)
         assert javljeno == [1]
         assert opis['izpust_zastoj'] == 1 and opis['izpust_kljuc'] == 10
+
+
+def _gledalec_bere():
+    """Neposlani bajti padajo s casom (neodvisno od stevila klicev merjenja): ob t=0 zastoj, po ~0.1 s prazno."""
+    t0 = time.monotonic()
+    return lambda: max(0, 300_000 - int(3_000_000 * (time.monotonic() - t0)))
+
+
+def test_izpust_zahteva_kljucni_okvir_ko_gledalec_bere():
+    # 29. 11. 2026: po zastoju se je cakalo do 1 s na naravni IDR (~56 zamrznjenih slik na zastoj); zdaj izpust sam zahteva IDR,
+    # a samo ce gledalec bere (neposlani bajti padajo).
+    zahteve = threading.Semaphore(0)
+    vrsta = z._VrstaSlik(60, {}, _gledalec_bere(), ob_izpustu=zahteve.release)
+    vrsta.dodaj(b'x', False)                         # zastoj -> izpust -> zahteva po preverbi branja
+    assert zahteve.acquire(timeout=2)
+    assert vrsta.caka_kljuc is True
+
+
+def test_obstal_gledalec_ne_sprozi_zahteve_kljuca():
+    zahteve = threading.Semaphore(0)
+    vrsta = z._VrstaSlik(60, {}, lambda: 300_000, ob_izpustu=zahteve.release)    # neposlani bajti ne padajo
+    vrsta.dodaj(b'x', False)
+    assert not zahteve.acquire(timeout=0.6)
+
+
+def test_napaka_zahteve_kljuca_ne_ustavi_vrste():
+    def pokvarjeno():
+        raise RuntimeError("zagon ni uspel")
+    vrsta = z._VrstaSlik(60, {}, _gledalec_bere(), ob_izpustu=pokvarjeno)
+    vrsta.dodaj(b'x', False)
+    vrsta.dodaj(b'y', False)
+    time.sleep(0.5)                                  # zahteva pade, neposlano je medtem 0
+    vrsta.dodaj(b'kljuc', True)
+    vrsta.zapri()
+    assert vrsta.vzemi() == b'kljuc'
+
+
+def test_kljuc_se_ne_pride_zahteva_se_ponovi():
+    # 29. 11. 2026 05:15: izpust, kljuca 6 s ni -> ponovna zahteva namesto 5 s cakanja in smrti seje; gledalec je prazen (0 B).
+    zahteve = []
+    vrsta = z._VrstaSlik(60, {}, lambda: 0, ob_izpustu=lambda: zahteve.append(time.monotonic()))
+    vrsta.dodaj(b'k', True)
+    assert vrsta.vzemi() == b'k'
+    vrsta._izpusti()                                 # izpust (kot ob prelivu), caka_kljuc
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 1.8:
+        vrsta.dodaj(b'o', False)
+        time.sleep(0.05)
+    assert len(zahteve) >= 2, 'zahteva se mora ponoviti, dobljeno %d' % len(zahteve)
+
+
+def test_stalen_gledalec_ne_sprozi_ponovitve():
+    zahteve = []
+    vrsta = z._VrstaSlik(60, {}, lambda: 300_000, ob_izpustu=lambda: zahteve.append(1))   # neposlano stoji
+    vrsta._izpusti()
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 1.5:
+        vrsta.dodaj(b'o', False)
+        time.sleep(0.05)
+    assert zahteve == []

@@ -1544,10 +1544,22 @@ def _neposlani_bajti(vticnica):
         return 0
 
 
+#: Izpust zahteva ključni okvir samo, ce gledalec bere (neposlani bajti so po toliko sekundah manjsi); sicer je obstal.
+KLJUC_PREVERBA_S = 0.15
+#: Ce ključni okvir ne pride toliko casa po izpustu, vrsta zahtevo ponovi (omejevalnik seje dovoli največ eno na 2 s);
+#: 29. 11. 2026 05:15: 358 slik zavrzenih ob cakanju na kljuc, 5 s brez jemanja -> varovalka je ubila sejo, ceprav je TV bral.
+KLJUC_PONOVI_S = 0.6
+
+
 class _VrstaSlik:
-    def __init__(self, fps, opis, izmeri=lambda: 0, ob_obstanku=None):
+    def __init__(self, fps, opis, izmeri=lambda: 0, ob_obstanku=None, ob_izpustu=None):
         self.pogoj = threading.Condition()
         self.ob_obstanku = ob_obstanku
+        #: Poklicano (zunaj kljucavnice, v svoji niti), ko vrsta izpusti slike in caka ključni okvir: takoj zahtevaj IDR,
+        #: namesto da seja do 1 s caka na naravni ključni okvir (29. 11. 2026: ~56 zamrznjenih slik na zastoj, 452 v seji).
+        self.ob_izpustu = ob_izpustu
+        self._kljuc_zahtevan = False
+        self._kljuc_zahteva_cas = 0.0
         self.zadnji_vzem = time.monotonic()
         self._obstanek_javljen = False
         self.slike = deque()
@@ -1594,8 +1606,36 @@ class _VrstaSlik:
         self.opis["izpuscene_slike"] += len(self.slike)
         self.slike.clear()
         self.caka_kljuc = True
+        self._kljuc_zahtevan = self.ob_izpustu is not None
+        self._kljuc_zahteva_cas = time.monotonic()
+
+    def _sprozi_kljuc(self):
+        """Po izpustu (zunaj kljucavnice): ena zahteva za IDR na izpust; napaka zahteve ne sme ustaviti seje."""
+        with self.pogoj:
+            if not self._kljuc_zahtevan or self.konec:
+                return
+            self._kljuc_zahtevan = False
+            povratni = self.ob_izpustu
+        if povratni is None:
+            return
+
+        def zahtevaj():
+            try:
+                # Gledalec, ki ne bere (neposlani bajti obstajajo in ne padajo), obstane: nov ffmpeg ne pomaga, seja se konca sama.
+                pred = self.izmeri()
+                time.sleep(KLJUC_PREVERBA_S)
+                if self.konec or (pred > 0 and self.izmeri() >= pred):
+                    return                                # neposlano obstoji in ne pada: gledalec ne bere
+                povratni()
+            except Exception as e:  # noqa: BLE001
+                print("[zaslon] zahteva ključnega okvirja ni uspela: %s" % type(e).__name__, file=sys.stderr, flush=True)
+        threading.Thread(target=zahtevaj, name="safeer-zaslon-kljuc", daemon=True).start()
 
     def dodaj(self, podatki, kljuc):
+        self._dodaj(podatki, kljuc)
+        self._sprozi_kljuc()
+
+    def _dodaj(self, podatki, kljuc):
         obstal = False
         with self.pogoj:
             # Slike prihajajo, a nobena ne gre ven (polna vrsta ALI vsaka zavrnjena) - 25. 11. 19:07 je bila vrsta prazna.
@@ -1621,6 +1661,10 @@ class _VrstaSlik:
                 self.opis["izpuscene_slike"] += 1
                 self.opis["izpust_kljuc"] = self.opis.get("izpust_kljuc", 0) + 1
                 self._izpusceno_od_vzema += 1
+                ura = time.monotonic()
+                if self.ob_izpustu is not None and ura - self._kljuc_zahteva_cas >= KLJUC_PONOVI_S:
+                    self._kljuc_zahtevan = True          # kljuc se vedno ni prisel: nova zahteva (po dodaj, zunaj kljucavnice)
+                    self._kljuc_zahteva_cas = ura
                 return
             self.slike.append((podatki, kljuc))
             self.opis["najvec_vrsta_slik"] = max(self.opis["najvec_vrsta_slik"], len(self.slike))
@@ -1636,6 +1680,11 @@ class _VrstaSlik:
             self.pogoj.notify()
 
     def vzemi(self):
+        slika = self._vzemi()
+        self._sprozi_kljuc()
+        return slika
+
+    def _vzemi(self):
         with self.pogoj:
             while True:
                 self.pogoj.wait_for(lambda: self.slike or self.konec)
@@ -3102,8 +3151,10 @@ class Zaslon:
                     faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
                 with contextlib.suppress(OSError, AttributeError, ValueError):
                     odjemalec.shutdown(socket.SHUT_RDWR)
+            omejevalnik_seje = self._kljucni
             vrsta_slik = _VrstaSlik(fps, getattr(merilo, "opis", None) or {},
-                                     lambda: _neposlani_bajti(odjemalec), ob_obstanku=obstal)
+                                     lambda: _neposlani_bajti(odjemalec), ob_obstanku=obstal,
+                                     ob_izpustu=lambda: self._zahteva_kljucni(proces, omejevalnik_seje))
 
             def beri():
                 try:
