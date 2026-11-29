@@ -98,10 +98,28 @@ def razkrij(vrednost: str) -> str:
     if z is None:
         raise RuntimeError("Zbirka skrivnosti ni na voljo.")
     Secret, shema = z
-    geslo = Secret.password_lookup_sync(shema, {"id": vrednost[len("zbirka:"):]}, None)
+    atributi = {"id": vrednost[len("zbirka:"):]}
+    geslo = Secret.password_lookup_sync(shema, atributi, None)
+    if geslo is None and _odkleni_zbirko(Secret):
+        geslo = Secret.password_lookup_sync(shema, atributi, None)
     if geslo is None:
         raise RuntimeError("Gesla ni v zbirki skrivnosti.")
     return geslo
+
+
+def _odkleni_zbirko(Secret) -> bool:
+    """Zaklenjena zbirka (samodejna prijava: prijavna zbirka gesel po zagonu ni odklenjena) vrne iskanje brez zadetka,
+    brez poziva za geslo: kljuci TorBox/Usenet so videti kot da jih ni (testni PC 29. 11. 2026: filmi »ni_toka«, ceprav
+    so kljuci vpisani). Izrecna zahteva za odklep pokaze sistemski poziv za geslo; True, ce je bilo karkoli odklenjeno."""
+    try:
+        storitev = Secret.Service.get_sync(Secret.ServiceFlags.LOAD_COLLECTIONS, None)
+        zaklenjene = [c for c in storitev.get_collections() if c.get_locked()]
+        if not zaklenjene:
+            return False
+        stevilo, _ = storitev.unlock_sync(zaklenjene, None)
+        return stevilo > 0
+    except Exception:  # noqa: BLE001 - brez poziva ali preklican poziv: kljuc ostane nedosegljiv, ponovno po PONOVNO_PO_S
+        return False
 
 
 def pozabi(vrednost: str) -> None:
