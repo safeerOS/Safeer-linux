@@ -114,6 +114,7 @@ pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom: omrezni procesi We
 profil_naprave.nastavi_model(WebKit2)
 from core import en_proces  # noqa: E402
 from core import link_deljenje  # noqa: E402
+from core import link_zaslon  # noqa: E402
 # Lupina namizja v svojem procesu pod varuhom (lastnik, 18. 10. 2026: moznost B) - core/lupina_streznik.py.
 from core import lupina_streznik, varuh_procesov  # noqa: E402
 

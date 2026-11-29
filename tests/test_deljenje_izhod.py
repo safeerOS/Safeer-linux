@@ -38,3 +38,22 @@ class IzhodZajemaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UvoziSafeerOsTest(unittest.TestCase):
+    """Moduli, ki jih mostovi Zasloni kličejo kot globalna imena, morajo biti uvoženi na vrhu safeer_os.py
+    (29. 11. 2026: manjkajoč uvoz link_zaslon je podrl »Razširi« šele ob pritisku na gumb)."""
+
+    def test_globalna_imena_so_uvozena(self):
+        import ast
+        import os
+        pot = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "safeer_os.py")
+        drevo = ast.parse(open(pot, encoding="utf-8").read())
+        uvozeni = set()
+        for n in drevo.body:
+            if isinstance(n, ast.ImportFrom):
+                uvozeni |= {a.asname or a.name for a in n.names}
+            elif isinstance(n, ast.Import):
+                uvozeni |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        for ime in ("link_zaslon", "link_deljenje", "navidezni_zaslon", "link_prostori", "en_proces"):
+            self.assertIn(ime, uvozeni, ime)
