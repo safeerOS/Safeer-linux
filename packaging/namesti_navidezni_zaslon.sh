@@ -21,14 +21,18 @@ After=systemd-modules-load.service
 ConditionPathExists=/sys/devices/evdi/add
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'chgrp video /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
+ExecStart=/bin/sh -c 'u=$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null); test -n \"$u\" && chown $u:video /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
 [Install]
 WantedBy=multi-user.target
 UNIT
+# uporabnik, ki je skripto zagnal prek pkexec/sudo, dobi pisanje takoj (chown na sysfs; ACL v sysfs ne delujejo)
+UPORABNIK="$(getent passwd "${PKEXEC_UID:-${SUDO_UID:-}}" | cut -d: -f1)"
+test -n "$UPORABNIK" && echo "$UPORABNIK" >> /etc/safeer-evdi-uporabniki && sort -u -o /etc/safeer-evdi-uporabniki /etc/safeer-evdi-uporabniki
 systemctl daemon-reload
 modprobe drm_kms_helper
 modprobe drm_ttm_helper
 modprobe evdi 2>/dev/null || insmod "$MAPA/evdi.ko"
-systemctl enable --now safeer-evdi-pravice.service
+systemctl enable safeer-evdi-pravice.service
+systemctl restart safeer-evdi-pravice.service
 ls -l /sys/devices/evdi/add /sys/devices/evdi/remove_all
 echo "Safeer evdi: pripravljeno"
