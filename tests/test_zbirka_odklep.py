@@ -107,6 +107,9 @@ class ZrcaloTest(unittest.TestCase):
         with mock.patch.object(os_katalog, "_zbirka", return_value=(S2, object())):
             self.assertEqual(os_katalog.razkrij("zbirka:abc"), "TAJNO")
         self.assertEqual(st2.klici, 0)   # brez poziva za geslo
+        S2.password_lookup_sync = lambda *a: self.fail("zaklenjene zbirke ne sprasujemo")
+        with mock.patch.object(os_katalog, "_zbirka", return_value=(S2, object())):
+            self.assertEqual(os_katalog.razkrij("zbirka:abc"), "TAJNO")
 
     def test_pozabi_izbrise_zrcalo(self):
         S, _ = self._s(False)

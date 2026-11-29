@@ -150,15 +150,16 @@ def razkrij(vrednost: str) -> str:
     Secret, shema = z
     atributi = {"id": vrednost[len("zbirka:"):]}
     oznaka = atributi["id"]
-    geslo = Secret.password_lookup_sync(shema, atributi, None)
+    # Najprej zrcalo: oznaka se nikoli ne ponovi z drugo vrednostjo (skrij naredi novo), zato zrcalo ni nikoli zastarelo,
+    # iskanje v zaklenjeni zbirki pa visi na pozivu za geslo (testni PC 29. 11. 2026: 30 s brez odgovora).
+    geslo = _zrcalo_beri().get(oznaka)
     if geslo is not None:
-        _zrcalo_shrani(oznaka, geslo)       # naslednji zagon z zaklenjeno zbirko ne sme ostati brez kljuca
         return geslo
-    geslo = _zrcalo_beri().get(oznaka)      # zaklenjena zbirka: najprej zrcalo (brez poziva za geslo)
+    geslo = Secret.password_lookup_sync(shema, atributi, None)
     if geslo is None and _odkleni_zbirko(Secret):
         geslo = Secret.password_lookup_sync(shema, atributi, None)
-        if geslo is not None:
-            _zrcalo_shrani(oznaka, geslo)
+    if geslo is not None:
+        _zrcalo_shrani(oznaka, geslo)       # naslednji zagon z zaklenjeno zbirko ne sme ostati brez kljuca
     if geslo is None:
         raise RuntimeError("Gesla ni v zbirki skrivnosti.")
     return geslo
