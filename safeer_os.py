@@ -8479,6 +8479,14 @@ class SafeerOS(Gtk.Application):
             return {"ok": True}
         if dejanje not in ("podvoji", "razsiri") or not naprava:
             return {"ok": False, "koda": "napacna_zahteva"}
+        # Prejsnje deljenje (npr. gledalec je na televizorju pritisnil »nazaj«) se mora res koncati, preden se zacne novo:
+        # sicer hub zavrne drugi tok iste naprave in pritisk ostane brez vidnega odziva (29. 11. 2026).
+        stara = getattr(link, "deljenje_zaslona", None)
+        if stara is not None:
+            stara.ustavi()
+            nit = getattr(stara, "_nit", None)
+            if nit is not None and nit.is_alive():
+                nit.join(5.0)
         link_deljenje.IZHOD_ZAJEMA = ""
         if dejanje == "razsiri":
             r = self._navidezni_zaslon("vklop", naprava)
@@ -8486,7 +8494,19 @@ class SafeerOS(Gtk.Application):
                 return r
             link_deljenje.IZHOD_ZAJEMA = r.get("izhod", "")
         link._zacni_deljenje_zaslona(naprava, ime)
-        return {"ok": True, "nacin": dejanje, "izhod": link_deljenje.IZHOD_ZAJEMA}
+        # Pocakamo na prvi izid (tece / napaka), da uporabnik vidi razlog, ne tihega neuspeha.
+        konec = time.monotonic() + 10.0
+        while time.monotonic() < konec:
+            d = getattr(link, "deljenje_zaslona", None)
+            if d is None:
+                break
+            if d.tece:
+                return {"ok": True, "nacin": dejanje, "izhod": link_deljenje.IZHOD_ZAJEMA}
+            if d.napaka or d.koda:
+                print("[SafeerOS] zaslonDeli ni uspel:", dejanje, d.koda, d.napaka, flush=True)
+                return {"ok": False, "koda": d.koda or "napaka", "sporocilo": d.napaka}
+            time.sleep(0.2)
+        return {"ok": True, "nacin": dejanje, "izhod": link_deljenje.IZHOD_ZAJEMA, "caka": True}
 
     def _navidezni_zaslon(self, dejanje: str, naprava: str = "") -> dict:
         """Podaljsani zaslon (evdi): "stanje" | "vklop" | "izklop". Vklop traja do 8 s (ne na glavni niti); modul mora

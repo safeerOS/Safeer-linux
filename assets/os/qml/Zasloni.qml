@@ -49,7 +49,7 @@ Rectangle {
     }
     function deli(nacin, id, ime) {
         koren.klic("zaslonDeli", [nacin, id, ime], function (r) {
-            if (!r || !r.ok) { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo") + (r && r.koda ? " (" + r.koda + ")" : "")); return }
+            if (!r || !r.ok) { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo") + (r && r.koda ? " (" + r.koda + ")" : "") + (r && r.sporocilo ? ": " + r.sporocilo : "")); return }
             zasloni.zapri()
         }, function () { koren.obvesti(koren.t("zasloniPodaljsajNiUspelo")) })
     }
