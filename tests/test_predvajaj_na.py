@@ -36,7 +36,7 @@ var klici = [], obvestila = [], odgovori = koraki.odgovori || {};
 var st = SafeerIzhod.novoStanje();
 var o = { klic: function (m, a, ok) { klici.push([m, a]); ok(odgovori[m] === undefined ? true : odgovori[m]); },
           obvesti: function (k, zam) { obvestila.push([k, zam || null]); }, osvezi: function () {}, narisi: function () {},
-          pozneje: function (ms, fn) { fn(); } };
+          pozneje: function (ms, fn) { fn(); }, video: function () { return !!koraki.video; } };
 var izid = { moznosti: SafeerIzhod.moznosti(z), aktivna: SafeerIzhod.aktivna(z), imaDruge: SafeerIzhod.imaDruge(z) };
 (koraki.izberi || []).forEach(function (i) { SafeerIzhod.izberi(st, SafeerIzhod.moznosti(z)[i], z, o); });
 izid.klici = klici; izid.obvestila = obvestila; izid.st = st;
@@ -92,6 +92,16 @@ class SkupnaLogika(unittest.TestCase):
         self.assertEqual(r["st"]["caka"], "")
         r = self._pozeni(ZVOK, izberi=[1], odgovori={"zvokNaNapravo": False})
         self.assertEqual(r["obvestila"], [["niUspelo", None]])
+
+    def test_video_na_napravo_poslje_film_ne_samo_zvoka(self):
+        """Lastnik 29. 11. 2026: samo zvok je za glasbo; film na TV mora iti s sliko (ponudba Sprejmi)."""
+        r = self._pozeni(ZVOK, izberi=[1], video=True, odgovori={"predvajajNaNapravo": {"ok": True}})
+        self.assertEqual(r["klici"], [["predvajajNaNapravo", ["tv1"]]])
+        self.assertEqual(r["obvestila"], [["filmNaNapravo", {"ime": "TV"}]])
+        r = self._pozeni(ZVOK, izberi=[1], video=True, odgovori={"predvajajNaNapravo": {"ok": False}})
+        self.assertEqual(r["obvestila"], [["niUspelo", None]])
+        r = self._pozeni(ZVOK, izberi=[1], video=False)                      # glasba ostane pri zvoku
+        self.assertEqual(r["klici"], [["zvokNaNapravo", ["tv1"]]])
 
     def test_zamik_zvocnika(self):
         z = json.loads(json.dumps(ZVOK))

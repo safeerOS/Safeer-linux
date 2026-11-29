@@ -1185,3 +1185,9 @@ Object.assign(BESEDILA_OS.de, {"namizjeZaslon": "Hauptbildschirm", "namizjeZaslo
 Object.assign(BESEDILA_OS.es, {"namizjeZaslon": "Pantalla principal", "namizjeZaslonPod": "El escritorio, el panel y el dock quedan en la pantalla del ordenador; otra pantalla solo mientras se envía la imagen por Link.", "namizjeZaslonSamodejno": "Pantalla del ordenador", "namizjeZaslonGlavni": "Siempre en la pantalla principal"});
 Object.assign(BESEDILA_OS.fr, {"namizjeZaslon": "Écran principal", "namizjeZaslonPod": "Le bureau, le panneau et le dock restent sur l’écran de l’ordinateur ; un autre écran seulement pendant l’envoi de l’image par Link.", "namizjeZaslonSamodejno": "Écran de l’ordinateur", "namizjeZaslonGlavni": "Toujours sur l’écran principal"});
 Object.assign(BESEDILA_OS.it, {"namizjeZaslon": "Schermo principale", "namizjeZaslonPod": "Desktop, pannello e dock restano sullo schermo del computer; un altro schermo solo durante l’invio dell’immagine tramite Link.", "namizjeZaslonSamodejno": "Schermo del computer", "namizjeZaslonGlavni": "Sempre sullo schermo principale"});
+Object.assign(BESEDILA_OS.sl, {"filmNaNapravo": "Film je ponujen napravi {ime}. Sprejmi ga tam."});
+Object.assign(BESEDILA_OS.en, {"filmNaNapravo": "The film was offered to {ime}. Accept it there."});
+Object.assign(BESEDILA_OS.de, {"filmNaNapravo": "Der Film wurde {ime} angeboten. Nimm ihn dort an."});
+Object.assign(BESEDILA_OS.es, {"filmNaNapravo": "Se ofreció la película a {ime}. Acéptala allí."});
+Object.assign(BESEDILA_OS.fr, {"filmNaNapravo": "Le film a été proposé à {ime}. Accepte-le là-bas."});
+Object.assign(BESEDILA_OS.it, {"filmNaNapravo": "Il film è stato offerto a {ime}. Accettalo lì."});

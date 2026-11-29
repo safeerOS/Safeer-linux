@@ -32,7 +32,18 @@ var SafeerIzhod = (function () {
     o.klic(metoda, [], function () { o.obvesti("zvokNazaj"); o.pozneje(600, o.osvezi); },
       function () { o.obvesti("niUspelo"); o.osvezi(); });
   }
+  // Video (film, serija, TV): na napravo gre slika IN zvok - ponudba »Sprejmi« (lastnik 29. 11. 2026: samo zvok je samo za glasbo).
+  function filmNaNapravo(st, m, o) {
+    st.caka = m.id;
+    o.narisi();
+    o.klic("predvajajNaNapravo", [m.id], function (r) {
+      st.caka = "";
+      if (r && r.ok) o.obvesti("filmNaNapravo", { ime: m.ime }); else o.obvesti("niUspelo");
+      o.pozneje(800, o.osvezi);
+    }, function () { st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
+  }
   function naNapravo(st, m, o) {
+    if (o.video && o.video()) { filmNaNapravo(st, m, o); return; }
     st.caka = m.id;
     o.narisi();
     o.klic("zvokNaNapravo", [m.id], function (ok) {

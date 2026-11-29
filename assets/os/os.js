@@ -3372,7 +3372,8 @@
   function izhodGostitelj(osvezi, narisi) {
     return { klic: function (m, a, ok, napaka) { klic(m, a).then(ok, napaka || function () {}); },
              obvesti: function (k, z) { obvesti(t(k, z)); }, osvezi: osvezi, narisi: narisi,
-             pozneje: function (ms, fn) { setTimeout(fn, ms); } };
+             pozneje: function (ms, fn) { setTimeout(fn, ms); },
+             video: function () { var p = S.mediaPredvajalnik; return !!(p && p.stanje !== "ustavljeno" && /^(video|tv|film|serija|filmi|serije|dvd)$/.test(p.vrsta || "")); } };
   }
   var IKONA_ZVOKA = { zvocniki: "zvok", slusalke: "slusalke", hdmi: "zaslon", bluetooth: "bluetooth", usb: "zvok", mikrofon: "mikrofon" };
   var jblStanje = null, jblZaposleno = false;

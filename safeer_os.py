@@ -5167,6 +5167,7 @@ class SafeerOS(Gtk.Application):
             "zvokUtisajProgram": lambda: os_zvok.utisaj_program(str(a[0]), bool(a[1])),
             "zvokPremakniProgram": lambda: os_zvok.premakni_program(str(a[0]), str(a[1])),
             "zvokNaNapravo": lambda: zvok_na_napravo(str(a[0]) if a else ""),
+            "predvajajNaNapravo": lambda: _control_naprave("Ponudi", str(a[0]) if a else ""),
             "napraveSProgrami": naprave_s_programi,
             "vseNaprave": vse_naprave,
             "napraveZDatotekami": naprave_z_datotekami,
