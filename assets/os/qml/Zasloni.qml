@@ -82,14 +82,23 @@ Rectangle {
                     Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter
                                 color: modelData.povezana ? koren.paleta.poudarek : koren.paleta.medlo }
                     Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13)
-                           elide: Text.ElideRight; width: vsebina.width - 50 - (imaNamizje ? koren.px(96) : 0) - (zasloni.podaljsanNalozen ? koren.px(96) : 0) }
+                           elide: Text.ElideRight; width: vsebina.width - 50 - (imaNamizje ? koren.px(96) : 0) - (zasloni.podaljsanNalozen ? koren.px(96) : 0) - koren.px(96) }
                 }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.odpri() }
                 // Naprava, ki zna namizni nacin (kot »razsirjen zaslon« pri Any Display): drugi cip odpre njeno namizje.
+                // Izbira nacina: podvojen (zrcaljen) zaslon ali razsirjen (navidezni monitor) - uporabnik izbere sam.
+                Cip {
+                    objectName: "gumbPodvoji_" + modelData.id
+                    visible: modelData.povezana
+                    anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0)
+                    anchors.verticalCenter: parent.verticalCenter
+                    besedilo: koren.t("zasloniPodvoji")
+                    onKlik: parent.odpri("zrcaljenje")
+                }
                 Cip {
                     objectName: "gumbPodaljsajNa_" + modelData.id
                     visible: zasloni.podaljsanNalozen && modelData.povezana && modelData.nacin !== "racunalnik"
-                    anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0)
+                    anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0) + koren.px(96)
                     anchors.verticalCenter: parent.verticalCenter
                     besedilo: koren.t("zasloniPodaljsajNa")
                     onKlik: zasloni.podaljsajNa(modelData.id)

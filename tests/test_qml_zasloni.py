@@ -8,7 +8,7 @@ import pytest
 
 KOREN = Path(__file__).resolve().parent.parent
 QML = KOREN / "assets" / "os" / "qml"
-KLJUCI = ("zasloniGumb", "zasloniNaslov", "zasloniPrazno", "zasloniBrezPovezave", "zasloniNiUspelo", "zasloniNamizje", "zasloniPodaljsaj", "zasloniPodaljsajIzklop", "zasloniPodaljsajNiUspelo", "zasloniPodaljsajNa")
+KLJUCI = ("zasloniGumb", "zasloniNaslov", "zasloniPrazno", "zasloniBrezPovezave", "zasloniNiUspelo", "zasloniNamizje", "zasloniPodaljsaj", "zasloniPodaljsajIzklop", "zasloniPodaljsajNiUspelo", "zasloniPodaljsajNa", "zasloniPodvoji")
 
 
 def test_cip_zasloni_je_viden_v_vrstici_cipov():
