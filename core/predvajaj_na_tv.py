@@ -77,3 +77,29 @@ def poslji(seznam: Callable[[], dict], ukaz: Callable[[str, str, str], dict], id
         odgovor = {"ok": False}
     ok = odgovor.get("ok") is True
     return {"ok": ok, "razlog": "" if ok else koda_razloga(odgovor), "ime": cilj["ime"]}
+
+
+_IMDB = re.compile(r"tt\d{7,10}")
+
+
+def identiteta(item: object) -> Optional[dict]:
+    """Polja sporocila (film ali epizoda) iz vnosa kataloga, ki ga Safeer zdaj predvaja; None, ce IMDb ni znan
+    (tedaj gre ponudba datoteke). Lastnik 29. 11. 2026: »Predvajaj na« in »Poslji na napravo« morata biti ena funkcija."""
+    if not isinstance(item, dict):
+        return None
+    tip, imdb = "", str(item.get("imdb_id") or "")
+    for u in [str(item.get("url") or "")] + [str((v or {}).get("url") or "") for v in (item.get("razlicice") or []) if isinstance(v, dict)]:
+        d = u[8:].split("|") if u.startswith("stremio:") else []
+        if len(d) >= 3 and _IMDB.fullmatch(d[2]):
+            tip, imdb = d[1], imdb if _IMDB.fullmatch(imdb) else d[2]
+            break
+    if not _IMDB.fullmatch(imdb):
+        return None
+    vrsta = str(item.get("vrsta") or "")
+    naslov = str(item.get("naslov") or "")[:200]
+    if tip == "series" or vrsta == "serija":
+        sez, ep = int(item.get("sezona") or 0), int(item.get("epizoda") or 0)
+        if not sez or not ep:
+            return None
+        return {"vrsta": "epizoda", "id": imdb, "sezona": str(sez), "epizoda": str(ep), "naslov": naslov}
+    return {"vrsta": "film", "id": imdb, "naslov": naslov}

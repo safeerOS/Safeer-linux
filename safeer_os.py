@@ -5167,7 +5167,7 @@ class SafeerOS(Gtk.Application):
             "zvokUtisajProgram": lambda: os_zvok.utisaj_program(str(a[0]), bool(a[1])),
             "zvokPremakniProgram": lambda: os_zvok.premakni_program(str(a[0]), str(a[1])),
             "zvokNaNapravo": lambda: zvok_na_napravo(str(a[0]) if a else ""),
-            "predvajajNaNapravo": lambda: _control_naprave("Ponudi", str(a[0]) if a else ""),
+            "predvajajNaNapravo": lambda: self._predvajaj_na_zdaj(str(a[0]) if a else ""),
             "napraveSProgrami": naprave_s_programi,
             "vseNaprave": vse_naprave,
             "napraveZDatotekami": naprave_z_datotekami,
@@ -6958,11 +6958,28 @@ class SafeerOS(Gtk.Application):
             print("[SafeerOS] predvajaj na: vrsta predvajanja ni znana:", e, flush=True)
             return False
 
+    def _predvajaj_na_zdaj(self, id_naprave: str) -> dict:
+        """Ena funkcija za »Predvajaj na« in »Poslji na napravo« (lastnik 29. 11. 2026): film iz kataloga gre napravi kot
+        identiteta (IMDb, polozaj) in jo naprava predvaja z lastnimi viri; sicer (datoteka, tok brez IMDb) ponudba
+        datoteke prek Controla. Film iz Medijskega centra tece prek lokalnega posrednika, ki ga ponudba ne more predati."""
+        try:
+            polja = dict(getattr(self._katalog, "zdaj_identiteta", None) or {}) if self._katalog is not None else {}
+            servis = self._medijski_predvajalnik
+            if polja and servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
+                polja["polozajMs"] = str(max(0, int(servis.podatki().get("pozicija") or 0)) * 1000)
+                r = predvajaj_na_napravi(id_naprave, polja)
+                if r.get("ok"):
+                    return {"ok": True, "prikaz": "now", "ime": r.get("ime") or ""}
+                print("[SafeerOS] predvajaj na: identiteta ni uspela (%s), ponudba datoteke" % r.get("razlog"), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("[SafeerOS] predvajaj na:", e, flush=True)
+        return _control_naprave("Ponudi", id_naprave)
+
     def _medijski_poslji(self, naprava: dict) -> None:
         ime = str(naprava.get("ime") or naprava.get("id") or "")
 
         def delo() -> None:
-            r = _control_naprave("Ponudi", str(naprava.get("id") or ""))
+            r = self._predvajaj_na_zdaj(str(naprava.get("id") or ""))
             koda = str(r.get("koda") or "")
             b = (self._mb("poslano_odpri") if r.get("ok") and r.get("prikaz") == "later" else
                  self._mb("poslano") if r.get("ok") else

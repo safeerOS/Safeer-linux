@@ -444,6 +444,9 @@ class Katalog:
       youtube_ukaz("playVideo" | "pauseVideo" | "zapri") -> bool        premor, nadaljuj, zapri pogled
     """
 
+    #: Identiteta (IMDb) vsebine, ki jo Safeer zdaj predvaja iz kataloga; za »Predvajaj na« TV.
+    zdaj_identiteta: Optional[dict] = None
+
     def __init__(self, config_dir: str, dogodek: Callable[[str, Any], None], v_glavni: Callable[[Callable[[], Any]], Any],
                  predvajaj: Callable[..., bool], vdelano: Callable[[str], bool], youtube: Callable[[str, str], bool],
                  youtube_ukaz: Callable[[str], bool],
@@ -1733,6 +1736,11 @@ class Katalog:
             # Nadomestek (tok dodatka s kljucem) ni naslov toka; pravega s kljucem ne damo ne predvajalniku ne pogledu
             # (od tam gre v Link »kaj se predvaja«) - pregled Grok N5.
             return dict(item, native=True, napaka_koda="tok")
+        try:
+            from core import predvajaj_na_tv
+            self.zdaj_identiteta = predvajaj_na_tv.identiteta(item)      # za »Predvajaj na« TV (isti film z lastnimi viri)
+        except Exception:  # noqa: BLE001 - brez identitete gre ponudba datoteke
+            self.zdaj_identiteta = None
         self._yt = None       # nova izbira: prejsnja skladba v vgradnem predvajalniku ne sprozi vec nicesar
         if nacin:
             self._preklici_ponudbo()  # uporabnik je izbral drugo vsebino: ponujena epizoda se ne zacne sama
