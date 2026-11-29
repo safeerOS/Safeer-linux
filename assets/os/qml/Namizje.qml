@@ -40,6 +40,7 @@ Item {
             if (vrsta === "iskanjeOdDrugod" && p && p.q) { polje.text = p.q; polje.forceActiveFocus() }
             if (vrsta === "predvajalnik" && p) koren.medij = p
             if (vrsta === "medijskaKnjiznica") koren.osveziMedij()
+            if (vrsta === "prostori") zasloniPlosca.preklopi()   // tudi bližnjica, vendar niso odvisni od nje
             if (vrsta === "prilagodi") prilagodi.odpri()   // Nastavitve Safeer OS -> Namizje -> Prilagodi namizje
             if (vrsta === "programi") programi.osveziTiho()   // program namescen ali odstranjen
             if (vrsta === "priljubljeno" && p) koren.nastaviPriljubljeno(p)   // tudi sprememba na delovni povrsini WebKit
@@ -865,6 +866,13 @@ Item {
             MouseArea { id: ml; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: koren.linkKlik() }
         }
         Cip {
+            id: zasloniGumb
+            objectName: "gumbZasloni"
+            visible: koren.platforma === "linux"
+            besedilo: koren.t("zasloniGumb")
+            onKlik: zasloniPlosca.preklopi()
+        }
+        Cip {
             id: sporocilaGumb
             objectName: "gumbSporocila"
             visible: koren.platforma === "linux" && koren.videz.sporocila !== false
@@ -882,6 +890,15 @@ Item {
             ime: besedilo + " · " + koren.t("posodobitevOdpri")
             onKlik: koren.klic("odpriRazdelek", ["nastavitve#blokPosodobitve"])
         }
+    }
+
+
+    // Zasloni naprav (Safeer Link Spaces): plosca pod cipi, stalni del namizja.
+    Zasloni {
+        id: zasloniPlosca
+        x: Math.max(koren.rob, Math.min(vrsticaCipov.x, koren.width - width - koren.rob))
+        y: koren.vrhPanelov
+        z: 50
     }
 
     // Domaca mapa kot »~« (kot upravitelji datotek): krajse in brez uporabniskega imena na posnetkih zaslona (14. 10. 2026).

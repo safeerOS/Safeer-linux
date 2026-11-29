@@ -1,0 +1,66 @@
+// Zasloni (Safeer Link Spaces) na namizju Safeer OS: stalen, viden del namizja (cip ob »Safeer Link«), brez bližnjice.
+// Seznam zaslonov povezanih naprav iz mostu »prostori«; klik odpre zaslon naprave (»prostorOdpri«, zrcaljenje).
+import QtQuick
+
+Rectangle {
+    id: zasloni
+    objectName: "zasloni"
+    property var prostori: []
+    property bool povezan: false
+    visible: false
+    width: Math.min(koren.px(420), koren.width - 2 * koren.rob)
+    height: Math.min(vsebina.implicitHeight + 28, koren.height - y - koren.rob)
+    radius: 16
+    color: koren.plosca(koren.prosojnostPlosc)
+    border.width: 1; border.color: koren.crta(0.12)
+    Accessible.role: Accessible.Pane
+    Accessible.name: koren.t("zasloniNaslov")
+
+    function odpri() { visible = true; osvezi(); forceActiveFocus() }
+    function zapri() { visible = false }
+    function preklopi() { if (visible) zapri(); else odpri() }
+    function osvezi() {
+        koren.klic("prostori", [visible], function (r) {
+            zasloni.povezan = !!(r && r.ok)
+            zasloni.prostori = (r && r.prostori) || []
+        })
+    }
+    Timer { interval: 5000; repeat: true; running: zasloni.visible; onTriggered: zasloni.osvezi() }
+    Keys.onEscapePressed: zasloni.zapri()
+
+    Column {
+        id: vsebina
+        x: 14; y: 14; width: parent.width - 28; spacing: 8
+        Text { text: koren.t("zasloniNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
+        Text { visible: zasloni.prostori.length === 0; width: parent.width; wrapMode: Text.WordWrap
+               text: koren.t("zasloniPrazno"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+        Repeater {
+            model: zasloni.prostori
+            delegate: Rectangle {
+                objectName: "zaslon_" + modelData.id
+                width: vsebina.width; height: koren.px(40); radius: 10
+                color: ma.containsMouse || activeFocus ? koren.prekriv(0.16) : koren.prekriv(0.07)
+                border.width: activeFocus ? 2 : 0; border.color: koren.paleta.fokus
+                activeFocusOnTab: true
+                opacity: modelData.povezana ? 1 : 0.55
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData.ime + (modelData.povezana ? "" : " · " + koren.t("zasloniBrezPovezave"))
+                function odpri() {
+                    if (!modelData.povezana) return
+                    koren.klic("prostorOdpri", [modelData.id, "zrcaljenje"], function (r) {
+                        if (r && r.ok === false) koren.obvesti(koren.t("zasloniNiUspelo")); else zasloni.zapri()
+                    }, function () { koren.obvesti(koren.t("zasloniNiUspelo")) })
+                }
+                Keys.onReturnPressed: odpri(); Keys.onEnterPressed: odpri(); Keys.onSpacePressed: odpri()
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter; x: 12; spacing: 8
+                    Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter
+                                color: modelData.povezana ? koren.paleta.poudarek : koren.paleta.medlo }
+                    Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13)
+                           elide: Text.ElideRight; width: vsebina.width - 50 }
+                }
+                MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.odpri() }
+            }
+        }
+    }
+}
