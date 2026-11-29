@@ -64,11 +64,13 @@ class NavideznZaslon:
     """Zivljenje enega navideznega monitorja: dodaj -> odjemalec -> (prenos) -> izklopi -> ustavi -> odstrani."""
 
     def __init__(self, odjemalec: List[str], zazeni: Callable[[List[str]], str] = _zazeni,
-                 pisi: Callable[[str, str], bool] = _pisi, spi: Callable[[float], None] = time.sleep):
+                 pisi: Callable[[str, str], bool] = _pisi, spi: Callable[[float], None] = time.sleep,
+                 cwd: Optional[str] = None):
         self._odjemalec_ukaz = odjemalec
         self._zazeni = zazeni
         self._pisi = pisi
         self._spi = spi
+        self._cwd = cwd
         self.proces: Optional[subprocess.Popen] = None
         self.izhod: Optional[str] = None
 
@@ -80,7 +82,7 @@ class NavideznZaslon:
         if not self._pisi(SYS_ADD, "1"):
             return None
         self.proces = subprocess.Popen(self._odjemalec_ukaz, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=self._cwd)
         konec = time.monotonic() + CAKAJ_MONITOR_S
         while time.monotonic() < konec:
             self._spi(0.5)

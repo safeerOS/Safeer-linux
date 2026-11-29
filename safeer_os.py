@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import os
 import sys
+import ctypes.util
 
 KOREN = os.path.dirname(os.path.abspath(__file__))
 if KOREN not in sys.path:
@@ -8467,10 +8468,10 @@ class SafeerOS(Gtk.Application):
                     return {"ok": True, "aktiven": True, "izhod": nav.izhod}
                 if not navidezni_zaslon.modul_nalozen():
                     return {"ok": False, "koda": "ni_modula"}
-                odjemalec = os.environ.get("SAFEER_EVDI_ODJEMALEC") or "/usr/lib/safeer-os/evdi-odjemalec"
-                if not os.path.exists(odjemalec):
-                    return {"ok": False, "koda": "ni_odjemalca"}
-                nav = navidezni_zaslon.NavideznZaslon([odjemalec])
+                if not ctypes.util.find_library("evdi"):
+                    return {"ok": False, "koda": "ni_knjiznice"}
+                nav = navidezni_zaslon.NavideznZaslon([sys.executable, "-s", "-m", "core.evdi_odjemalec", "-"],
+                                                      cwd=os.path.dirname(os.path.abspath(__file__)))
                 izhod = nav.zacni()
                 self._navidezni = nav if izhod else None
                 return {"ok": bool(izhod), "aktiven": bool(izhod), "izhod": izhod or "",

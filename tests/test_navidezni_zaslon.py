@@ -58,3 +58,20 @@ class NavideznZaslonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EdidTest(unittest.TestCase):
+    def test_privzeti_edid_je_veljaven(self):
+        from core import evdi_odjemalec as eo
+        e = eo.edid_privzet()
+        self.assertEqual(len(e), 128)
+        self.assertEqual(e[:8], bytes([0, 255, 255, 255, 255, 255, 255, 0]))
+        self.assertEqual(sum(e) % 256, 0)
+        self.assertIn(b"Safeer", e)
+        self.assertEqual(e[54:56], bytes([0x02, 0x3A]))   # 148,5 MHz (1920x1080@60)
+
+    def test_uvoz_ne_nalozi_knjiznice(self):
+        # uvoz modula sam ne sme zahtevati libevdi (nalozi se sele ob Odjemalec())
+        from core import evdi_odjemalec as eo
+        with self.assertRaises(ValueError):
+            eo.Odjemalec(b"\x00" * 10, lib=object())
