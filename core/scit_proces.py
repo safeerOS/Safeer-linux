@@ -224,6 +224,83 @@ def pospravi() -> int:
     return 0
 
 
+#: En sam Scit v OS (lastnik 30. 11. 2026: »Drugi scit ne sme nastati, ce v OS ze tece scit«). Na prenosniku sta tekla
+#: osirotel Scit stare seje in nov Scit; vsak je usmeril DNS na svoja vrata (~6 preklopov na minuto, padci Linka).
+#: Abstraktna vticnica Linuxa velja za ves sistem (vsi uporabniki) in se sprosti sama, ko proces umre.
+IME_ZAKLEPA = "\0safeer-scit-edini"
+
+
+def _zacetek(proc: str, pid: int) -> Optional[int]:
+    """Cas zacetka procesa (polje 22 v /proc/<pid>/stat, v tikih od zagona sistema)."""
+    try:
+        with open(os.path.join(proc, str(pid), "stat"), "rb") as f:
+            return int(f.read().rsplit(b")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def drug_scit_tece(proc: str = "/proc", lastni: Optional[int] = None) -> bool:
+    """Ali v OS tece STAREJSI proces scit_proces.py (tudi starejsa razlicica brez zaklepa). Mlajsih ne stejemo: ti
+    cakajo na nas zaklep - sicer bi se dva hkratna zagona drug drugemu umikala v nedogled."""
+    lastni = os.getpid() if lastni is None else lastni
+    moj = _zacetek(proc, lastni)
+    try:
+        imena = os.listdir(proc)
+    except OSError:
+        return False
+    for ime in imena:
+        if not ime.isdigit() or int(ime) == lastni:
+            continue
+        njegov = _zacetek(proc, int(ime))
+        if moj is not None and njegov is not None and (njegov, int(ime)) > (moj, lastni):
+            continue
+        try:
+            with open(os.path.join(proc, ime, "cmdline"), "rb") as f:
+                deli = f.read().split(b"\0")
+        except OSError:
+            continue
+        if any(d.endswith(b"scit_proces.py") for d in deli) and b"--pospravi" not in deli:
+            return True
+    return False
+
+
+def zakleni_edini(ime: str = IME_ZAKLEPA, preveri_procese: Callable[[], bool] = drug_scit_tece):
+    """Zaklep edinega Scita: vrne objekt, ki ga je treba drzati ves tek, ali None, ce ze tece drug Scit."""
+    if not sys.platform.startswith("linux"):
+        return True
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.bind(ime)
+    except OSError:
+        s.close()
+        return None
+    if preveri_procese():
+        s.close()
+        return None
+    return s
+
+
+def pocakaj_na_edini(konec: threading.Event, zakleni: Callable[[], Any] = zakleni_edini,
+                     obvesti: Optional[Callable[..., Any]] = None, vsakih_s: float = 1.0):
+    """Ce ze tece drug Scit: ne usmerjaj DNS, javi varuhu pripravljenost in utrip ter cakaj, da drugi konca.
+    Vrne zaklep ali None (konec seje med cakanjem)."""
+    zaklep = zakleni()
+    if zaklep is not None:
+        return zaklep
+    if obvesti is None:
+        from core import varuh_procesov
+        obvesti = varuh_procesov.obvesti
+    print("[Scit] v OS ze tece drug Scit: cakam v pripravljenosti, DNS ne spreminjam", flush=True)
+    obvesti("READY=1", "STATUS=pripravljenost: ze tece drug Scit")
+    while not konec.wait(vsakih_s):
+        obvesti("WATCHDOG=1")
+        zaklep = zakleni()
+        if zaklep is not None:
+            print("[Scit] drugi Scit se je koncal: prevzemam", flush=True)
+            return zaklep
+    return None
+
+
 def main(argumenti: Optional[list] = None) -> int:
     argumenti = list(sys.argv[1:] if argumenti is None else argumenti)
     faulthandler.enable()            # SIGABRT varuha ob zamrznitvi: sled vseh niti v sled.log
@@ -238,12 +315,15 @@ def main(argumenti: Optional[list] = None) -> int:
     # Najprej vticnici (fd 3 in 4), sele nato vticnica obvestil - sicer bi ta lahko dobila stevilko 3.
     podedovane = podedovane_vticnice(os.environ.get("SAFEER_SCIT_FDS", ""))
     varuh_procesov.pripravi_obvestila()
-    if podedovane is not None:
-        os_scit.uporabi_podedovane(*podedovane)
-    scit = os_scit.Scit(shramba_json.Shramba(pot_nastavitev()))
     konec = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_a: konec.set())
     signal.signal(signal.SIGINT, lambda *_a: konec.set())
+    zaklep = pocakaj_na_edini(konec)  # noqa: F841 - drzimo ga do konca procesa
+    if zaklep is None:
+        return 0
+    if podedovane is not None:
+        os_scit.uporabi_podedovane(*podedovane)
+    scit = os_scit.Scit(shramba_json.Shramba(pot_nastavitev()))
     streznik = Streznik(scit, os.environ.get("SAFEER_SCIT_VTIC") or pot_vticnice())
     threading.Thread(target=streznik.tek, name="safeer-scit-vticnica", daemon=True).start()
     scit._zagon()                    # vklopljen: razresevalnik in straza; izklopljen: pospravi ostanke

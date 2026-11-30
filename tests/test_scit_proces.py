@@ -523,3 +523,79 @@ def os_scit_shramba():
         def set(self, k, v):
             self[k] = v
     return Shramba()
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "abstraktna vticnica je Linux")
+class EdiniScit(unittest.TestCase):
+    """Lastnik 30. 11. 2026: »Drugi scit ne sme nastati, ce v OS ze tece scit« (dva Scita sta si 6x na minuto
+    prevzemala DNS, Link je padal)."""
+
+    def setUp(self):
+        self.ime = "\0safeer-scit-preizkus-%d-%d" % (os.getpid(), random.getrandbits(32))
+
+    def test_drugi_ne_dobi_zaklepa_dokler_prvi_tece(self):
+        prvi = scit_proces.zakleni_edini(self.ime, preveri_procese=lambda: False)
+        self.assertIsNotNone(prvi)
+        try:
+            self.assertIsNone(scit_proces.zakleni_edini(self.ime, preveri_procese=lambda: False))
+        finally:
+            prvi.close()
+        tretji = scit_proces.zakleni_edini(self.ime, preveri_procese=lambda: False)
+        self.assertIsNotNone(tretji)
+        tretji.close()
+
+    def test_drug_proces_drzi_zaklep(self):
+        koda = ("import sys,socket,time; s=socket.socket(socket.AF_UNIX); s.bind(%r); "
+                "print('ok', flush=True); time.sleep(30)" % self.ime)
+        p = subprocess.Popen([sys.executable, "-c", koda], stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(p.stdout.readline().strip(), b"ok")
+            self.assertIsNone(scit_proces.zakleni_edini(self.ime, preveri_procese=lambda: False))
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+
+    def test_starejsi_scit_brez_zaklepa_ustavi_novega(self):
+        self.assertIsNone(scit_proces.zakleni_edini(self.ime, preveri_procese=lambda: True))
+        # zaklep je ob zavrnitvi sproscen
+        s = scit_proces.zakleni_edini(self.ime, preveri_procese=lambda: False)
+        self.assertIsNotNone(s)
+        s.close()
+
+    def test_mlajsi_scit_ne_steje(self):
+        with tempfile.TemporaryDirectory() as d:
+            def proces(pid, zacetek, ukaz):
+                os.makedirs(os.path.join(d, str(pid)))
+                with open(os.path.join(d, str(pid), "stat"), "w") as f:
+                    f.write("%d (python3) S " % pid + " ".join(["0"] * 18) + " %d 0 0\n" % zacetek)
+                with open(os.path.join(d, str(pid), "cmdline"), "wb") as f:
+                    f.write(b"\0".join(ukaz) + b"\0")
+            proces(100, 5000, [b"python3", b"/x/core/scit_proces.py"])
+            proces(200, 9000, [b"python3", b"/y/core/scit_proces.py"])
+            proces(300, 1000, [b"python3", b"/z/core/scit_proces.py", b"--pospravi"])
+            proces(400, 1000, [b"bash"])
+            self.assertFalse(scit_proces.drug_scit_tece(d, lastni=100))   # 200 je mlajsi, 300 samo pospravlja
+            self.assertTrue(scit_proces.drug_scit_tece(d, lastni=200))    # 100 je starejsi
+
+    def test_v_pripravljenosti_ne_ustvari_scita_in_utripa(self):
+        konec = threading.Event()
+        poslano = []
+        stevec = {"n": 0}
+
+        def zakleni():
+            stevec["n"] += 1
+            return "zaklep" if stevec["n"] >= 3 else None
+
+        self.assertEqual(scit_proces.pocakaj_na_edini(konec, zakleni, lambda *v: poslano.extend(v), 0.01), "zaklep")
+        self.assertIn("READY=1", poslano)
+        self.assertIn("WATCHDOG=1", poslano)
+        konec.set()
+        self.assertIsNone(scit_proces.pocakaj_na_edini(konec, lambda: None, lambda *v: None, 0.01))
+
+    def test_main_v_pripravljenosti_ne_usmeri_dns(self):
+        with mock.patch.object(scit_proces, "pocakaj_na_edini", return_value=None), \
+                mock.patch.object(os_scit, "Scit", side_effect=AssertionError("Scit ne sme nastati")), \
+                mock.patch.dict(os.environ, {"SAFEER_SCIT_FDS": ""}), \
+                mock.patch("core.zasebni_webkit.nastavi"):
+            self.assertEqual(scit_proces.main([]), 0)
