@@ -314,3 +314,15 @@ def test_stalen_gledalec_ne_sprozi_ponovitve():
         vrsta.dodaj(b'o', False)
         time.sleep(0.05)
     assert zahteve == []
+
+
+def test_kljuc_pride_sam_brez_novega_procesa():
+    # 30. 11. 2026: proces slike se je zamenjal ob vsakem izpustu, tudi ce je kljucni okvir takoj prisel sam
+    # (test_zaslon_seja::test_konec_stare_seje_ne_podre_nove je na CI padal 2 od 3).
+    zahteve = []
+    vrsta = z._VrstaSlik(60, {}, lambda: 0, ob_izpustu=lambda: zahteve.append(1))   # gledalec bere, nic neposlanega
+    vrsta._izpusti()
+    vrsta.dodaj(b'kljuc', True)                      # kljuc pride takoj, pred preverbo branja
+    time.sleep(z.KLJUC_PREVERBA_S + 0.4)
+    assert zahteve == []
+    assert vrsta.vzemi() == b'kljuc'

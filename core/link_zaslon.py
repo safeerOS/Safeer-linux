@@ -1655,6 +1655,11 @@ class _VrstaSlik:
                 time.sleep(KLJUC_PREVERBA_S)
                 if self.konec or (pred > 0 and self.izmeri() >= pred):
                     return                                # neposlano obstoji in ne pada: gledalec ne bere
+                with self.pogoj:
+                    if not self.caka_kljuc:
+                        # Kljuc je medtem prisel sam: nov proces slike ni potreben. Prej se je proces zamenjal ob vsakem
+                        # izpustu; na CI (30. 11. 2026) je nova seja ob koncu stare tako ostala brez slike.
+                        return
                 povratni()
             except Exception as e:  # noqa: BLE001
                 print("[zaslon] zahteva ključnega okvirja ni uspela: %s" % type(e).__name__, file=sys.stderr, flush=True)
