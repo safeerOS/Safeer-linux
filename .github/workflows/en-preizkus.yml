@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [fec83b0e8fe94d7b7e95f6f98024a16dc87414a1, 8ae69def2a9c8f626ae70ebcfd297ee3f7f5acdf, cb7527cb1737c21e956ee306b6e0fce61507ce89]
+        ref: [cb7527cb1737c21e956ee306b6e0fce61507ce89, 271892cfd75de254a98b6df3ba9f533facc36dc2]
     env:
       DEBIAN_FRONTEND: noninteractive
       TZ: UTC
@@ -30,6 +30,7 @@ jobs:
       - name: test_zaslon_seja (3x)
         shell: bash {0}
         run: |
-          for i in 1 2 3 4 5; do
-            PYTHONPATH="tests" xvfb-run -a /usr/bin/python3 -m pytest -q -rs -p no:cacheprovider tests/test_zaslon_seja.py -k test_konec_stare_seje_ne_podre_nove 2>&1 | tail -3
+          for i in 1 2 3; do
+            PYTHONPATH="tests" xvfb-run -a /usr/bin/python3 -m pytest -q -rs -s -p no:cacheprovider tests/test_zaslon_seja.py -k test_konec_stare_seje_ne_podre_nove > izhod.txt 2>&1; echo "TEK $i izid $?"
+            grep -a -E "\[zaslon\]|passed|failed|Error|assert" izhod.txt | sort | uniq -c | sort -rn | head -40
           done
