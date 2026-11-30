@@ -26,7 +26,7 @@ def modul_nalozen(pot: str = SYS_EVDI) -> bool:
 
 def _pisi(pot: str, vrednost: str) -> bool:
     try:
-        with open(pot, "w") as f:
+        with open(pot, "w", encoding="ascii") as f:
             f.write(vrednost)
         return True
     except OSError:

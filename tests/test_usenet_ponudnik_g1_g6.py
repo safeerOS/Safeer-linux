@@ -693,8 +693,11 @@ def test_n116_pozabi_ne_skrije_napake_zbirke(o, pot, monkeypatch):
     assert o.m.preberi_ponudnika(pot) == P(o)  # nastavitve ostanejo, naslednji »Pozabi« poskusi znova
 
 
-def test_n116_prave_skrivnosti_ne_vrzejo(monkeypatch):
+def test_n116_prave_skrivnosti_ne_vrzejo(monkeypatch, tmp_path):
     # Na tej pogodbi temelji odstranitev lovljenja izjem v usenet_ponudnik: napaka zbirke je False/None, ne izjema.
+    # Od 29. 11. 2026 skrivnost hrani tudi zrcalo (datoteka 0600), da zaklenjena zbirka po samodejni prijavi ne ustavi
+    # filmov: ob pokvarjeni zbirki shrani() vrne True iz zrcala, brez zrcala pa False. Zrcalo je v tmp_path - preizkus
+    # ne sme pisati v uporabnikovo pravo zrcalo.
     from core.sporocila import skrivnosti
 
     def pokvarjena():
@@ -703,9 +706,14 @@ def test_n116_prave_skrivnosti_ne_vrzejo(monkeypatch):
     monkeypatch.setattr(skrivnosti, "_secret", pokvarjena)
     monkeypatch.setattr(skrivnosti, "_ss", pokvarjena)
     monkeypatch.setattr(skrivnosti, "_win", pokvarjena)
-    assert skrivnosti.shrani("usenet-n116", "x") is False
-    assert skrivnosti.preberi("usenet-n116") is None
+    monkeypatch.setattr(skrivnosti, "ZRCALO_POT", str(tmp_path / "zrcalo.json"))
+    assert skrivnosti.shrani("usenet-n116", "x") is True
+    assert skrivnosti.preberi("usenet-n116") == "x"
     assert skrivnosti.pozabi("usenet-n116") is None
+    assert skrivnosti.preberi("usenet-n116") is None
+    monkeypatch.setattr(skrivnosti, "ZRCALO_POT", str(tmp_path / "ni" / "\0"))
+    monkeypatch.setattr(skrivnosti, "_zrcalo_shrani", lambda k, v: False)
+    assert skrivnosti.shrani("usenet-n116", "x") is False
 
 
 def test_n116_ne_pusti_sledi_v_sys_modules(monkeypatch):

@@ -90,11 +90,9 @@ def _zrcalo_pisi(d: dict) -> None:
     pot = _zrcalo_pot()
     try:
         os.makedirs(os.path.dirname(pot), exist_ok=True)
-        tmp = pot + ".%d.tmp" % os.getpid()
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        from core import shramba_json
+        with shramba_json.atomsko_odpri(pot) as f:   # 0600 od nastanka, edinstveno zacasno ime
             json.dump(d, f)
-        os.replace(tmp, pot)
     except OSError:
         pass        # zrcalo je pomoč: brez njega ostane samo sistemska zbirka
 
