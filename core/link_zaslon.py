@@ -3199,9 +3199,12 @@ class Zaslon:
                         vrsta_slik.dodaj(podatki, kljuc)
                         if vrsta_slik.konec:
                             break
-                except (OSError, ValueError):
-                    pass
+                except (OSError, ValueError) as e:
+                    import traceback
+                    print("[zaslon] DBG beri napaka seja %s: %r" % (self._seja_st, e), flush=True)
+                    traceback.print_exc(file=sys.stdout)
                 finally:
+                    print("[zaslon] DBG beri konec seja %s konec=%s" % (self._seja_st, vrsta_slik.konec), flush=True)
                     vrsta_slik.zapri()
 
             # Zajem praznimo tudi med zastojem TLS, da se stare slike ne kopicijo v cevi kodirnika.
