@@ -254,7 +254,8 @@ def test_zvok_poravnava_v_dnevniku_enkrat(capsys):
 def _nal(vrsta, prvi_mb0=True, dolzina=20, stiri=True):
     koda = b"\x00\x00\x00\x01" if stiri else b"\x00\x00\x01"
     telo = bytes([0x80 if prvi_mb0 else 0x40]) + b"\x11" * dolzina
-    return koda + bytes([0x60 | vrsta]) + telo
+    # Pravi AUD ima nal_ref_idc 0 (bajt 0x09); drugi NAL 0x60 | vrsta.
+    return koda + bytes([vrsta if vrsta == 9 else 0x60 | vrsta]) + telo
 
 
 def _slika(idr=False, rezin=1):
@@ -442,8 +443,9 @@ def test_svez_konec_starega_toka():
     ps = _proces_slike([_slika(idr=True), _slika() + _nal(1, stiri=False)], [_slika()])
     assert ps.read(32 * 1024) == _slika(idr=True) and ps.svez is True
     assert ps.znova() is True
-    # Do zadnje zacetne kode: zacetek je sicer sveze prebran, a je konec starega toka.
-    assert ps.read(32 * 1024) == _slika() and ps.svez is False
+    # Od zadnjega AUD (PREGLED-136 #21): cela slika z vsemi rezinami je konec starega toka, ne glede na
+    # to, da je zacetek sveze prebran; rez na poljubni zacetni kodi bi sliko prerezal.
+    assert ps.read(32 * 1024) == _slika() + _nal(1, stiri=False) and ps.svez is False
 
 
 def test_po_zamenjavi_brez_ziga_slike_za_stari_tok_in_prvi_kos_novega():
@@ -452,8 +454,8 @@ def test_po_zamenjavi_brez_ziga_slike_za_stari_tok_in_prvi_kos_novega():
     z = Zaslon()
     z._zakasnitev_slike = 13.5
     v = _Vticnica()
-    # stari kos (do rezine IDR), ostanek starega ob EOF, prvi kos novega (cakal v cevi), nova P
-    casi = iter([100.0, 200.0, 400.0, 416.0])
+    # stara IDR (ob EOF od zadnjega AUD, 1 branje), prvi kos novega (cakal v cevi), nova P
+    casi = iter([100.0, 400.0, 416.0])
     stara = lz.ura_ms
     lz.ura_ms = lambda: next(casi)
     try:

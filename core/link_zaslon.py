@@ -1234,6 +1234,10 @@ class _ProcesSlike:
                 # Brez nadomestnega reza na poljubnem 00 00 01: AUD na meji kosa pocaka naslednji kos v self._rep.
                 podatki = self._rep + podatki
                 i = podatki.rfind(aud)
+                if i < 0:
+                    # Brez AUD (npr. KMS pomocnik): rez na zadnji zacetni kodi, da se stari tok izprazni. Nicla pred
+                    # trobajtno kodo spada h kodi (00 00 00 01), sicer bi ostala v izhodu kot odvecen bajt (#21).
+                    i = podatki.rfind(b"\x00\x00\x01")
                 if i > 0 and podatki[i - 1] == 0:
                     i -= 1
                 if i <= 0:

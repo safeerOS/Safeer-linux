@@ -167,8 +167,8 @@ class Seja(unittest.TestCase):
         self.assertEqual(self.z.drugi.merila[-1], 2.0)
         self.z._nastavi_merilo(odjemalec, {"vrsta": "merilo", "merilo": 1.5})
         self.assertEqual(self.z.drugi.merila[-1], 1.5)
-        self.assertIn(b'"merilo": 1.5', poslano[-1])
-        self.assertIn(b'"najvec": 2.0', poslano[-1])
+        self.assertIn(b'"merilo":1.5', poslano[-1])
+        self.assertIn(b'"najvec":2.0', poslano[-1])
         self.assertEqual(poslano[-1][0], link_zaslon.OKVIR_OBVESTILO)
         self.z._nastavi_merilo(odjemalec, {"vrsta": "merilo", "merilo": 1.3})          # na cetrtine navzdol
         self.assertEqual(self.z.drugi.merila[-1], 1.25)
