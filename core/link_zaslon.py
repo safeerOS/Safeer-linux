@@ -1632,6 +1632,11 @@ class _VrstaSlik:
         return True
 
     def _izpusti(self):
+        self._dbg_n = getattr(self, "_dbg_n", 0) + 1
+        if self._dbg_n <= 15 or self._dbg_n % 50 == 0:
+            print("[zaslon] DBG izpust vrsta=%x n=%d neposlano=%d meja=%d vrsta_len=%d zastoj_od=%s t=%.2f" % (
+                id(self), self._dbg_n, self.izmeri(), int(self.meja_bajtov()), len(self.slike),
+                self.zastoj_od is not None, time.monotonic() % 1000), flush=True)
         self.opis["izpuscene_slike"] += len(self.slike)
         self.slike.clear()
         self.caka_kljuc = True
