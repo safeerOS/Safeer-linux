@@ -326,3 +326,41 @@ def test_kljuc_pride_sam_brez_novega_procesa():
     time.sleep(z.KLJUC_PREVERBA_S + 0.4)
     assert zahteve == []
     assert vrsta.vzemi() == b'kljuc'
+
+
+class _UbitProces:
+    """Popen za _ProcesSlike: pretok iz bajtov; returncode je, kot ga vrne jedro procesu, ki ga je signal ubil sredi pisanja."""
+
+    def __init__(self, podatki, koda=None):
+        self.stdout = io.BytesIO(podatki)
+        self.returncode = koda
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        if self.returncode is None:
+            self.returncode = -15
+
+    kill = terminate
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            raise z.subprocess.TimeoutExpired('ubit', timeout)
+        return self.returncode
+
+
+@pytest.mark.parametrize('kos', [3, 7, 64])
+def test_zamenjava_procesa_ne_poslje_odrezane_slike(kos):
+    # 1. 12. 2026 (test_zaslon_seja::test_konec_stare_seje_ne_podre_nove): stari proces slike je SIGTERM ubil sredi pisanja
+    # slike (koda -15), rep je sel televizorju kot slika (»manjka cela slika«) in gledalec je nehal brati.
+    stare = [slika(i, True) for i in range(3)]
+    nove = [slika(10 + i, True) for i in range(3)]
+    stari = _UbitProces(b''.join(stare) + slika(3, True)[:-1])      # zadnja slika odrezana
+    procesi = iter([stari, _UbitProces(b''.join(nove))])
+    proces = z._ProcesSlike(lambda: next(procesi))
+    assert proces.znova() is True
+    stari.returncode = -15                           # pospravljanje v ozadju (brez tekme z bralcem)
+    dobljeno = [s for s, _ in z._slike(proces.stdout, kos, 'h264', None)]
+    assert all(s in stare + nove for s in dobljeno), [s.hex() for s in dobljeno if s not in stare + nove]
+    assert dobljeno[-len(nove):] == nove

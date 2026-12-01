@@ -257,6 +257,11 @@ class _Osnova(unittest.TestCase):
                                                        "SAFEER_ZASLON_MERITVE", "SAFEER_ZASLON_RTT", "SAFEER_ZASLON_GPU")}
         # Lazni ffmpeg ne zna preizkusa graficne (gpu_lestvica_mozna): na racunalniku z VAAPI bi preizkus cakal nanj.
         os.environ["SAFEER_ZASLON_GPU"] = "0"
+        # Ne preizkusa VAAPI (kot CI brez /dev/dri): 1. 12. 2026 je vaapi_deluje lazni ffmpeg zagnal s capture_output, ta
+        # pise brez konca in communicate je v ~3 s pobral 3 GiB (z mejo pomnilnika vsak tek 137) na racunalniku z renderD128.
+        vaapi = mock.patch.object(link_zaslon, "vaapi_naprava", return_value=None)
+        vaapi.start()
+        self.addCleanup(vaapi.stop)
         os.environ.setdefault("DISPLAY", ":0")
         # Povzetki sej gredo v zacasno datoteko, nikoli v uporabnikove nastavitve.
         self.povzetki = os.path.join(self.mapa, "meritve", "zaslon-seje.jsonl")
@@ -340,7 +345,8 @@ class StaraInNovaSeja(_Osnova):
         time.sleep(1.5)
         pred = tv2.okvirjev[1]
         self.assertFalse(tv2.konec_toka, "konec stare seje je zaprl novo")
-        self.assertTrue(_pocakaj(lambda: tv2.okvirjev[1] > pred + 50, 4.0), "nova seja po koncu stare ne dobi vec slike")
+        self.assertTrue(_pocakaj(lambda: tv2.okvirjev[1] > pred + 50, 4.0),
+                        "nova seja po koncu stare ne dobi vec slike (napaka gledalca: %r)" % tv2.napaka)
         self.assertTrue(self.z.stanje()["tece"])
         self.assertTrue(self.z.stanje()["povezan"])
 

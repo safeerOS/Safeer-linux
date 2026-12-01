@@ -180,6 +180,8 @@ def _preberi_vse(slika):
 
 def test_zamenjava_ohrani_isti_objekt_in_vrstni_red():
     procesi = [_NamisljenProces(b"STARI-PRETOK"), _NamisljenProces(b"NOV-IDR")]
+    # Kot pravi ffmpeg: na SIGTERM konca sam (koda 255, izmerjeno 1. 12. 2026), zato ostane tudi konec starega pretoka.
+    procesi[0].terminate = lambda: setattr(procesi[0], "koncan", 255)
     zagoni = iter(procesi)
     slika = _ProcesSlike(lambda: next(zagoni))
     istovetnost = slika

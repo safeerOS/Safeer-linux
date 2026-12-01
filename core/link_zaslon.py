@@ -1224,10 +1224,17 @@ class _ProcesSlike:
                     self.svez = not self._po_zamenjavi
                     self._po_zamenjavi = False
                     return podatki
-                # Stari pretok praznimo: zadrzimo del od zadnje zacetne kode naprej, ker je lahko
-                # odrezan, ce starega procesa ne bo mogoce ustaviti drugace kot s SIGKILL.
+                # Stari pretok praznimo: zadrzimo zadnjo sliko (od zadnjega AUD kot v _slike, H.264 00 00 01 09 ali
+                # HEVC 00 00 01 46, z niclo stiribajtne kode), ker jo signal lahko odreze; pred njo so cele slike.
+                # Prej rez na zadnji zacetni kodi: zavrzen rep je pustil sam AUD brez rezine (1. 12. 2026).
                 podatki = self._rep + podatki
-                i = podatki.rfind(b"\x00\x00\x01")
+                i = max(podatki.rfind(b"\x00\x00\x01\x09"), podatki.rfind(b"\x00\x00\x01\x46"))
+                if i > 0 and podatki[i - 1] == 0:
+                    i -= 1
+                elif i < 0:
+                    # shortcut: brez AUD (nasi ukazi ga vedno dodajo) rez kot prej na zadnji zacetni kodi; slika vecja od
+                    # kosa, ubita v istem kosu, bi ostala odrezana - nadgradi, ce kdaj tece vir brez AUD.
+                    i = podatki.rfind(b"\x00\x00\x01")
                 if i <= 0:
                     self._rep = podatki
                     continue
@@ -1251,8 +1258,10 @@ class _ProcesSlike:
                 koda = p.wait(timeout=ZAMENJAVA_S + 1)
             except subprocess.TimeoutExpired:
                 koda = None
-            # Po SIGKILL je zadnja enota NAL lahko odrezana: zavrzemo jo, nov pretok zacne s SPS/IDR.
-            if rep and koda != -signal.SIGKILL:
+            # Proces, ki ga je ubil signal (koda < 0, tudi SIGTERM) ali se ni koncal, je zadnjo sliko lahko odrezal: zavrzemo
+            # jo, nov pretok zacne s SPS/IDR. 1. 12. 2026: rep ubitega procesa je sel televizorju kot slika in ta je nehal
+            # brati. Pravi ffmpeg na SIGTERM konca sam (koda 255, izmerjeno 1. 12. 2026 5/5 brez napak dekodiranja).
+            if rep and koda is not None and koda >= 0:
                 self.svez = False           # ostanek, prebran ze pri prejsnjem branju
                 return rep
 
