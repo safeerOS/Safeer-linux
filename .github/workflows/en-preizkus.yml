@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [bf41b7fd2b38d2abbd3c7fa4bf548c2026ca7063]
+        ref: [8cec5ce1978b78bf5277ebd14248249ad69a4ebb]
     env:
       DEBIAN_FRONTEND: noninteractive
       TZ: UTC
@@ -30,7 +30,7 @@ jobs:
       - name: test_zaslon_seja (3x)
         shell: bash {0}
         run: |
-          for i in 1 2 3 4 5 6; do
+          for i in 1 2 3 4 5 6 7 8 9 10; do
             PYTHONPATH="tests" xvfb-run -a /usr/bin/python3 -m pytest -q -rs -s -p no:cacheprovider tests/test_zaslon_seja.py -k test_konec_stare_seje_ne_podre_nove > izhod.txt 2>&1; echo "TEK $i izid $?"
             grep -a -E "\[zaslon\]|passed|failed|Error|assert" izhod.txt | sort | uniq -c | sort -rn | head -40
             grep -a -n -E "DBG|Traceback|File \"/|Error:|nov proces slike|povzetek seje" izhod.txt | cut -c1-300 | head -80
