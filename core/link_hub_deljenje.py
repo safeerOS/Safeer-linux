@@ -165,14 +165,15 @@ class Deljenje:
     def _pripravi_mapo(self) -> str:
         mapa = self._mapa()
         os.makedirs(mapa, mode=0o700, exist_ok=True)
-        if not self._pospravljeno:
-            # Ostanki prejsnjega zagona: kljuci zanje so sli s procesom, prevzeti jih ne more nihce vec.
-            self._pospravljeno = True
-            for ime in os.listdir(mapa):
-                try:
-                    os.remove(os.path.join(mapa, ime))
-                except OSError:
-                    pass
+        with self._zaklep:
+            if not self._pospravljeno:
+                # Ostanki prejsnjega zagona: kljuci zanje so sli s procesom, prevzeti jih ne more nihce vec.
+                self._pospravljeno = True
+                for ime in os.listdir(mapa):
+                    try:
+                        os.remove(os.path.join(mapa, ime))
+                    except OSError:
+                        pass
         return mapa
 
     def _zasedi(self) -> bool:
@@ -315,8 +316,18 @@ class Deljenje:
             delna = Delna(kljuc or ("", "", secrets.token_hex(4), skupaj), ime, pot, mapa, self.ura())
             delna.v_teku = True
             if kljuc:
+                ze_v_teku = False
                 with self._zaklep:
-                    self._delne[kljuc] = delna
+                    obstojeca = self._delne.get(kljuc)
+                    if obstojeca is not None and obstojeca.v_teku:
+                        ze_v_teku = True
+                    else:
+                        self._delne[kljuc] = delna
+                if ze_v_teku:
+                    self._odstrani_pot(pot)
+                    self._sprosti()
+                    self._vrni_rezervacijo(rezervirano)
+                    return 409, dict(napaka("Ta datoteka se že sprejema.", "ze_v_teku"), odmik=0), None
         prekinjeno = False
         try:
             with open(delna.pot, "r+b") as izhod:

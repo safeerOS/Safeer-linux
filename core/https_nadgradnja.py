@@ -267,14 +267,18 @@ class Pogled:
         uri = pogled.get_uri() or ""
         if dogodek in (W.STARTED, W.REDIRECTED):
             if self.poskus is not None:
-                if uri.lower().startswith("http://") and _gostitelj(uri) in self.poskus.gostitelji:
-                    # Streznik https preusmeri nazaj na http istega gostitelja: zanka - ostane http, brez novega poskusa.
+                gostitelj_uri = _gostitelj(uri)
+                if uri.lower().startswith("http://") and (gostitelj_uri in self.poskus.gostitelji
+                                                          or dogodek == W.REDIRECTED):
+                    # Streznik https preusmeri nazaj na http (istega ali drugega gostitelja): zanka - ostane http.
                     self.seja.povratek(self.poskus.gostitelj)
+                    if gostitelj_uri:
+                        self.seja.povratek(gostitelj_uri)
                     self.poskus = None
                     self._ustavi_uro()
                     return
                 if uri.lower().startswith("https://"):
-                    self.poskus.gostitelji.add(_gostitelj(uri))
+                    self.poskus.gostitelji.add(gostitelj_uri)
                     return                           # nas poskus (ali preusmeritev znotraj https) - caka na rezultat
                 self.poskus = None                   # uporabnik je medtem odprl drug naslov
                 self._ustavi_uro()
@@ -282,6 +286,7 @@ class Pogled:
             if https is not None:
                 # Povezava, preusmeritev, zgodovina: load-changed velja samo za glavni okvir (iframe se ne nadgradi).
                 self._zacni(uri, https)
+                pogled.stop_loading()
                 self.GLib.idle_add(lambda: pogled.load_uri(https) and False)
         elif dogodek == W.COMMITTED and self.poskus is not None and uri.lower().startswith("https://"):
             self.poskus = None                       # https je uspel

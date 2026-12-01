@@ -830,7 +830,8 @@ class Hub:
             return None, "manjka_device_id"
         with self._zaklep:
             self._pocisti_pridruzitve()
-            p = self._pridruzitve.get((qr_id or "").strip())
+            qr_id = (qr_id or "").strip()
+            p = self._pridruzitve.get(qr_id)
             if not p:
                 return None, "qr_ne_obstaja"
             if not hmac.compare_digest(hashlib.sha256((skrivnost or "").encode()).hexdigest(), p["odtis"]):
@@ -886,6 +887,7 @@ class Hub:
         zaklepom; vrne (qr_id, napaka, polje s SHA-256 za primerjavo). Neuspeli vnosi so omejeni
         (NAJVEC_KODA_NAPAK na minuto), da 6 stevk ni mogoce ugibati."""
         import hashlib
+        import hmac
         qr_id = (qr_id or "").strip()
         if qr_id:
             return qr_id, None, "secret_sha256"
@@ -898,7 +900,7 @@ class Hub:
             return "", "prevec_poskusov", ""
         odtis = hashlib.sha256(koda.encode("utf-8")).hexdigest()
         for k, p in self._qr_prijave.items():
-            if p.get("code_sha256") and p["code_sha256"] == odtis:
+            if p.get("code_sha256") and hmac.compare_digest(p["code_sha256"], odtis):
                 return k, None, "code_sha256"
         self._qr_koda_napake.append(zdaj)
         return "", "qr_ne_obstaja", ""
@@ -954,7 +956,8 @@ class Hub:
     def prevzemi_qr(self, qr_id: str, device_id: str, poll_secret: str) -> tuple:
         with self._zaklep:
             self._pocisti_qr()
-            p = self._qr_prijave.get((qr_id or "").strip())
+            qr_id = (qr_id or "").strip()
+            p = self._qr_prijave.get(qr_id)
             # Bajti, ne nizi: compare_digest(str, str) z ne-ASCII skrivnostjo vrze TypeError (pregled 19. 10. 2026).
             if not p or p["device_id"] != device_id or not link_hub_deljenje.varno_enako(p["poll_secret"], poll_secret):
                 return "qr_ne_obstaja", None
@@ -966,7 +969,8 @@ class Hub:
 
     def preklici_qr(self, qr_id: str, device_id: str, poll_secret: str) -> bool:
         with self._zaklep:
-            p = self._qr_prijave.get((qr_id or "").strip())
+            qr_id = (qr_id or "").strip()
+            p = self._qr_prijave.get(qr_id)
             if not p or p["device_id"] != device_id or not link_hub_deljenje.varno_enako(p["poll_secret"], poll_secret):
                 return False
             self._qr_prijave.pop(qr_id, None)
@@ -2352,6 +2356,13 @@ class Hub:
             self.objavi_naprave()
             return None
 
+        # Sistemska sporocila posilja samo sredisce; prijavljena naprava jih ne sme podtakniti drugim napravam (PREGLED-136 #6).
+        # Opomba: cast.ack posilja tudi prejemnik ob zavrnitvi/potrditvi cast.url (z `sender`); odjemalec pri ni_virov zahteva brez `sender`.
+        if tip in ("cast.devices", "cast.devices.delta", "trust.update", "pair.code", "pair.invite.ok",
+                   "pair.done", "cast.pong"):
+            return self._potrditev(id_sporocila, prostor, "rejected", "Sistemsko sporočilo pošilja samo središče.",
+                                   "sistemsko")
+
         # Safeer Chat uporablja isto ze avtenticirano/podpisano sejo Linka. Meja je
         # bistveno nizja od splosne WebSocket meje, da klepet ne more izriniti nadzora.
         if tip == "chat.send":
@@ -2682,6 +2693,8 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
         except Exception:
             return {}
         if dolzina <= 0 or dolzina > 64 * 1024:
+            if dolzina > 64 * 1024:
+                self.close_connection = True
             return {}
         try:
             prej = self.connection.gettimeout()
@@ -3462,10 +3475,13 @@ def _je_krajevni_naslov(naslov: str) -> bool:
         if a == 169 and b == 254:
             return True
         return False
-    # IPv6 krajevno omrezje: fe80::/10 (link-local) in fc00::/7 (unique local).
-    nizko = naslov.lower()
-    return nizko.startswith("fe8") or nizko.startswith("fe9") or nizko.startswith("fea") \
-        or nizko.startswith("feb") or nizko.startswith("fc") or nizko.startswith("fd")
+    # IPv6 krajevno omrezje: fe80::/10 (link-local), fc00::/7 (unique local) in ::1 (loopback).
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(naslov.split("%", 1)[0])
+        return ip.is_link_local or ip.is_private or ip.is_loopback
+    except ValueError:
+        return False
 
 
 def besedilo_kode(ime: str, koda: str, slovensko: bool) -> tuple:

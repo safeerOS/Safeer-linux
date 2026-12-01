@@ -61,20 +61,33 @@ def oblika(ime: Optional[str]) -> str:
 
 def png(sirina: int, visina: int, argb) -> bytes:
     """Slika kazalca (ARGB, predhodno pomnozena alfa, kot jo da XFixes) -> PNG RGBA (brez knjiznic)."""
-    vrstice = bytearray()
-    for y in range(visina):
-        vrstice.append(0)
-        for x in range(sirina):
-            p = int(argb[y * sirina + x]) & 0xFFFFFFFF
-            a, r, g, b = p >> 24, (p >> 16) & 255, (p >> 8) & 255, p & 255
-            if 0 < a < 255:             # predhodno pomnozeno -> navadna alfa
+    vrstice = bytearray(visina * (1 + sirina * 4))
+    iz = 0
+    vh = 0
+    for _ in range(visina):
+        vrstice[iz] = 0
+        iz += 1
+        for _ in range(sirina):
+            p = int(argb[vh]) & 0xFFFFFFFF
+            vh += 1
+            a = p >> 24
+            if a == 0:
+                iz += 4
+                continue
+            r, g, b = (p >> 16) & 255, (p >> 8) & 255, p & 255
+            if a < 255:                 # predhodno pomnozeno -> navadna alfa
                 r, g, b = min(255, r * 255 // a), min(255, g * 255 // a), min(255, b * 255 // a)
-            vrstice += bytes((r, g, b, a))
+            vrstice[iz] = r
+            vrstice[iz + 1] = g
+            vrstice[iz + 2] = b
+            vrstice[iz + 3] = a
+            iz += 4
 
     def kos(vrsta: bytes, podatki: bytes) -> bytes:
         return struct.pack(">I", len(podatki)) + vrsta + podatki + struct.pack(">I", zlib.crc32(vrsta + podatki))
+    # Stopnja 1: ~4x hitrejsa od 6 na majhni sliki kazalca (24-64 px), velikost skoraj enaka (1. 12. 2026).
     return (b"\x89PNG\r\n\x1a\n" + kos(b"IHDR", struct.pack(">IIBBBBB", sirina, visina, 8, 6, 0, 0, 0))
-            + kos(b"IDAT", zlib.compress(bytes(vrstice), 6)) + kos(b"IEND", b""))
+            + kos(b"IDAT", zlib.compress(bytes(vrstice), 1)) + kos(b"IEND", b""))
 
 
 def v_sliki(x: int, y: int, odmik: tuple, izvor: tuple, slika: tuple, rob: tuple = (0, 0)) -> tuple:
@@ -88,26 +101,47 @@ def v_sliki(x: int, y: int, odmik: tuple, izvor: tuple, slika: tuple, rob: tuple
     return rl + int(round(ix * sx)), rz + int(round(iy * sy)), viden
 
 
+#: Najvecje stevilo predpomnjenih oblik kazalca (preklop puscica <-> roka <-> besedilo brez ponovnega PNG).
+_NAJVEC_PREDPOMNILNIKA = 32
+#: XFixesDisplayCursorNotifyMask (X11/extensions/xfixeswire.h).
+_XFIXES_CURSOR_NOTIFY_MASK = 1
+
+
+class _DogodekX(ctypes.Union):
+    """Dovolj velik za katerikoli XEvent (na x86_64 24 * sizeof(long) = 192 B); rabimo samo `type`."""
+    _fields_ = [("type", ctypes.c_int), ("pad", ctypes.c_long * 24)]
+
+
 class Sprememba:
     """Kaj od kazalca poslati: polozaj ob premiku, oblika (in slika) samo ob novi serijski stevilki. Brez GTK/X."""
 
     def __init__(self) -> None:
         self._polozaj = None
         self._serija = None
+        self._slike_b64: dict = {}
 
     def naslednje(self, stanje: dict, odmik: tuple, izvor: tuple, slika: tuple,
                   rob: tuple = (0, 0)) -> Optional[dict]:
         x, y, viden = v_sliki(stanje["x"], stanje["y"], odmik, izvor, slika, rob)
         viden = viden and stanje.get("viden", True)
-        nova_oblika = stanje.get("serija") != self._serija
+        serija = stanje.get("serija")
+        nova_oblika = serija != self._serija
         if not nova_oblika and (x, y, viden) == self._polozaj:
             return None
         self._polozaj = (x, y, viden)
         sporocilo = {"kazalec": [x, y], "oblika": oblika(stanje.get("ime")), "viden": viden}
         if nova_oblika:
-            self._serija = stanje.get("serija")
-            if stanje.get("png"):
-                sporocilo["slika"] = "data:image/png;base64," + base64.b64encode(stanje["png"]).decode("ascii")
+            self._serija = serija
+            surova = stanje.get("png")
+            if surova:
+                b64 = self._slike_b64.get(serija) if serija is not None else None
+                if b64 is None:
+                    b64 = "data:image/png;base64," + base64.b64encode(surova).decode("ascii")
+                    if serija is not None:
+                        if len(self._slike_b64) >= _NAJVEC_PREDPOMNILNIKA:
+                            self._slike_b64.pop(next(iter(self._slike_b64)))
+                        self._slike_b64[serija] = b64
+                sporocilo["slika"] = b64
                 sporocilo["vroca"] = [int(stanje.get("xhot", 0)), int(stanje.get("yhot", 0))]
         return sporocilo
 
@@ -120,7 +154,11 @@ class _Slika(ctypes.Structure):
 
 
 class KazalecX11:
-    """Kazalec zaslona X11 prek XFixes; vsaka nit naj ima svojega (lastna povezava do X)."""
+    """Kazalec zaslona X11 prek XQueryPointer + XFixes; vsaka nit naj ima svojega (lastna povezava do X).
+
+    Polozaj bere z lahkim XQueryPointer (32 B odgovor, brez kopiranja slike kazalca), XFixesGetCursorImage pa
+    poklice samo ob zacetku in ko XFixes javi XFixesCursorNotify (zamenjava oblike). Oblike predpomni po
+    `cursor_serial`, zato preklop puscica <-> roka <-> besedilo ne kodira PNG znova (1. 12. 2026)."""
 
     def __init__(self, display: str) -> None:
         x11 = ctypes.util.find_library("X11")
@@ -133,12 +171,27 @@ class KazalecX11:
         self._x.XOpenDisplay.argtypes = [ctypes.c_char_p]
         self._x.XCloseDisplay.argtypes = [ctypes.c_void_p]
         self._x.XFree.argtypes = [ctypes.c_void_p]
+        self._x.XDefaultRootWindow.restype = ctypes.c_ulong
+        self._x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        self._x.XQueryPointer.restype = ctypes.c_int
+        self._x.XQueryPointer.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint)]
+        self._x.XPending.restype = ctypes.c_int
+        self._x.XPending.argtypes = [ctypes.c_void_p]
+        self._x.XNextEvent.restype = ctypes.c_int
+        self._x.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(_DogodekX)]
         self._f.XFixesQueryExtension.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int),
                                                  ctypes.POINTER(ctypes.c_int)]
         self._f.XFixesGetCursorImage.restype = ctypes.POINTER(_Slika)
         self._f.XFixesGetCursorImage.argtypes = [ctypes.c_void_p]
+        self._f.XFixesSelectCursorInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
         self._serija = None
         self._viden = True
+        self._ime = ""
+        self._oblika_umazana = True
+        self._predpomnilnik: dict = {}
         self._dpy = self._x.XOpenDisplay(display.encode("utf-8") if display else None)
         if not self._dpy:
             raise OSError("zaslona X ni mogoce odpreti")
@@ -146,25 +199,69 @@ class KazalecX11:
         if not self._f.XFixesQueryExtension(self._dpy, ctypes.byref(a), ctypes.byref(b)):
             self.zapri()
             raise OSError("zaslon X nima razsiritve XFixes")
+        self._xf_dogodek = int(a.value)
+        self._koren = int(self._x.XDefaultRootWindow(self._dpy))
+        self._dogodki = False
+        try:
+            self._f.XFixesSelectCursorInput(self._dpy, self._koren, _XFIXES_CURSOR_NOTIFY_MASK)
+            self._dogodki = True
+        except Exception:  # noqa: BLE001
+            self._dogodki = False
+
+    def _pobiraj_dogodke(self) -> None:
+        if not self._dogodki:
+            return
+        ev = _DogodekX()
+        while self._x.XPending(self._dpy) > 0:
+            self._x.XNextEvent(self._dpy, ctypes.byref(ev))
+            # XFixesCursorNotify = event_base + 1 (XFixesSelectionNotify = event_base + 0).
+            if ev.type == self._xf_dogodek + 1:
+                self._oblika_umazana = True
 
     def stanje(self) -> Optional[dict]:
         """{x, y, serija, ime, viden[, png, xhot, yhot]} - slika samo, ko se je kazalec zamenjal."""
         if not self._dpy:
             return None
+        self._pobiraj_dogodke()
+        if self._dogodki and not self._oblika_umazana and self._serija is not None:
+            r_ret, c_ret = ctypes.c_ulong(), ctypes.c_ulong()
+            rx, ry, wx, wy = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+            mask = ctypes.c_uint()
+            if self._x.XQueryPointer(self._dpy, self._koren, ctypes.byref(r_ret), ctypes.byref(c_ret),
+                                     ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(wx), ctypes.byref(wy),
+                                     ctypes.byref(mask)):
+                return {"x": int(rx.value), "y": int(ry.value), "serija": self._serija,
+                        "ime": self._ime, "viden": self._viden}
+        self._oblika_umazana = False
         p = self._f.XFixesGetCursorImage(self._dpy)
         if not p:
             return None
         try:
             s = p.contents
-            izid = {"x": int(s.x), "y": int(s.y), "serija": int(s.cursor_serial),
-                    "ime": (s.name or b"").decode("utf-8", "replace")}
-            if izid["serija"] != self._serija:
-                self._serija = izid["serija"]
-                w, h = int(s.width), int(s.height)
-                if 0 < w <= NAJVECJA_SLIKA and 0 < h <= NAJVECJA_SLIKA and s.pixels:
-                    piksli = s.pixels[:w * h]
-                    self._viden = any(int(v) >> 24 for v in piksli)
-                    izid.update(png=png(w, h, piksli), xhot=int(s.xhot), yhot=int(s.yhot))
+            serija = int(s.cursor_serial)
+            ime = (s.name or b"").decode("utf-8", "replace")
+            izid = {"x": int(s.x), "y": int(s.y), "serija": serija, "ime": ime}
+            if serija != self._serija:
+                self._serija = serija
+                zapis = self._predpomnilnik.get(serija)
+                if zapis is None:
+                    viden = self._viden
+                    dodatek = {}
+                    w, h = int(s.width), int(s.height)
+                    if 0 < w <= NAJVECJA_SLIKA and 0 < h <= NAJVECJA_SLIKA and s.pixels:
+                        piksli = s.pixels[:w * h]
+                        viden = any(int(v) >> 24 for v in piksli)
+                        dodatek = {"png": png(w, h, piksli), "xhot": int(s.xhot), "yhot": int(s.yhot)}
+                    zapis = (ime, viden, dodatek)
+                    if len(self._predpomnilnik) >= _NAJVEC_PREDPOMNILNIKA:
+                        self._predpomnilnik.pop(next(iter(self._predpomnilnik)))
+                    self._predpomnilnik[serija] = zapis
+                self._ime, self._viden, dodatek = zapis
+                izid["ime"] = self._ime
+                if dodatek:
+                    izid.update(dodatek)
+            else:
+                self._ime = ime
             izid["viden"] = self._viden
             return izid
         finally:

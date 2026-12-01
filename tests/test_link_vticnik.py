@@ -256,6 +256,67 @@ class OmejitevInKonec(_Osnova):
         self.assertTrue(str(self.a.version()).startswith("TLS"))
         self.assertGreaterEqual(self.a.fileno(), 0)
 
+    def test_prednostno_pisanje_prehiti_zaporedno_sliko(self):
+        """Prednostni okvir (kazalec) se vrine pred cakalno vrsto obicajnih okvirjev deterministično."""
+        self.a.settimeout(5)
+        self.b.settimeout(5)
+        vrstni_red = []
+        prvi_drzi = threading.Event()
+        spusti_prvega = threading.Event()
+        obicajni_caka = threading.Event()
+        prednostni_caka = threading.Event()
+        pravi_send = self.a._s.send
+        stevec = [0]
+
+        def zadrzani_send(podatki):
+            stevec[0] += 1
+            if stevec[0] == 1:
+                prvi_drzi.set()
+                spusti_prvega.wait(5)
+            vrstni_red.append(bytes(podatki[:1]))
+            return pravi_send(podatki)
+
+        self.a._s.send = zadrzani_send
+        try:
+            def bralec():
+                try:
+                    while self.b.recv(4096):
+                        pass
+                except OSError:
+                    pass
+
+            threading.Thread(target=bralec, daemon=True).start()
+            t1 = threading.Thread(target=lambda: self.a.sendall(b"A" * 64), daemon=True)
+            t1.start()
+            self.assertTrue(prvi_drzi.wait(2))
+
+            def obicajni():
+                obicajni_caka.set()
+                self.a.sendall(b"V" * 64)
+
+            def prednostni():
+                prednostni_caka.set()
+                self.a.sendall_prednostno(b"K" * 64)
+
+            t_v = threading.Thread(target=obicajni, daemon=True)
+            t_v.start()
+            self.assertTrue(obicajni_caka.wait(2))
+            t_k = threading.Thread(target=prednostni, daemon=True)
+            t_k.start()
+            self.assertTrue(prednostni_caka.wait(2))
+            # Pocakaj, da se prednostna nit registrira v _prednost_caka, nato spusti prvega pisalca.
+            rok = time.monotonic() + 2.0
+            while self.a._prednost_caka == 0 and time.monotonic() < rok:
+                time.sleep(0.005)
+            self.assertEqual(self.a._prednost_caka, 1)
+            spusti_prvega.set()
+            t1.join(5)
+            t_k.join(5)
+            t_v.join(5)
+            self.assertEqual(vrstni_red, [b"A", b"K", b"V"])
+        finally:
+            self.a._s.send = pravi_send
+
 
 class Ovijanje(unittest.TestCase):
     def test_navadna_vticnica_ostane_kot_je(self):
@@ -264,6 +325,24 @@ class Ovijanje(unittest.TestCase):
             self.assertIs(link_vticnik.zavaruj(a), a)
             link_vticnik.brez_zamika(a)          # socketpair nima TCP_NODELAY: klic ne sme pasti
             link_vticnik.brez_zamika(object())
+            link_vticnik.omeji_neposlano(a)      # socketpair nima TCP_NOTSENT_LOWAT: klic ne sme pasti
+            link_vticnik.omeji_neposlano(object())
+        finally:
+            a.close()
+            b.close()
+
+    @unittest.skipUnless(hasattr(socket, "TCP_NOTSENT_LOWAT"), "TCP_NOTSENT_LOWAT je samo na Linuxu")
+    def test_omeji_neposlano_nastavi_lowat(self):
+        posluh = socket.socket()
+        posluh.bind(("127.0.0.1", 0))
+        posluh.listen(1)
+        a = socket.create_connection(posluh.getsockname(), timeout=5)
+        b, _ = posluh.accept()
+        posluh.close()
+        try:
+            link_vticnik.omeji_neposlano(a, 16384)
+            vrednost = a.getsockopt(socket.IPPROTO_TCP, socket.TCP_NOTSENT_LOWAT)
+            self.assertEqual(vrednost, 16384)
         finally:
             a.close()
             b.close()

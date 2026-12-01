@@ -68,6 +68,8 @@ def _win_skrivnosti():
 #: zbirka gesel se po samodejni prijavi ne sme zakleniti in filmi ne smejo obstati (ni_toka); brez zrcala je po vsakem
 #: zagonu s samodejno prijavo ključe (TorBox, Usenet, dodatki) mogoče prebrati šele po ročnem odklepu zbirke.
 ZRCALO_POT: Optional[str] = None
+_ZRCALO_ZAKLEP = threading.Lock()
+_ZRCALO_POZABLJENO: set = set()
 
 
 def _zrcalo_pot() -> str:
@@ -77,38 +79,97 @@ def _zrcalo_pot() -> str:
     return os.path.join(osnova, "safeer-os", "media", "zrcalo-skrivnosti.json")
 
 
-def _zrcalo_beri() -> dict:
+def _zrcalo_beri(strogo: bool = False) -> Optional[dict]:
+    """Prebere zrcalo brez sledenja simlinkom (O_NOFOLLOW + S_ISREG + lastnik).
+    `strogo=True` ob napaki branja/razclenjevanja vrne None (da zapis ne prepise vseh ostalih skrivnosti)."""
+    import stat
+    pot = _zrcalo_pot()
+    zastavice = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = None
     try:
-        with open(_zrcalo_pot(), encoding="utf-8") as f:
+        fd = os.open(pot, zastavice)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None if strogo else {}
+        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+            return None if strogo else {}
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            fd = None
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        if not isinstance(d, dict):
+            return None if strogo else {}
+        return d
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        return None if strogo else {}
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
-def _zrcalo_pisi(d: dict) -> None:
+def _zrcalo_pisi(d: dict) -> bool:
     pot = _zrcalo_pot()
     try:
-        os.makedirs(os.path.dirname(pot), exist_ok=True)
+        os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
         from core import shramba_json
-        with shramba_json.atomsko_odpri(pot) as f:   # 0600 od nastanka, edinstveno zacasno ime
+        with shramba_json.atomsko_odpri(pot, sinhrono=True) as f:   # 0600 od nastanka, edinstveno zacasno ime, fsync
             json.dump(d, f)
+        return True
     except OSError:
-        pass        # zrcalo je pomoč: brez njega ostane samo sistemska zbirka
+        return False        # zrcalo je pomoč: brez njega ostane samo sistemska zbirka
 
 
 def _zrcalo_shrani(oznaka: str, geslo: str) -> None:
-    d = _zrcalo_beri()
-    if d.get(oznaka) != geslo:
-        d[oznaka] = geslo
-        _zrcalo_pisi(d)
+    from core import shramba_json
+    pot = _zrcalo_pot()
+    with _ZRCALO_ZAKLEP:
+        _ZRCALO_POZABLJENO.discard(oznaka)
+        try:
+            os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
+            with shramba_json.zaklep_zapisa(pot):
+                d = _zrcalo_beri(strogo=True)
+                if d is None:
+                    return          # poskodovano ali zaklenjeno zrcalo: ne prepisi ostalih skrivnosti
+                if d.get(oznaka) != geslo:
+                    d[oznaka] = geslo
+                    _zrcalo_pisi(d)
+        except OSError:
+            pass
 
 
 def _zrcalo_pozabi(oznaka: str) -> None:
-    d = _zrcalo_beri()
-    if oznaka in d:
-        del d[oznaka]
-        _zrcalo_pisi(d)
+    from core import shramba_json
+    pot = _zrcalo_pot()
+    with _ZRCALO_ZAKLEP:
+        _ZRCALO_POZABLJENO.add(oznaka)
+        try:
+            if not os.path.exists(pot):
+                return
+            with shramba_json.zaklep_zapisa(pot):
+                d = _zrcalo_beri(strogo=True)
+                if d is None:
+                    # Ce zrcala ni mogoce prebrati, ga ne pustimo z morebitno izbrisano skrivnostjo.
+                    try:
+                        os.unlink(pot)
+                    except OSError:
+                        pass
+                    return
+                if oznaka in d:
+                    del d[oznaka]
+                    if not _zrcalo_pisi(d):
+                        try:
+                            os.unlink(pot)
+                        except OSError:
+                            pass
+        except OSError:
+            try:
+                os.unlink(pot)
+            except OSError:
+                pass
 
 
 def skrij(skrivnost: str) -> str:
@@ -150,9 +211,11 @@ def razkrij(vrednost: str) -> str:
     oznaka = atributi["id"]
     # Najprej zrcalo: oznaka se nikoli ne ponovi z drugo vrednostjo (skrij naredi novo), zato zrcalo ni nikoli zastarelo,
     # iskanje v zaklenjeni zbirki pa visi na pozivu za geslo (testni PC 29. 11. 2026: 30 s brez odgovora).
-    geslo = _zrcalo_beri().get(oznaka)
-    if geslo is not None:
-        return geslo
+    if oznaka not in _ZRCALO_POZABLJENO:
+        zrcalo = _zrcalo_beri() or {}
+        geslo = zrcalo.get(oznaka)
+        if isinstance(geslo, str):
+            return geslo
     geslo = Secret.password_lookup_sync(shema, atributi, None)
     if geslo is None and _odkleni_zbirko(Secret):
         geslo = Secret.password_lookup_sync(shema, atributi, None)

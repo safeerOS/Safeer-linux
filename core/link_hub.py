@@ -178,10 +178,13 @@ def _osnova(naslov: str) -> str:
 
 
 def _isti_odtis(a: str, b: Optional[str]) -> bool:
-    """Ali sta odtisa enaka (brez razlike v velikosti crk in dvopicjih)."""
+    """Ali sta odtisa enaka (brez razlike v velikosti crk in dvopicjih, casovno varno)."""
+    import hmac
+
     def _n(x) -> str:
         return str(x or "").replace(":", "").strip().lower()
-    return bool(_n(a)) and _n(a) == _n(b)
+    na, nb = _n(a), _n(b)
+    return bool(na) and hmac.compare_digest(na.encode("utf-8"), nb.encode("utf-8"))
 
 
 def _zahteva(url: str, telo: Optional[dict] = None, zeton: Optional[str] = None,
@@ -231,6 +234,8 @@ def poisci_hube_mdns(cas: float = 2.0) -> List[dict]:
             pot = lastnosti.get(b"ws") or lastnosti.get("ws") or POT_WS.encode()
             if isinstance(pot, bytes):
                 pot = pot.decode("utf-8", "replace")
+            if not pot.startswith("/") or any(c in pot for c in "\r\n\x00 \t"):
+                pot = POT_WS
             # Hub s TLS oglasi tls=1; povezava je potem wss/https. Odtis v oglasu je
             # samo informativen - zaupanje vzpostavi seznanitev, ne mDNS.
             tls = lastnosti.get(b"tls") or lastnosti.get("tls") or b""
@@ -880,6 +885,9 @@ class WsOdjemalec:
                     pass
                 raise
 
+        if any(c in pot for c in "\r\n\x00") or any(c in gostitelj for c in "\r\n\x00"):
+            s.close()
+            raise ValueError("Neveljavni znaki v naslovu WebSocket.")
         kljuc = base64.b64encode(os.urandom(16)).decode()
         zahteva = (
             f"GET {pot} HTTP/1.1\r\n"
@@ -900,12 +908,33 @@ class WsOdjemalec:
                 s.close()
                 raise ConnectionError("Hub je zaprl povezavo med rokovanjem.")
             glava += kos
-        prva = glava.split(b"\r\n", 1)[0].decode("latin-1")
-        if "101" not in prva:
+            if len(glava) > 16 * 1024:
+                s.close()
+                raise ConnectionError("Odzivne glave Huba so prevelike.")
+        glave_surovo, ostanek = glava.split(b"\r\n\r\n", 1)
+        vrstice = glave_surovo.decode("latin-1").split("\r\n")
+        prva = vrstice[0] if vrstice else ""
+        deli = prva.split(" ", 2)
+        if len(deli) < 2 or not deli[0].startswith("HTTP/") or deli[1] != "101":
             s.close()
             raise ConnectionError(f"Hub je zavrnil povezavo: {prva}")
+        import hashlib
+        import hmac
+        pricakovan = base64.b64encode(
+            hashlib.sha1((kljuc + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()
+        ).decode("ascii")
+        sprejem = ""
+        for vrstica in vrstice[1:]:
+            if ":" in vrstica:
+                k, v = vrstica.split(":", 1)
+                if k.strip().lower() == "sec-websocket-accept":
+                    sprejem = v.strip()
+                    break
+        if not sprejem or not hmac.compare_digest(sprejem, pricakovan):
+            s.close()
+            raise ConnectionError("Neveljaven Sec-WebSocket-Accept pri rokovanju.")
 
-        self._medpomnilnik = glava.split(b"\r\n\r\n", 1)[1]
+        self._medpomnilnik = ostanek
         self._deli = []
         s.settimeout(self.bralni_timeout)
         link_vticnik.brez_zamika(s)
@@ -1542,7 +1571,12 @@ class Povezava:
                     continue
                 if not isinstance(sporocilo, dict) or _predolga_oznaka(sporocilo):
                     continue        # sporocilo Linka je slovar s kratko oznako; drugo ne gre ne zasciti ne programu
-                if sporocilo.get("type") in (link_spremembe.POSNETEK, link_spremembe.SPREMEMBE):
+                tip_surov = sporocilo.get("type")
+                if tip_surov in (link_spremembe.POSNETEK, link_spremembe.SPREMEMBE, "trust.update",
+                                 "pair.code", "pair.invite.ok", "pair.done") and sporocilo.get("sender"):
+                    # Sistemska sporocila posilja samo sredisce (brez sender); naprava jih ne sme podtakniti (PREGLED-136 #6).
+                    continue
+                if tip_surov in (link_spremembe.POSNETEK, link_spremembe.SPREMEMBE):
                     # Seznam naprav: posnetek ali spremembe. Program dobi vedno cel `cast.devices`; ob vrzeli ali dvomu
                     # zahtevamo posnetek, do takrat ostane zadnji pravi seznam.
                     sporocilo, zahtevaj = self._seznam.sprejmi(sporocilo)
@@ -1564,7 +1598,7 @@ class Povezava:
                         break
                     continue
                 if isinstance(sporocilo, dict) and sporocilo.get("type") == "cast.ack" \
-                        and sporocilo.get("error_code") == "ni_virov":
+                        and sporocilo.get("error_code") == "ni_virov" and not sporocilo.get("sender"):
                     # Sredisce nas je overilo, a nima virov za novo napravo (core/link_viri.py): uporabnik to izve.
                     try:
                         from core import link_viri

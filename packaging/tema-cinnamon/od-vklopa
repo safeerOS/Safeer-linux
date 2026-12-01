@@ -205,7 +205,11 @@ class OdVklopa:
         try:
             prej = json.loads(_beri(self.prej) or "{}")
         except ValueError:
-            prej = {}
+            self.izpis("Datoteka stanja %s je poskodovana; nastavitev ni bilo mogoce povrniti." % self.prej)
+            return 1
+        if not isinstance(prej, dict):
+            self.izpis("Datoteka stanja %s ima neveljavno obliko; nastavitev ni bilo mogoce povrniti." % self.prej)
+            return 1
         koda = 0
         if prej.get("greeter") is not None:
             besedilo = _beri(self.conf)

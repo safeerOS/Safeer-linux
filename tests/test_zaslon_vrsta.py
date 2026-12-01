@@ -364,3 +364,84 @@ def test_zamenjava_procesa_ne_poslje_odrezane_slike(kos):
     dobljeno = [s for s, _ in z._slike(proces.stdout, kos, 'h264', None)]
     assert all(s in stare + nove for s in dobljeno), [s.hex() for s in dobljeno if s not in stare + nove]
     assert dobljeno[-len(nove):] == nove
+
+
+def test_znova_sredi_branja_ne_poslje_prvega_dela_odrezane_slike():
+    # PREGLED-136 #20: znova() med tekom branja, ko je prvi del S1 ze v _slike.zbrano.
+    s0 = slika(0, True)
+    s1 = slika(1, True)
+    n0 = slika(10, True)
+    pol_s1 = len(s1) // 2
+
+    class _PrekinjenStdout:
+        def __init__(self, prvi, drugi, ob_prvem):
+            self._kosi = iter([prvi, drugi, b''])
+            self._ob_prvem = ob_prvem
+            self._st = 0
+
+        def read(self, _n):
+            self._st += 1
+            if self._st == 2:
+                self._ob_prvem()                     # znova() PO prvem branju, ko je zacetek S1 ze v _slike.zbrano
+            return next(self._kosi, b'')
+
+        def close(self):
+            pass
+
+    stari = _UbitProces(b'')
+    nov = _UbitProces(n0)
+    procesi = iter([stari, nov])
+    proces = z._ProcesSlike(lambda: next(procesi))
+
+    def preklopi():
+        assert proces.znova() is True
+        stari.returncode = -15
+
+    stari.stdout = _PrekinjenStdout(s0 + s1[:pol_s1], s1[pol_s1:-1], preklopi)
+    dobljeno = [s for s, _ in z._slike(proces.stdout, 64, 'h264', None)]
+    assert dobljeno == [s0, n0], [s.hex() for s in dobljeno]
+
+
+def test_aud_na_meji_kosa_brez_odvecne_nicle():
+    # PREGLED-136 #21: 00 00 00 01 | 09 razdeljen med dva kosa ne sme dodati odvecnega bajta 0x00 prejsnji sliki.
+    s0 = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x01\x65\x80'
+    odrezana = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x01\x65'
+    n0 = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x01\x65\x8a'
+    # kos = len(s0) + 4: prvi kos se konca z 00 00 00 01, bajt 09 je v naslednjem kosu.
+    stari = _UbitProces(s0 + odrezana)
+    procesi = iter([stari, _UbitProces(n0)])
+    proces = z._ProcesSlike(lambda: next(procesi))
+    assert proces.znova() is True
+    stari.returncode = -15
+    dobljeno = [s for s, _ in z._slike(proces.stdout, len(s0) + 4, 'h264', None)]
+    assert all(s in (s0, n0) for s in dobljeno), [s.hex() for s in dobljeno]
+    assert dobljeno[-1] == n0
+
+
+def test_h264_sei_0x46_ni_hevc_aud():
+    # PREGLED-136 #22: v H.264 je 0x46 veljaven SEI, ne HEVC AUD; ne sme oddati golega AUD brez rezine.
+    s0 = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x01\x46\x01\x02\x00\x00\x01\x65\x80'
+    n0 = b'\x00\x00\x00\x01\x09\xf0\x00\x00\x01\x65\x8a'
+    stari = _UbitProces(s0[:-1])
+    procesi = iter([stari, _UbitProces(n0)])
+    proces = z._ProcesSlike(lambda: next(procesi))
+    assert proces.znova() is True
+    stari.returncode = -15
+    dobljeno = [s for s, _ in z._slike(proces.stdout, 64, 'h264', None)]
+    assert dobljeno == [n0], [s.hex() for s in dobljeno]
+
+
+@pytest.mark.parametrize('koda', [1, None])
+def test_napacna_izhodna_koda_ali_rok_zavrze_odrezan_rep(koda):
+    # PREGLED-136 #23: koda=1 (napaka) in koda=None (TimeoutExpired) zavrzeta odrezan rep.
+    s0 = slika(0, True, 'hevc')
+    odrezana = slika(1, True, 'hevc')[:-2]
+    n0 = slika(10, True, 'hevc')
+    stari = _UbitProces(s0 + odrezana)
+    procesi = iter([stari, _UbitProces(n0)])
+    proces = z._ProcesSlike(lambda: next(procesi))
+    assert proces.znova() is True
+    stari.returncode = koda
+    dobljeno = [s for s, _ in z._slike(proces.stdout, 64, 'hevc', None)]
+    assert all(s in (s0, n0) for s in dobljeno), [s.hex() for s in dobljeno]
+    assert dobljeno[-1] == n0

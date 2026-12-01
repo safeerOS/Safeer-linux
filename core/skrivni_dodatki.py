@@ -200,7 +200,7 @@ def skrivna_predpona_dodatka(naslov: str) -> Optional[str]:
     if d.z_uporabnikom:
         return osnova
     if d.poizvedba and ima_kljucno_polje(odkodiraj(d.poizvedba)):
-        return osnova
+        return osnova + "?" + d.poizvedba
     # Nastavitve v base64 (lahko razsekane z »/«): odloca samo kljucno polje v razbranem besedilu.
     cele = odkodiraj(_pot_nastavitev(d.pot).strip("/"))
     besedilo = base64_besedilo(cele) if len(cele) >= 8 else None
@@ -248,7 +248,13 @@ def v_nadomestek(naslov: str) -> str:
     z = nadomestek(p) if p else None
     if not p or not z:
         return n
-    return z + n[len(p):].split("?", 1)[0].split("#", 1)[0]
+    if n.startswith(p):
+        return z + n[len(p):].split("?", 1)[0].split("#", 1)[0]
+    osnova_brez_q = p.split("?", 1)[0]
+    pot_brez_q = n.split("?", 1)[0].split("#", 1)[0]
+    if pot_brez_q.startswith(osnova_brez_q):
+        return z + pot_brez_q[len(osnova_brez_q):]
+    return z
 
 
 def nadomestna_osnova(naslov: str) -> Optional[str]:
@@ -403,7 +409,14 @@ def dejanski(naslov: str) -> str:
                 _NEUSPEH[o] = time.monotonic()
     if p is None:
         raise NeodklenjenDodatek("Dodatek z osebnim žetonom ni odklenjen.")
-    return p + n.strip()[len(o):]
+    sufiks = n.strip()[len(o):]
+    if "?" in p and sufiks.startswith("/"):
+        pred_q, q = p.split("?", 1)
+        if "?" in sufiks:
+            pot_s, q_s = sufiks.split("?", 1)
+            return pred_q.rstrip("/") + pot_s + "?" + q + "&" + q_s
+        return pred_q.rstrip("/") + sufiks + "?" + q
+    return p + sufiks
 
 
 def _pari() -> list:
@@ -429,7 +442,31 @@ def skrij_tok(naslov: str, skrivnosti: tuple = ()) -> str:
     (Grok 19, M2 - prej je sel s kljucem v predpomnilnik, sondo in predvajalnik). Pravi naslov samo v pomnilniku."""
     n = skrij(naslov)
     if je_nadomestek(n):
-        return n
+        # Tudi za nadomestkom dodatka se lahko v poti ali poizvedbi skriva drugi kljuc/zeton (PREGLED-136 #9).
+        m = _RX_NADOMESTEK.match(n)
+        ostanek_z = n[m.end():] if m else ""
+        if not ostanek_z:
+            return n
+        ima_drugi = False
+        if any(o and (o in ostanek_z or odkodiraj(o) in odkodiraj(ostanek_z)) for o in skrivnosti):
+            ima_drugi = True
+        elif ostanek_z.startswith(("/", "?")):
+            ima_drugi = skrivna_predpona_toka("https://x.invalid" + ostanek_z) is not None
+        if not ima_drugi:
+            return n
+        pravi = dejanski(n)
+        p = pravi.split("#", 1)[0]
+        z = nadomestek(p)
+        if not p or not z:
+            return n
+        with _ZAKLEP:
+            _PRAVI_TOKOV[z] = p
+            _PRAVI_TOKOV.move_to_end(z)
+            if skrivnosti:
+                _VREDNOSTI_TOKOV[z] = tuple(o for o in skrivnosti if o)
+            while len(_PRAVI_TOKOV) > NAJVEC_TOKOV:
+                _VREDNOSTI_TOKOV.pop(_PRAVI_TOKOV.popitem(last=False)[0], None)
+        return z + pravi[len(p):]
     p = skrivna_predpona_toka(n)
     ostanek = n[len(p):] if p else n            # kar bi ostalo vidno za nadomestkom
     if any(o and (o in ostanek or odkodiraj(o) in odkodiraj(ostanek)) for o in skrivnosti):

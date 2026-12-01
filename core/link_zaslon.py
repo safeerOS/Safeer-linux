@@ -1208,12 +1208,17 @@ class _ProcesSlike:
         self._zavrzeni: tuple = ()
         #: Ali znova() sme zagnati nov proces (IDR na zahtevo); pri KMS ne, glej slika_kms.
         self.idr_na_zahtevo = True
+        #: Kodek pretoka ("h264" ali "hevc") za tocno iskanje AUD brez zamenjave H.264 SEI 0x46 z HEVC AUD.
+        self.kodek = "h264"
+        #: Stevec prekinitev starega pretoka: _slike zavrze nedokoncano sliko v `zbrano`, ko se stevec poveca.
+        self.prekinitev = 0
 
     @property
     def stdout(self) -> "_ProcesSlike":
         return self
 
     def read(self, kos: int) -> bytes:
+        aud = b"\x00\x00\x01\x46" if self.kodek == "hevc" else b"\x00\x00\x01\x09"
         while True:
             p = self._bran
             podatki = p.stdout.read(kos)
@@ -1224,19 +1229,19 @@ class _ProcesSlike:
                     self.svez = not self._po_zamenjavi
                     self._po_zamenjavi = False
                     return podatki
-                # Stari pretok praznimo: zadrzimo zadnjo sliko (od zadnjega AUD kot v _slike, H.264 00 00 01 09 ali
+                # Stari pretok praznimo: zadrzimo zadnjo sliko od zadnjega AUD tega kodeka (H.264 00 00 01 09 ali
                 # HEVC 00 00 01 46, z niclo stiribajtne kode), ker jo signal lahko odreze; pred njo so cele slike.
-                # Prej rez na zadnji zacetni kodi: zavrzen rep je pustil sam AUD brez rezine (1. 12. 2026).
+                # Brez nadomestnega reza na poljubnem 00 00 01: AUD na meji kosa pocaka naslednji kos v self._rep.
                 podatki = self._rep + podatki
-                i = max(podatki.rfind(b"\x00\x00\x01\x09"), podatki.rfind(b"\x00\x00\x01\x46"))
+                i = podatki.rfind(aud)
                 if i > 0 and podatki[i - 1] == 0:
                     i -= 1
-                elif i < 0:
-                    # shortcut: brez AUD (nasi ukazi ga vedno dodajo) rez kot prej na zadnji zacetni kodi; slika vecja od
-                    # kosa, ubita v istem kosu, bi ostala odrezana - nadgradi, ce kdaj tece vir brez AUD.
-                    i = podatki.rfind(b"\x00\x00\x01")
                 if i <= 0:
-                    self._rep = podatki
+                    if len(podatki) > 32 * 1024 * 1024:
+                        self._rep = b""
+                        self.prekinitev += 1
+                    else:
+                        self._rep = podatki
                     continue
                 self._rep = podatki[i:]
                 self.svez = False           # konec starega toka (lahko z ostankom prejsnjega branja)
@@ -1248,7 +1253,8 @@ class _ProcesSlike:
                 self._bran = self._p
                 self._po_zamenjavi = True
             rep, self._rep = self._rep, b""
-            if p in self._zavrzeni:
+            zavrzen = p in self._zavrzeni
+            if zavrzen:
                 rep = b""
             try:
                 p.stdout.close()        # EOF je dosezen, deskriptorja ne prepustimo GC
@@ -1258,12 +1264,15 @@ class _ProcesSlike:
                 koda = p.wait(timeout=ZAMENJAVA_S + 1)
             except subprocess.TimeoutExpired:
                 koda = None
-            # Proces, ki ga je ubil signal (koda < 0, tudi SIGTERM) ali se ni koncal, je zadnjo sliko lahko odrezal: zavrzemo
-            # jo, nov pretok zacne s SPS/IDR. 1. 12. 2026: rep ubitega procesa je sel televizorju kot slika in ta je nehal
-            # brati. Pravi ffmpeg na SIGTERM konca sam (koda 255, izmerjeno 1. 12. 2026 5/5 brez napak dekodiranja).
-            if rep and koda is not None and koda >= 0:
-                self.svez = False           # ostanek, prebran ze pri prejsnjem branju
-                return rep
+            # Proces, ki ga je ubil signal (koda < 0), je koncal z napako (koda not in (0, 255)) ali se ni koncal,
+            # je zadnjo sliko lahko odrezal: zavrzemo rep in povecamo `prekinitev`, da _slike zavrze tudi zacetek
+            # nedokoncane slike v `zbrano`. Pravi ffmpeg na SIGTERM konca cisto s kodo 255 (1. 12. 2026).
+            if not zavrzen and koda in (0, 255):
+                if rep:
+                    self.svez = False       # ostanek, prebran ze pri prejsnjem branju
+                    return rep
+            else:
+                self.prekinitev += 1
 
     def znova(self) -> bool:
         """Zazene nov proces slike in pospravi starega v ozadju. False, ce seja ze konca ali zagon pade."""
@@ -1749,6 +1758,8 @@ class _VrstaSlik:
 
 def _slike(izhod, kos, kodek, prebrano):
     # AUD oznaci celo sliko tudi ob vec rezinah; rezanje po read() bi poskodovalo pretok.
+    if hasattr(izhod, "kodek"):
+        izhod.kodek = kodek
     aud = re.compile(b"\x00\x00(?:\x00)?\x01" + (b"\x46" if kodek == "hevc" else b"\x09"))
     nal = re.compile(b"\x00\x00(?:\x00)?\x01(.)", re.DOTALL)
     zbrano = b""
@@ -1758,7 +1769,11 @@ def _slike(izhod, kos, kodek, prebrano):
         return any(16 <= (v >> 1) & 63 <= 21 for v in vrste) if kodek == "hevc" else any(v & 31 == 5 for v in vrste)
 
     while True:
+        prekinitev_prej = getattr(izhod, "prekinitev", 0)
         podatki = izhod.read(kos)
+        if getattr(izhod, "prekinitev", 0) != prekinitev_prej:
+            # Stari proces je koncal sredi slike in rep je bil zavrzen: zavrzemo tudi zacetek te slike.
+            zbrano = b""
         if not podatki:
             if zbrano:
                 yield zbrano, kljuc(zbrano)
@@ -2707,6 +2722,8 @@ class Zaslon:
             # Meritev: sidro med napravama (TV zapise glava_prejeta).
             _cas("glava_poslana", seja, zvok=1 if glava.get("zvok") else 0)
             odjemalec.settimeout(None)
+            # Omeji neposlano vrsto TCP v jedru (TCP_NOTSENT_LOWAT): slika ne nakopici 256+ KiB pred kazalcem.
+            link_vticnik.omeji_neposlano(odjemalec)
             # Sliko in zvok piseta dve niti, vnos bere tretja: vticnica TLS tega sama ne prenese
             # (core/link_vticnik.py). Ovita vticnica obenem jamci, da gre vsak okvir (en sendall) ven cel.
             # Branje sme cakati poljubno dolgo - televizor med gledanjem ne posilja nicesar -, pisanje pa ne.
@@ -3358,8 +3375,15 @@ class Zaslon:
             print("[zaslon] kazalec:", e, flush=True)
             return
         sprememba = link_kazalec.Sprememba()
+        # Stalni takt po monotonicni uri: ce sendall traja dlje od RAZMIK_S, takoj preberemo svez polozaj brez dodatnih 8 ms.
+        naslednji = time.monotonic()
         try:
-            while not konec.wait(link_kazalec.RAZMIK_S):
+            while not konec.is_set():
+                cakanje = naslednji - time.monotonic()
+                if cakanje > 0 and konec.wait(cakanje):
+                    break
+                zdaj = time.monotonic()
+                naslednji = max(naslednji + link_kazalec.RAZMIK_S, zdaj)
                 if self._odjemalec is not odjemalec:
                     break
                 stanje = kazalec.stanje()
@@ -3369,14 +3393,18 @@ class Zaslon:
                 sporocilo = sprememba.naslednje(stanje, odmik, self._izvor, slika,
                                                 okvir_roba(slika[0], slika[1], getattr(self, "_rob", 0)))
                 if sporocilo is not None:
-                    self._obvesti(odjemalec, sporocilo)
+                    self._obvesti(odjemalec, sporocilo, prednost=True)
         finally:
             kazalec.zapri()
 
-    def _obvesti(self, odjemalec, podatki: dict) -> None:
+    def _obvesti(self, odjemalec, podatki: dict, prednost: bool = False) -> None:
         """Obvestilo televizorju po isti povezavi kot slika (okvir izbire, kazalec za povecavo ...)."""
         try:
-            odjemalec.sendall(_okvir(OKVIR_OBVESTILO, json.dumps(podatki).encode("utf-8")))
+            okvir = _okvir(OKVIR_OBVESTILO, json.dumps(podatki, separators=(",", ":")).encode("utf-8"))
+            if prednost and hasattr(odjemalec, "sendall_prednostno"):
+                odjemalec.sendall_prednostno(okvir)
+            else:
+                odjemalec.sendall(okvir)
         except (OSError, ssl.SSLError, ValueError):
             pass
 

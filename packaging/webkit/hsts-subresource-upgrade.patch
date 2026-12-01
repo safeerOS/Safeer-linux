@@ -78,7 +78,7 @@
 +            auto request = m_currentRequest;
 +            clearRequest();
 +            createRequest(WTF::move(request), wasBlockingCookies);
-+            if (m_soupMessage && m_state != State::Suspended) {
++            if (m_soupMessage && m_state == State::Running) {
 +                m_state = State::Suspended;
 +                resume();
 +            }
@@ -298,7 +298,7 @@
  
 +bool PingLoad::upgradeRequestToHTTPSInPlace(const URL& upgradedURL)
 +{
-+    return m_networkLoadChecker->upgradeToHTTPSInPlace(upgradedURL);
++    return m_networkLoadChecker && m_networkLoadChecker->upgradeToHTTPSInPlace(upgradedURL);
 +}
 +
  void PingLoad::timeoutTimerFired()
@@ -322,7 +322,7 @@
  
 +bool BackgroundFetchLoad::upgradeRequestToHTTPSInPlace(const URL& upgradedURL)
 +{
-+    return m_networkLoadChecker->upgradeToHTTPSInPlace(upgradedURL);
++    return m_networkLoadChecker && m_networkLoadChecker->upgradeToHTTPSInPlace(upgradedURL);
 +}
 +
  void BackgroundFetchLoad::willPerformHTTPRedirection(ResourceResponse&& redirectResponse, ResourceRequest&& request, RedirectCompletionHandler&& completionHandler)

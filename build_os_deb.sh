@@ -200,17 +200,19 @@ cat << 'EOF2' > "$BUILD_ROOT/DEBIAN/postinst"
 #!/bin/sh
 set -eu
 # @safeer-webkit-postinst@
-if [ -x /usr/bin/update-desktop-database ]; then
-    /usr/bin/update-desktop-database -q /usr/share/applications || true
-fi
-if [ -x /usr/bin/gtk-update-icon-cache ]; then
-    /usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
-fi
-# Byte-compile once, as root. A user cannot write into /usr/lib, so without this Python would compile every
-# module again at each start. If it fails, the program still runs from source.
-if [ -x /usr/bin/python3 ]; then
-    /usr/bin/python3 -m compileall -q /usr/lib/safeer-os >/dev/null 2>&1 || true
-    /usr/bin/python3 -m compileall -q /usr/lib/safeer-control >/dev/null 2>&1 || true
+if [ "${1:-}" = "configure" ]; then
+    if [ -x /usr/bin/update-desktop-database ]; then
+        /usr/bin/update-desktop-database -q /usr/share/applications || true
+    fi
+    if [ -x /usr/bin/gtk-update-icon-cache ]; then
+        /usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    fi
+    # Byte-compile once, as root. A user cannot write into /usr/lib, so without this Python would compile every
+    # module again at each start. If it fails, the program still runs from source.
+    if [ -x /usr/bin/python3 ]; then
+        /usr/bin/python3 -m compileall -q /usr/lib/safeer-os >/dev/null 2>&1 || true
+        /usr/bin/python3 -m compileall -q /usr/lib/safeer-control >/dev/null 2>&1 || true
+    fi
 fi
 # AppArmor: Ubuntu 24.04+ omejuje uporabniske imenske prostore - brez profila se peskovnik WebKita (bwrap) ne zazene in
 # Splet bi padel. Profila nasih zaganjalnikov nalozimo takoj (ne sele ob naslednjem zagonu racunalnika); brez AppArmorja

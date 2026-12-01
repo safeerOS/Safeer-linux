@@ -110,26 +110,28 @@ cat << 'EOF' > "$BUILD_ROOT/DEBIAN/postinst"
 # dpkg runs maintainer scripts with /bin/sh (dash): POSIX options only.
 set -eu
 
-if [ -x /usr/bin/update-desktop-database ]; then
-    /usr/bin/update-desktop-database -q /usr/share/applications || true
-fi
+if [ "${1:-}" = "configure" ]; then
+    if [ -x /usr/bin/update-desktop-database ]; then
+        /usr/bin/update-desktop-database -q /usr/share/applications || true
+    fi
 
-if [ -x /usr/bin/gtk-update-icon-cache ]; then
-    /usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
-fi
+    if [ -x /usr/bin/gtk-update-icon-cache ]; then
+        /usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+    fi
 
-# @safeer-webkit-postinst@
+    # @safeer-webkit-postinst@
 
-# Register Safeer Browser into Debian alternatives system for default browser
-if [ -x /usr/sbin/update-alternatives ] || [ -x /usr/bin/update-alternatives ]; then
-    update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/safeer 40 || true
-    update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/bin/safeer 40 || true
-fi
+    # Register Safeer Browser into Debian alternatives system for default browser
+    if [ -x /usr/sbin/update-alternatives ] || [ -x /usr/bin/update-alternatives ]; then
+        update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/safeer 40 || true
+        update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/bin/safeer 40 || true
+    fi
 
-# Byte-compile once, as root. A user cannot write into /usr/lib, so without this Python would compile every
-# module again at each start. If it fails, the program still runs from source.
-if [ -x /usr/bin/python3 ]; then
-    /usr/bin/python3 -m compileall -q /usr/lib/safeer-browser >/dev/null 2>&1 || true
+    # Byte-compile once, as root. A user cannot write into /usr/lib, so without this Python would compile every
+    # module again at each start. If it fails, the program still runs from source.
+    if [ -x /usr/bin/python3 ]; then
+        /usr/bin/python3 -m compileall -q /usr/lib/safeer-browser >/dev/null 2>&1 || true
+    fi
 fi
 
 # AppArmor: Ubuntu 24.04+ omejuje uporabniske imenske prostore - brez profila se peskovnik WebKita (bwrap) ne zazene in
