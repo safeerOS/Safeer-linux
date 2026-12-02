@@ -119,6 +119,36 @@ class Upravljanje(unittest.TestCase):
             self.assertFalse(n.preklopi(slabo)["ok"], slabo)
         self.assertNotIn(["-s", "5"], wm.klici)
 
+    def test_mission_control_premik_okna_in_nov_prostor(self):
+        wm = _Wm(n=2, trenutno=0)
+        n = _nam(wm)
+        # seznam z_id=True vkljuci hex id za Expose in povleci-in-spusti.
+        s = n.seznam(z_id=True)
+        self.assertEqual(s[1]["okna"][0]["id"], "0x01")
+        self.assertEqual(n.premakni_okno("0x01", 0), {"ok": True, "id": "0x01", "st": 0})
+        self.assertIn(["-i", "-r", "0x01", "-t", "0"], wm.klici)
+        # Neveljaven id ali neobstojec prostor zavrnjen.
+        self.assertFalse(n.premakni_okno("ni-hex", 0)["ok"])
+        self.assertFalse(n.premakni_okno("0x01", 9)["ok"])
+        # Spust okna na »+« ustvari prostor 2, tja premakne okno in preklopi nanj.
+        r = n.premakni_v_nov_prostor("0x01")
+        self.assertEqual(r, {"ok": True, "id": "0x01", "st": 2})
+        self.assertEqual(wm.n, 3)
+        self.assertEqual(wm.trenutno, 2)
+        self.assertTrue(n.aktiviraj_okno("0x01")["ok"])
+        self.assertIn(["-i", "-a", "0x01"], wm.klici)
+
+    def test_mission_control_odstrani_prostor_preseli_okna(self):
+        wm = _Wm(n=3, trenutno=2)
+        n = _nam(wm)
+        r = n.odstrani(1)
+        self.assertEqual(r, {"ok": True, "st": 0, "skupaj": 2})
+        self.assertIn(["-i", "-r", "0x01", "-t", "0"], wm.klici)
+        self.assertEqual(wm.n, 2)
+        # Zadnjega prostora ne dovoli izbrisati.
+        wm1 = _Wm(n=1, trenutno=0)
+        self.assertEqual(_nam(wm1).odstrani(0), {"ok": False, "koda": "zadnje"})
+
     def test_dodaj(self):
         wm = _Wm(n=2)
         self.assertEqual(_nam(wm).dodaj(), {"ok": True, "st": 2})

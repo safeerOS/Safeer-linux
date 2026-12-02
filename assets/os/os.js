@@ -10251,7 +10251,7 @@ function narisiKatViri() {
   function prostoriLokalne() {
     if (!PR.namizja.length) return [{ ta: true, id: "" }];
     return PR.namizja.map(function (n) {
-      return { namizje: true, st: n.st, ta: !!n.trenutno, okna: Array.isArray(n.okna) ? n.okna : [], id: "namizje:" + n.st };
+      return { namizje: true, st: n.st, ime: String(n.ime || ""), ta: !!n.trenutno, okna: Array.isArray(n.okna) ? n.okna : [], id: "namizje:" + n.st };
     });
   }
   function prostoriPloscice() { return prostoriLokalne().concat(PR.seznam).concat([{ dodaj: true, id: "+" }]); }
@@ -10260,7 +10260,7 @@ function narisiKatViri() {
     return i < 0 ? 0 : i;
   }
   function prostorIme(p) {
-    if (p.namizje) return t("prostorNamizje", { n: p.st + 1 });
+    if (p.namizje) return p.ime || t("prostorNamizje", { n: p.st + 1 });
     return p.ta ? t("taRacunalnik") : (p.dodaj ? t("prostorPlus") : (p.ime || p.id));
   }
   function prostorPod(p) {
@@ -10317,7 +10317,66 @@ function narisiKatViri() {
       if (PR.odpira && PR.odpira === p.id) b.setAttribute("aria-busy", "true");
       b.addEventListener("click", function () { PR.izbran = i; oznaciProstor(false); prostorIzberi(p); });
       b.addEventListener("focus", function () { if (PR.izbran !== i) { PR.izbran = i; oznaciProstor(false); } });
+      if (p.namizje || p.dodaj) {
+        // Mission Control: spust vlecenega okna na prostor ali na »+« (nov prostor).
+        ovoj.addEventListener("dragover", function (e) {
+          if (!PR.vleceOkno) return;
+          e.preventDefault();
+          try { e.dataTransfer.dropEffect = "move"; } catch (x) {}
+          ovoj.classList.add("spusti-okno");
+        });
+        ovoj.addEventListener("dragleave", function () { ovoj.classList.remove("spusti-okno"); });
+        ovoj.addEventListener("drop", function (e) {
+          if (!PR.vleceOkno) return;
+          e.preventDefault();
+          ovoj.classList.remove("spusti-okno");
+          var wid = PR.vleceOkno;
+          PR.vleceOkno = "";
+          if (p.dodaj) {
+            klic("prostorOknoVNov", [wid]).then(function (r) {
+              if (r && r.ok) { obvesti(t("prostorOknoPremaknjeno", { ime: t("prostorNamizje", { n: (r.st || 0) + 1 }) })); nalozProstore(false, true); }
+              else obvesti(t("niUspelo"));
+            });
+          } else {
+            klic("prostorPremakniOkno", [wid, p.st]).then(function (r) {
+              if (r && r.ok) { obvesti(t("prostorOknoPremaknjeno", { ime: ime })); nalozProstore(false, true); }
+              else obvesti(t("niUspelo"));
+            });
+          }
+        });
+      }
       ovoj.appendChild(b);
+      if (p.namizje) {
+        var preim = el("button", "prostor-preimenuj", "✎");
+        preim.type = "button";
+        preim.title = t("prostorPreimenuj");
+        preim.setAttribute("aria-label", t("prostorPreimenuj") + " " + ime);
+        preim.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var novo = window.prompt(t("prostorPreimenuj"), ime);
+          if (novo && String(novo).trim()) {
+            klic("prostorPreimenujNamizje", [p.st, String(novo).trim()]).then(function (r) {
+              if (r && r.ok) nalozProstore(false, true);
+              else obvesti(t("niUspelo"));
+            });
+          }
+        });
+        ovoj.appendChild(preim);
+      }
+      if (p.namizje && PR.namizja.length > 1) {
+        var del = el("button", "prostor-izbrisi", svg("x"));
+        del.type = "button";
+        del.title = t("prostorIzbrisi");
+        del.setAttribute("aria-label", t("prostorIzbrisi") + " " + ime);
+        del.addEventListener("click", function (e) {
+          e.stopPropagation();
+          klic("prostorOdstraniNamizje", [p.st]).then(function (r) {
+            if (r && r.ok) { obvesti(t("prostorOdstranjen")); nalozProstore(false, true); }
+            else obvesti(t("niUspelo"));
+          });
+        });
+        ovoj.appendChild(del);
+      }
       // »Samo ena aplikacija«: obstojeca pot Programi -> naprava -> Odpri tukaj (en program na tem racunalniku).
       if (!p.ta && !p.dodaj && !p.namizje && p.povezana && p.aplikacije) {
         var en = el("button", "gumb majhen prostor-aplikacija", ubezi(t("prostorEnaAplikacija")));
@@ -10331,6 +10390,50 @@ function narisiKatViri() {
     $("prostoriStanje").textContent = PR.stanje;
     if ($("prostoriRob")) $("prostoriRob").checked = !!PR.rob;
     oznaciProstor(fokus);
+    narisiOknaProstora();
+  }
+  // Mission Control Expose mreza: okna trenutno izbranega (ali aktivnega) lokalnega prostora, klik za fokus, povleci za premik.
+  function narisiOknaProstora() {
+    var odsek = $("prostoriOknaOdsek"), mreza = $("prostoriOknaMreza"), naslov = $("prostoriOknaNaslov");
+    if (!odsek || !mreza || !naslov) return;
+    var vse = prostoriPloscice();
+    var p = vse[PR.izbran];
+    if (!p || !p.namizje) {
+      p = prostoriLokalne().filter(function (x) { return x.namizje && x.ta; })[0] || prostoriLokalne()[0];
+    }
+    var okna = (p && p.namizje && Array.isArray(p.okna)) ? p.okna.filter(function (o) { return o && o.id; }) : [];
+    if (!okna.length) {
+      odsek.hidden = true;
+      mreza.innerHTML = "";
+      return;
+    }
+    odsek.hidden = false;
+    naslov.textContent = prostorIme(p) + " · " + t("prostorOken", { n: okna.length });
+    mreza.innerHTML = "";
+    okna.forEach(function (o) {
+      var k = el("button", "prostor-okno-kartica");
+      k.type = "button";
+      k.draggable = true;
+      k.setAttribute("role", "listitem");
+      k.appendChild(el("b", "", ubezi(o.naslov || o.id)));
+      k.appendChild(el("small", "", ubezi(Math.round((o.w || 0) * 100) + "% × " + Math.round((o.h || 0) * 100) + "%")));
+      k.addEventListener("click", function () {
+        klic("prostorAktivirajOkno", [o.id]).then(function () { zapriProstore(); });
+      });
+      k.addEventListener("dragstart", function (e) {
+        PR.vleceOkno = String(o.id);
+        k.classList.add("vlecem");
+        try { e.dataTransfer.setData("text/plain", PR.vleceOkno); e.dataTransfer.effectAllowed = "move"; } catch (x) {}
+      });
+      k.addEventListener("dragend", function () {
+        PR.vleceOkno = "";
+        k.classList.remove("vlecem");
+        Array.prototype.forEach.call(document.querySelectorAll("#prostoriTrak .prostor-ovoj"), function (ov) {
+          ov.classList.remove("spusti-okno");
+        });
+      });
+      mreza.appendChild(k);
+    });
   }
   // Vrstni red naprav (lastnik 25. 10. 2026 12:07): povleci in spusti kot pri dodajanju v dok (delovna.js) - samo
   // naprave, namizja in »+« ostanejo na svojem mestu. Vrstni red shrani Safeer OS (os.json, link_prostori.preuredi)
@@ -10465,6 +10568,7 @@ function narisiKatViri() {
         if (b.scrollIntoView) b.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     });
+    narisiOknaProstora();
   }
   function premakniProstor(smer) {
     var n = prostoriPloscice().length;

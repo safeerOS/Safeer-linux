@@ -1,0 +1,8 @@
+{
+  "uuid": "prostori@safeer.si",
+  "name": "Safeer Prostori (Mission Control)",
+  "description": "Mission Control in Spaces v kompozitorju Muffin: živi kloni oken, zgornji trak prostorov, povleci-in-spusti med prostori in varen zgornji rob z zaščito kotov (po vzoru Deskflow).",
+  "version": "1.0.0",
+  "cinnamon-version": ["5.6", "5.8", "6.0", "6.2", "6.4", "6.6"],
+  "url": "https://safeer.si"
+}

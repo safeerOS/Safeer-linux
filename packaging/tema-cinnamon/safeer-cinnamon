@@ -487,6 +487,48 @@ obvestila_enkrat() { [ -e "$MAPA/obvestila-ponujena" ] || { mkdir -p "$MAPA"; ob
 # Ze vklopljen Safeer Cinnamon iz starejse razlicice dobi Misko enkrat; ce jo uporabnik odstrani, je ne vracamo.
 miska_enkrat() { [ -e "$MAPA/miska-ponujena" ] || { mkdir -p "$MAPA"; miska dodaj; : > "$MAPA/miska-ponujena"; }; }
 
+# Razsiritev Safeer Prostori (Mission Control v kompozitorju Muffin): vklopi se ob postavitvi Safeer Cinnamon
+# in ob izklopu cisto odstrani iz enabled-extensions samo, ce smo jo dodali mi.
+prostori_razsiritev() {   # $1 = dodaj | odstrani
+    local v izid
+    [ -d "$KOREN/usr/share/cinnamon/extensions/prostori@safeer.si" ] \
+        || [ -d "$HOME/.local/share/cinnamon/extensions/prostori@safeer.si" ] \
+        || [ "$1" = odstrani ] || return 0
+    v="$(beri org.cinnamon:enabled-extensions)" || return 0
+    mkdir -p "$MAPA"
+    izid="$(python3 - "$1" "$v" "$MAPA/prostori-razsiritev-dodana" <<'PY'
+import ast, os, sys
+kaj, vrednost, zapis = sys.argv[1:4]
+UUID = "prostori@safeer.si"
+try:
+    seznam = [str(x) for x in ast.literal_eval(vrednost.replace("@as ", ""))]
+except Exception:
+    sys.exit(1)
+if kaj == "dodaj":
+    if UUID not in seznam:
+        seznam.append(UUID)
+        open(zapis, "w").close()
+        print("[" + ", ".join("'" + x.replace("'", "\\'") + "'" for x in seznam) + "]")
+elif kaj == "odstrani":
+    if os.path.exists(zapis):
+        nov = [x for x in seznam if x != UUID]
+        if nov != seznam:
+            print("[" + ", ".join("'" + x.replace("'", "\\'") + "'" for x in nov) + "]")
+        else:
+            try:
+                os.remove(zapis)
+            except OSError:
+                pass
+PY
+    )" || return 0
+    if [ -n "$izid" ]; then
+        if gsettings set org.cinnamon enabled-extensions "$izid" >/dev/null 2>&1; then
+            [ "$1" = odstrani ] && rm -f "$MAPA/prostori-razsiritev-dodana"
+        fi
+    fi
+    return 0
+}
+
 # Tekoci programi na sredini pulta (lastnik, 16. 10. 2026: v postavitvi delovna zeli videti, kaj tece, na sredini
 # vrhnjega pulta; vsak program samo na enem mestu - tekoci na pultu, pripeti v docku). Uporabnikov seznam oken s
 # pripetimi programi gre se vedno s pulta (seznam_oken: pripeti so v docku), na sredino pa dodamo nov primerek seznama
@@ -1206,6 +1248,7 @@ vklopi() {
     esac
     # Enkrat na vklop (do --izklopi): ob vsaki menjavi postavitve bi se Miska, ki jo je uporabnik odstranil, vrnila.
     miska_enkrat
+    prostori_razsiritev dodaj
     obvestila_enkrat
 }
 
@@ -1227,6 +1270,7 @@ izklopi() {
     pokazi_namizje odstrani
     rm -f "$MAPA/pokazi-namizje-ponujeno" "$MAPA/seznam-sredina-ponujeno" "$MAPA/ikone-posodobitev"
     miska odstrani
+    prostori_razsiritev odstrani
     rm -f "$MAPA/miska-ponujena"
     obvestila odstrani
     rm -f "$MAPA/obvestila-ponujena"
@@ -1319,6 +1363,7 @@ case "${1:-}" in
     --dock)                  if [ -f "$VKLOPLJENO" ] && [ -f "$AUTOSTART" ]; then
                                  nadgradi_postavitev
                                  miska_enkrat
+    prostori_razsiritev dodaj
                                  ikone_posodobitev_enkrat
                                  dock_mint_zamenjaj        # ob prijavi po nadgradnji (dock iz casa pred 1.0.127)
                                  dock_zazeni
@@ -1332,6 +1377,7 @@ case "${1:-}" in
                                  nemo_namizje_izklopi      # ob prijavi Cinnamon zazene tudi Nemovo namizje
                                  zagoni_izklopi            # tudi novejsi TUJI_ZAGONI (safeer-control) ob nadgradnji
                                  miska_enkrat
+    prostori_razsiritev dodaj
                                  ikone_posodobitev_enkrat
                                  # Ze vklopljena postavitev iz starejse razlicice dobi gumb Pokazi namizje enkrat; ce ga
                                  # uporabnik odstrani, ga ne vracamo.

@@ -5136,6 +5136,11 @@ class SafeerOS(Gtk.Application):
             "prostorSlicica": lambda: self._prostor_slicica(str(a[0]) if a else ""),
             "prostorNamizje": lambda: _lokalna_namizja().preklopi(a[0] if a else None),
             "prostorNovoNamizje": lambda: _lokalna_namizja().dodaj(),
+            "prostorOdstraniNamizje": lambda: _lokalna_namizja().odstrani(a[0] if a else None),
+            "prostorPreimenujNamizje": lambda: _lokalna_namizja().preimenuj(a[0] if a else None, str(a[1]) if len(a) > 1 else ""),
+            "prostorPremakniOkno": lambda: _lokalna_namizja().premakni_okno(a[0] if a else "", a[1] if len(a) > 1 else None),
+            "prostorOknoVNov": lambda: _lokalna_namizja().premakni_v_nov_prostor(a[0] if a else ""),
+            "prostorAktivirajOkno": lambda: _lokalna_namizja().aktiviraj_okno(a[0] if a else ""),
             "prostoriRob": lambda: self._prostori_rob(a[0] if a else None),
             # Podaljsani zaslon (evdi): stanje / vklop / izklop; izklop najprej xrandr --off (core/navidezni_zaslon.py).
             "zaslonDeli": lambda: self._zaslon_deli(str(a[0]) if a else "", str(a[1]) if len(a) > 1 else "", str(a[2]) if len(a) > 2 else ""),
@@ -8502,7 +8507,7 @@ class SafeerOS(Gtk.Application):
         # Lokalna navidezna namizja (Cinnamon/Muffin, X11) so v istem preklopniku pred napravami; brez wmctrl ali na
         # Waylandu jih ni - ostane ploscica »Ta racunalnik«.
         return {"ok": bool(izid.get("ok")), "koda": str(izid.get("koda") or ""),
-                "prostori": link_prostori.prostori(nove, zive), "namizja": _lokalna_namizja().seznam(),
+                "prostori": link_prostori.prostori(nove, zive), "namizja": _lokalna_namizja().seznam(z_id=True),
                 "najvec_namizij": os_delovni_prostori.NAJVEC_NAMIZIJ, "rob": bool(self.shramba.get("prostori_rob", False))}
 
     def _zaslon_razporeditev(self, dejanje: str, nacin: str = "") -> dict:
