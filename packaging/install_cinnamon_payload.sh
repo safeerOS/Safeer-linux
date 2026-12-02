@@ -32,6 +32,11 @@ chmod 644 "$ROOT/usr/share/cinnamon/applets/miska@safeer.si/"*
 cp -a "$T/appleti/obvestila@safeer.si" "$ROOT/usr/share/cinnamon/applets/"
 find "$ROOT/usr/share/cinnamon/applets/obvestila@safeer.si" -type d -exec chmod 755 {} +
 find "$ROOT/usr/share/cinnamon/applets/obvestila@safeer.si" -type f -exec chmod 644 {} +
+# Razsiritev Muffin/Cinnamon Safeer Prostori (Mission Control: zivi kloni oken, trak prostorov, varen zgornji rob).
+mkdir -p "$ROOT/usr/share/cinnamon/extensions"
+cp -a "$T/razsiritve/prostori@safeer.si" "$ROOT/usr/share/cinnamon/extensions/"
+find "$ROOT/usr/share/cinnamon/extensions/prostori@safeer.si" -type d -exec chmod 755 {} +
+find "$ROOT/usr/share/cinnamon/extensions/prostori@safeer.si" -type f -exec chmod 644 {} +
 # Obrobe oken rise Mint-Y (kot pri vseh Mintovih temah): barve vzame iz nase teme GTK (wm_bg, wm_title,
 # selected_bg_color ...), zato so v paleti Safeer. GTK 2 prevzamemo od Mint-Y-Dark-Blue.
 for tema in Safeer-Cinnamon Safeer-Cinnamon-Kontrast; do

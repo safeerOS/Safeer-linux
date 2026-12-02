@@ -1733,6 +1733,34 @@ body.en-razdelek .nabiralnik { height:calc(100vh - 60px); max-height:calc(100vh 
   @keyframes prostor-utrip { from { opacity: 1; } to { opacity: .35; } }
 }
 .prostor-aplikacija { align-self: stretch; height: 34px; font-size: 13px; }
+/* Mission Control: zgornji trak Spaces + spodnja Expose mreza oken, povleci-in-spusti med prostori in na »+«. */
+.prostor-ovoj { position: relative; }
+.prostor-ovoj.spusti-okno .prostor { outline: 2px solid var(--zelena); outline-offset: 3px; background: var(--kartica-poudarek); }
+.prostor-izbrisi, .prostor-preimenuj {
+  position: absolute; top: 4px; width: 24px; height: 24px; padding: 0; border-radius: 999px;
+  display: grid; place-items: center; background: var(--ozadje); border: 1px solid var(--rob-mocan);
+  color: var(--besedilo); opacity: 0; cursor: pointer; font-size: 12px;
+}
+.prostor-izbrisi { right: 4px; }
+.prostor-preimenuj { right: 32px; }
+.prostor-ovoj:hover .prostor-izbrisi, .prostor-ovoj:focus-within .prostor-izbrisi,
+.prostor-ovoj:hover .prostor-preimenuj, .prostor-ovoj:focus-within .prostor-preimenuj { opacity: 1; }
+.prostor-izbrisi:hover, .prostor-preimenuj:hover { border-color: var(--zelena); }
+.prostor-izbrisi svg { width: 12px; height: 12px; }
+.prostori-okna-odsek { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--tanka); }
+.prostori-okna-odsek[hidden] { display: none; }
+.prostori-okna-glava { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.prostori-okna-glava h4 { margin: 0; font-size: 15px; }
+.prostori-okna-mreza { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.prostor-okno-kartica {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; text-align: left;
+  background: var(--kartica); border: 1.5px solid var(--tanka); color: var(--besedilo); cursor: grab;
+}
+.prostor-okno-kartica:hover { background: var(--kartica-poudarek); border-color: var(--zelena); }
+.prostor-okno-kartica:focus-visible { outline: 3px solid var(--fokus); outline-offset: 2px; }
+.prostor-okno-kartica.vlecem { opacity: .45; }
+.prostor-okno-kartica b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prostor-okno-kartica small { color: var(--medlo); font-size: 12px; }
 .prostori-stanje { min-height: 1.4em; margin-top: 6px; }
 @media (max-width: 640px) {
   .prostor-ovoj { width: 150px; }
