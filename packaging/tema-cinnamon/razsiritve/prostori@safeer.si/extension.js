@@ -111,15 +111,33 @@ ProstoriRazsiritev.prototype = {
         } catch (e) {}
     },
 
+    _najdiPult: function () {
+        if (Main.panelManager) {
+            let mon = Main.layoutManager ? Main.layoutManager.primaryIndex : 0;
+            let pulti = Main.panelManager.getPanelsInMonitor ? Main.panelManager.getPanelsInMonitor(mon) : null;
+            if (pulti && pulti.length) return pulti[0];
+            if (Main.panelManager.panels) {
+                for (let i = 0; i < Main.panelManager.panels.length; i++) {
+                    if (Main.panelManager.panels[i]) return Main.panelManager.panels[i];
+                }
+            }
+        }
+        return Main.panel || null;
+    },
+
     _dodajGumbVPult: function () {
         this._odstraniGumbIzPulta();
         try {
-            let pult = Main.panel && (Main.panel._leftBox || Main.panel._rightBox);
-            if (!pult) return;
+            let plosca = this._najdiPult();
+            let pult = plosca && (plosca._leftBox || plosca._rightBox || plosca._centerBox);
+            if (!pult) {
+                global.logWarning(UUID + ": pulta ni bilo mogoce najti");
+                return;
+            }
             this._gumbNapis = new St.Label({
                 text: "⊞ 1",
                 y_align: Clutter.ActorAlign.CENTER,
-                style: "font-weight: bold; font-size: 12px; padding: 0 6px;"
+                style: "color: #ffffff; font-weight: bold; font-size: 13px; padding: 0 4px;"
             });
             this._gumbPult = new St.Button({
                 child: this._gumbNapis,
@@ -127,7 +145,7 @@ ProstoriRazsiritev.prototype = {
                 can_focus: true,
                 track_hover: true,
                 style_class: "panel-button",
-                style: "padding: 0 6px; border-radius: 6px;"
+                style: "padding: 2px 10px; margin: 2px 4px; border-radius: 6px; background-color: rgba(255,255,255,0.12);"
             });
             // Levi klik: odpre/zapre Mission Control; desni klik: doda nov prostor; kolesce: preklopi sosednji prostor.
             this._gumbPult.connect("button-press-event", (function (_a, ev) {
