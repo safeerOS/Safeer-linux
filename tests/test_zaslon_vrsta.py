@@ -445,3 +445,38 @@ def test_napacna_izhodna_koda_ali_rok_zavrze_odrezan_rep(koda):
     dobljeno = [s for s, _ in z._slike(proces.stdout, 64, 'hevc', None)]
     assert all(s in (s0, n0) for s in dobljeno), [s.hex() for s in dobljeno]
     assert dobljeno[-1] == n0
+
+
+def test_sunek_po_znova_ne_zavrze_svezega_kljuca():
+    # 2. 12. 2026: sunek 15 slik iz cevi novega ffmpeg po znova() je napolnil vrsto (meja=6) v 0.2 ms in zavrgel svezi IDR,
+    # kar je sprozilo zanko izpust_meja <-> znova(). Ko pisalec aktivno jemlje (~2 ms/sliko), vrsta pocaka do 20 ms.
+    opis = {}
+    vrsta = z._VrstaSlik(60, opis)
+    # Simuliraj, da je pisalec ze vzel vsaj eno sliko pred znova().
+    vrsta.dodaj(b'pred', True)
+    assert vrsta.vzemi() == b'pred'
+    dobljeno = []
+
+    def pisalec():
+        while True:
+            s = vrsta.vzemi()
+            if s is None:
+                return
+            dobljeno.append(s)
+            time.sleep(0.002)
+
+    nit = threading.Thread(target=pisalec)
+    nit.start()
+    try:
+        sunek = [(f's{i}'.encode(), i == 0) for i in range(15)]
+        for podatki, kljuc in sunek:
+            vrsta.dodaj(podatki, kljuc)
+        vrsta.zapri()
+        nit.join(3)
+    finally:
+        vrsta.zapri()
+        nit.join(3)
+    assert not nit.is_alive()
+    assert dobljeno == [p for p, _ in sunek]
+    assert opis.get('izpust_meja', 0) == 0
+    assert opis['izpuscene_slike'] == 0

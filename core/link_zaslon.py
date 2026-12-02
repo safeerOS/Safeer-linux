@@ -1722,6 +1722,12 @@ class _VrstaSlik:
                     self._kljuc_zahtevan = True          # kljuc se vedno ni prisel: nova zahteva (po dodaj, zunaj kljucavnice)
                     self._kljuc_zahteva_cas = ura
                 return
+            # Ob sunku iz cevi (npr. 10-15 slik novega ffmpeg takoj po znova()) pisalcu damo kratek cas (do 20 ms),
+            # da izprazni en okvir, preden prozi izpust_meja in vrze stran svezi IDR (2. 12. 2026: 21x izpust_meja v 518 s).
+            if (len(self.slike) >= self.meja and self.zadnji_vzem > self.zacetek and not self.konec):
+                self.pogoj.wait_for(lambda: len(self.slike) < self.meja or self.konec, timeout=0.02)
+            if self.konec:
+                return
             self.slike.append((podatki, kljuc))
             self.opis["najvec_vrsta_slik"] = max(self.opis["najvec_vrsta_slik"], len(self.slike))
             if len(self.slike) > self.meja:
@@ -1765,7 +1771,9 @@ class _VrstaSlik:
                     continue
                 self.zadnji_vzem = time.monotonic()
                 self._izpusceno_od_vzema = 0
-                return self.slike.popleft()[0]
+                slika = self.slike.popleft()[0]
+                self.pogoj.notify()
+                return slika
 
     def zapri(self):
         with self.pogoj:

@@ -11,7 +11,7 @@ Rectangle {
     property bool podaljsanAktiven: false
     property var razp: ({ vec: false, nacin: "en_zaslon" })
     visible: false
-    width: Math.min(koren.px(420), koren.width - 2 * koren.rob)
+    width: Math.min(koren.px(460), koren.width - 2 * koren.rob)
     height: Math.min(vsebina.implicitHeight + 28, koren.height - y - koren.rob)
     radius: 16
     color: koren.plosca(Math.max(0.96, koren.prosojnostPlosc))
@@ -85,6 +85,7 @@ Rectangle {
         Repeater {
             model: zasloni.prostori
             delegate: Rectangle {
+                id: vrsticaNaprave
                 objectName: "zaslon_" + modelData.id
                 width: vsebina.width; height: koren.px(40); radius: 10
                 color: ma.containsMouse || activeFocus ? koren.prekriv(0.16) : koren.prekriv(0.07)
@@ -106,32 +107,32 @@ Rectangle {
                     Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter
                                 color: modelData.povezana ? koren.paleta.poudarek : koren.paleta.medlo }
                     Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13)
-                           elide: Text.ElideRight; width: vsebina.width - 50 - (imaNamizje ? koren.px(96) : 0) - (zasloni.podaljsanNalozen ? koren.px(96) : 0) - koren.px(96) }
+                           elide: Text.ElideRight; width: Math.max(40, vsebina.width - gumbiVrstica.width - 44) }
                 }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.odpri() }
-                // Naprava, ki zna namizni nacin (kot »razsirjen zaslon« pri Any Display): drugi cip odpre njeno namizje.
-                // Izbira nacina: podvojen (zrcaljen) zaslon ali razsirjen (navidezni monitor) - uporabnik izbere sam.
-                Cip {
-                    objectName: "gumbPodvoji_" + modelData.id
-                    visible: modelData.povezana
-                    anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0)
+                // Dinamicna vrstica cipov: brez prekrivanja pri daljsih prevodih ali vecjem merilu pisave.
+                Row {
+                    id: gumbiVrstica
+                    anchors.right: parent.right; anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    besedilo: koren.t("zasloniPodvoji")
-                    onKlik: zasloni.deli("podvoji", modelData.id, modelData.ime)
-                }
-                Cip {
-                    objectName: "gumbPodaljsajNa_" + modelData.id
-                    visible: modelData.povezana && modelData.nacin !== "racunalnik"
-                    anchors.right: parent.right; anchors.rightMargin: 8 + (imaNamizje ? koren.px(96) : 0) + koren.px(96)
-                    anchors.verticalCenter: parent.verticalCenter
-                    besedilo: koren.t("zasloniPodaljsajNa")
-                    onKlik: zasloni.deli("razsiri", modelData.id, modelData.ime)
-                }
-                Cip {
-                    visible: imaNamizje
-                    anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                    besedilo: koren.t("zasloniNamizje")
-                    onKlik: parent.odpri("namizni")
+                    spacing: 6
+                    Cip {
+                        objectName: "gumbPodaljsajNa_" + modelData.id
+                        visible: modelData.povezana && modelData.nacin !== "racunalnik"
+                        besedilo: koren.t("zasloniPodaljsajNa")
+                        onKlik: zasloni.deli("razsiri", modelData.id, modelData.ime)
+                    }
+                    Cip {
+                        objectName: "gumbPodvoji_" + modelData.id
+                        visible: modelData.povezana
+                        besedilo: koren.t("zasloniPodvoji")
+                        onKlik: zasloni.deli("podvoji", modelData.id, modelData.ime)
+                    }
+                    Cip {
+                        visible: imaNamizje
+                        besedilo: koren.t("zasloniNamizje")
+                        onKlik: vrsticaNaprave.odpri("namizni")
+                    }
                 }
             }
         }
