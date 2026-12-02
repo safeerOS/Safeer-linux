@@ -57,6 +57,46 @@ class ZrcaloTest(unittest.TestCase):
             S.pozabi("gmail")
         self.assertNotIn("gmail", S._zrcalo_beri())
 
+    def test_simlink_in_poskodovan_json_zavrnjena(self):
+        # PREGLED-137 #4 + PREGLED-138 N4: O_NOFOLLOW zavrne simlink; poskodovan JSON se ne prepise.
+        os.makedirs(os.path.dirname(self.pot), mode=0o700, exist_ok=True)
+        tarca = os.path.join(self.mapa.name, "tarca.json")
+        with open(tarca, "w", encoding="utf-8") as f:
+            f.write('{"gmail":"tuj"}')
+        os.symlink(tarca, self.pot)
+        self.assertIsNone(S._zrcalo_beri(strogo=True))
+        self.assertFalse(S._zrcalo_shrani("gmail", "nov"))
+        os.unlink(self.pot)
+        with open(self.pot, "w", encoding="utf-8") as f:
+            f.write("{pokvarjeno")
+        self.assertFalse(S._zrcalo_shrani("gmail", "nov"))
+        with open(self.pot, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{pokvarjeno")
+
+    def test_pozabi_ne_ustvari_manjkajoce_mape_in_skrije_ob_zasedenem_zaklepu(self):
+        # PREGLED-138 N2 + N3: brez ustvarjanja mape/locka; ob drzi=False pozabljenega kljuca ne vrne vec.
+        import contextlib
+        from core import shramba_json
+
+        @contextlib.contextmanager
+        def ni_zaklepa(_pot):
+            yield False
+
+        S._zrcalo_pozabi("manjka")
+        self.assertFalse(os.path.exists(os.path.dirname(self.pot)))
+        self.addCleanup(S._ZRCALO_POZABLJENO.discard, "manjka")
+        self.addCleanup(S._ZRCALO_POZABLJENO.discard, "gmail")
+
+        p, _ = self._zbirka(vrednost=None, shrani=False)
+        with p:
+            self.assertTrue(S.shrani("gmail", "tajno123"))
+            with mock.patch.object(shramba_json, "zaklep_zapisa", ni_zaklepa):
+                self.assertFalse(S._zrcalo_shrani("tg", "x"))
+                S._zrcalo_pozabi("gmail")
+                # Neuspesen poskus ponovnega shranjevanja ne sme odstraniti oznake pozabljenega kljuca.
+                self.assertFalse(S._zrcalo_shrani("gmail", "novo"))
+            self.assertIsNone(S.preberi("gmail"))
+
 
 if __name__ == "__main__":
     unittest.main()

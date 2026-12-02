@@ -193,3 +193,71 @@ def test_build_deb_oznaka_webkit_postinst_je_v_prvem_stolpcu():
         vrstice = open(os.path.join(koren, ime), encoding="utf-8").read().splitlines()
         oznake = [v for v in vrstice if "@safeer-webkit-postinst@" in v]
         assert oznake and all(v == "# @safeer-webkit-postinst@" for v in oznake), (ime, oznake)
+
+
+# --- PREGLED-138: N1, N2, N3, N4 ----------------------------------------------------------------------
+
+def test_za_prikaz_in_zakrij_skrijeta_drugi_kljuc_za_nadomestkom():
+    # PREGLED-138 N1: tudi drugi kljuc v poti za nadomestkom safeer-skrito-... ne sme uiti v dnevnik.
+    from core import skrivni_dodatki as sd
+    osnova = "https://stremio.example/apikey=PRVI_KLJUC_1234567890"
+    sd.odkleni(osnova + "/manifest.json")
+    url_pot = osnova + "/resolve/realdebrid/DRUGI_KLJUC_ABCDEF123456/movie.mkv"
+    zakrito = sd.zakrij("redirect " + url_pot)
+    assert "PRVI_KLJUC_1234567890" not in zakrito, zakrito
+    assert "DRUGI_KLJUC_ABCDEF123456" not in zakrito, zakrito
+    # Pravilo gostitelja (webtor /s/<koda>) velja tudi za ostanek za nadomestkom.
+    assert "AbC7" not in sd.za_prikaz("https://webtor.io/safeer-skrito-0123456789abcdef/s/AbC7")
+    # Obicajna pot brez druge skrivnosti ostane vidna.
+    assert sd.za_prikaz(sd.skrij(osnova + "/manifest.json")).endswith("/…/manifest.json")
+
+
+def test_os_katalog_zrcalo_brez_zaklepa_ne_pise_in_ne_ustvari_mape():
+    # PREGLED-137 #3 + PREGLED-138 N2: drzi=False ne prepise zrcala; pozabi na neobstojeci mapi je ne ustvari.
+    import contextlib
+    from unittest import mock
+    from core import os_katalog as K
+    from core import shramba_json
+
+    @contextlib.contextmanager
+    def ni_zaklepa(_pot):
+        yield False
+
+    with tempfile.TemporaryDirectory() as d:
+        neobstojeca = os.path.join(d, "manjka", "zrcalo.json")
+        pot = os.path.join(d, "zrcalo.json")
+        prej = K.ZRCALO_POT
+        try:
+            K.ZRCALO_POT = neobstojeca
+            K._zrcalo_pozabi("neobstojeca")
+            assert not os.path.exists(os.path.dirname(neobstojeca))
+
+            K.ZRCALO_POT = pot
+            K._zrcalo_shrani("k1", "v1")
+            with mock.patch.object(shramba_json, "zaklep_zapisa", ni_zaklepa):
+                K._zrcalo_shrani("k2", "v2")
+                K._zrcalo_pozabi("k1")
+            assert K._zrcalo_beri() == {"k1": "v1"}
+        finally:
+            K.ZRCALO_POT = prej
+            K._ZRCALO_POZABLJENO.discard("neobstojeca")
+            K._ZRCALO_POZABLJENO.discard("k1")
+            K._ZRCALO_POZABLJENO.discard("k2")
+
+
+def test_crpaj_kms_nastavi_kodek_na_procesu():
+    # PREGLED-137 #6 + PREGLED-138 N4: na poti KMS (fps=None) mora _crpaj nastaviti proces.kodek.
+    import io
+    from core import link_zaslon as Z
+
+    class _LazniProces:
+        def __init__(self):
+            self.stdout = io.BytesIO(b"")
+            self.kodek = "h264"
+
+    z = Z.Zaslon.__new__(Z.Zaslon)
+    z._seja_st = 1
+    z._zakasnitev_slike = None
+    p = _LazniProces()
+    z._crpaj(p, Z.OKVIR_SLIKA, None, 1024, kodek="hevc", fps=None)
+    assert p.kodek == "hevc"

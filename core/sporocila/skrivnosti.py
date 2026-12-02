@@ -226,6 +226,9 @@ def _zrcalo_pisi(d: dict) -> bool:
         return False
 
 
+_ZRCALO_POZABLJENO: set = set()
+
+
 def _zrcalo_shrani(kljuc: str, vrednost: str) -> bool:
     from core import shramba_json
     try:
@@ -237,17 +240,24 @@ def _zrcalo_shrani(kljuc: str, vrednost: str) -> bool:
             if d is None:
                 return False        # poskodovano zrcalo: ne prepisi ostalih skrivnosti
             if d.get(kljuc) == vrednost:
+                _ZRCALO_POZABLJENO.discard(kljuc)
                 return True
             d[kljuc] = vrednost
-            return _zrcalo_pisi(d)
+            if _zrcalo_pisi(d):
+                _ZRCALO_POZABLJENO.discard(kljuc)
+                return True
+            return False
     except OSError:
         return False
 
 
 def _zrcalo_pozabi(kljuc: str) -> None:
     from core import shramba_json
+    _ZRCALO_POZABLJENO.add(kljuc)
     pot = _zrcalo_pot()
     try:
+        if not os.path.isdir(os.path.dirname(pot) or "."):
+            return                  # ne ustvarjaj manjkajoce mape (umask) ali prazne .lock datoteke (PREGLED-138 N2)
         with shramba_json.zaklep_zapisa(pot) as drzi:
             if not drzi or not os.path.exists(pot):
                 return
@@ -290,9 +300,10 @@ def preberi(kljuc: str) -> Optional[str]:
             return _win_preberi(kljuc)
         except Exception:
             return None
-    v_zrcalu = _zrcalo_beri().get(kljuc)
-    if v_zrcalu:
-        return v_zrcalu         # brez iskanja v zbirki: zaklenjena zbirka bi vprasala za geslo ali obvisela
+    if kljuc not in _ZRCALO_POZABLJENO:
+        v_zrcalu = _zrcalo_beri().get(kljuc)
+        if v_zrcalu:
+            return v_zrcalu         # brez iskanja v zbirki: zaklenjena zbirka bi vprasala za geslo ali obvisela
     vrednost = None
     if _v_flatpaku():
         try:

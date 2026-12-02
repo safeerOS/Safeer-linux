@@ -290,7 +290,11 @@ def za_prikaz(naslov: str) -> str:
         # Osnova z ohranjeno poizvedbo (kljuc v poizvedbi) ni predpona naslova: ostanka ne smemo rezati po dolzini,
         # sicer v prikaz uide del kljuca (PREGLED-137 #1).
         return "%s://%s/…" % (d.shema, d.gostitelj)
-    return "%s://%s/…" % (d.shema, d.gostitelj) + n[min(len(osnova), len(n)):].split("?", 1)[0].split("#", 1)[0]
+    ostanek = n[min(len(osnova), len(n)):].split("?", 1)[0].split("#", 1)[0]
+    if ostanek.startswith("/") and skrivna_predpona_toka("%s://%s%s" % (d.shema, d.gostitelj, ostanek)) is not None:
+        # Za nadomestkom (safeer-skrito-...) se lahko v poti skriva drugi kljuc/zeton (tudi pravila gostitelja, npr. webtor /s/).
+        return "%s://%s/…" % (d.shema, d.gostitelj)
+    return "%s://%s/…" % (d.shema, d.gostitelj) + ostanek
 
 
 def veljaven_skrivni_dodatek(n: str) -> bool:

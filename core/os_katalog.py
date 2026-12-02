@@ -127,7 +127,6 @@ def _zrcalo_shrani(oznaka: str, geslo: str) -> None:
     from core import shramba_json
     pot = _zrcalo_pot()
     with _ZRCALO_ZAKLEP:
-        _ZRCALO_POZABLJENO.discard(oznaka)
         try:
             os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
             with shramba_json.zaklep_zapisa(pot) as drzi:
@@ -136,9 +135,12 @@ def _zrcalo_shrani(oznaka: str, geslo: str) -> None:
                 d = _zrcalo_beri(strogo=True)
                 if d is None:
                     return          # poskodovano ali zaklenjeno zrcalo: ne prepisi ostalih skrivnosti
-                if d.get(oznaka) != geslo:
-                    d[oznaka] = geslo
-                    _zrcalo_pisi(d)
+                if d.get(oznaka) == geslo:
+                    _ZRCALO_POZABLJENO.discard(oznaka)
+                    return
+                d[oznaka] = geslo
+                if _zrcalo_pisi(d):
+                    _ZRCALO_POZABLJENO.discard(oznaka)
         except OSError:
             pass
 
@@ -149,6 +151,8 @@ def _zrcalo_pozabi(oznaka: str) -> None:
     with _ZRCALO_ZAKLEP:
         _ZRCALO_POZABLJENO.add(oznaka)
         try:
+            if not os.path.isdir(os.path.dirname(pot) or "."):
+                return              # ne ustvarjaj manjkajoce mape (umask) ali prazne .lock datoteke (PREGLED-138 N2)
             with shramba_json.zaklep_zapisa(pot) as drzi:
                 if not drzi:
                     return
