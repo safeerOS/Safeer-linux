@@ -109,7 +109,7 @@ def test_jedro_zavrze_tudi_stari_kljuc_in_pocaka_novega():
     opis = {}
     vrsta = z._VrstaSlik(60, opis, lambda: neposlano[0])
     vrsta.dodaj(b'stari kljuc', True)
-    neposlano[0] = 300_000
+    neposlano[0] = 1_200_000
     vrsta.dodaj(b'odvisna', False)
     vrsta.dodaj(b'kljuc med zastojem', True)
     assert not vrsta.slike
@@ -120,14 +120,14 @@ def test_jedro_zavrze_tudi_stari_kljuc_in_pocaka_novega():
     assert vrsta.vzemi() == b'nov kljuc'
     assert vrsta.vzemi() is None
     assert opis['izpuscene_slike'] == 4
-    assert opis['najvec_neposlanih_bajtov'] == 300_000
+    assert opis['najvec_neposlanih_bajtov'] == 1_200_000
 
 
 def test_zastoj_pred_posiljanjem_ne_spusti_ze_zbranega_kljuca():
     neposlano = [0]
     vrsta = z._VrstaSlik(60, {}, lambda: neposlano[0])
     vrsta.dodaj(b'stari kljuc', True)
-    neposlano[0] = 300_000
+    neposlano[0] = 1_200_000
     vrsta.zapri()
     assert vrsta.vzemi() is None
     assert vrsta.opis['izpuscene_slike'] == 1
@@ -136,17 +136,17 @@ def test_zastoj_pred_posiljanjem_ne_spusti_ze_zbranega_kljuca():
 def test_meja_sledi_dvosekundnemu_povprecju_in_ima_spodnjo_mejo():
     with mock.patch.object(z.time, 'monotonic', return_value=0) as ura:
         vrsta = z._VrstaSlik(60, {})
-        assert vrsta.meja_bajtov() == 256 * 1024
+        assert vrsta.meja_bajtov() == z.ZASTOJ_SPODNJA_MEJA
         ura.return_value = 1
-        vrsta.poslano(10_000_000)
-        assert vrsta.meja_bajtov() == 1_000_000
+        vrsta.poslano(20_000_000)
+        assert vrsta.meja_bajtov() == 2_000_000
         ura.return_value = 2
-        vrsta.poslano(10_000_000)
-        assert vrsta.meja_bajtov() == 1_000_000
+        vrsta.poslano(20_000_000)
+        assert vrsta.meja_bajtov() == 2_000_000
         ura.return_value = 3.1
-        assert vrsta.meja_bajtov() == 500_000
+        assert vrsta.meja_bajtov() == z.ZASTOJ_SPODNJA_MEJA
         ura.return_value = 4.1
-        assert vrsta.meja_bajtov() == 256 * 1024
+        assert vrsta.meja_bajtov() == z.ZASTOJ_SPODNJA_MEJA
 
 
 def test_tiocoutq_prebere_pravo_vrsto_jedra():
@@ -191,7 +191,7 @@ def test_meritve_izpisejo_najvec_neposlanih_bajtov(capsys):
 def test_crpalka_uporabi_jedrno_vrsto_tudi_brez_merila():
     izhod = io.BytesIO(slika(0, True) + slika(1))
     poslano = []
-    with mock.patch.object(z, '_neposlani_bajti', return_value=300_000, create=True) as meritev:
+    with mock.patch.object(z, '_neposlani_bajti', return_value=1_200_000, create=True) as meritev:
         z.Zaslon(vklopljeno=True)._crpaj(SimpleNamespace(stdout=izhod), z.OKVIR_SLIKA,
                                       SimpleNamespace(sendall=poslano.append), 32768, kodek='h264')
     assert not poslano
@@ -200,7 +200,7 @@ def test_crpalka_uporabi_jedrno_vrsto_tudi_brez_merila():
 
 def test_trajen_zastoj_ohrani_obstojeci_rok_pisanja():
     with mock.patch.object(z.time, 'monotonic', return_value=0) as ura:
-        vrsta = z._VrstaSlik(60, {}, lambda: 300_000)
+        vrsta = z._VrstaSlik(60, {}, lambda: 1_200_000)
         vrsta.dodaj(b'odvisna', False)
         ura.return_value = z.ROK_PISANJA_S + 0.01
         with pytest.raises(TimeoutError):
@@ -246,7 +246,7 @@ def test_obstanek_tudi_ko_vrsta_caka_kljuc():
         vrsta = z._VrstaSlik(60, opis, lambda: neposlano[0], ob_obstanku=lambda: javljeno.append(1))
         vrsta.dodaj(b'k', True)
         assert vrsta.vzemi() == b'k'
-        neposlano[0] = 300_000
+        neposlano[0] = 1_200_000
         vrsta.dodaj(b'kljuc med zastojem', True)
         neposlano[0] = 0
         for i in range(10):
@@ -259,7 +259,7 @@ def test_obstanek_tudi_ko_vrsta_caka_kljuc():
 def _gledalec_bere():
     """Neposlani bajti padajo s casom (neodvisno od stevila klicev merjenja): ob t=0 zastoj, po ~0.1 s prazno."""
     t0 = time.monotonic()
-    return lambda: max(0, 300_000 - int(3_000_000 * (time.monotonic() - t0)))
+    return lambda: max(0, 1_200_000 - int(12_000_000 * (time.monotonic() - t0)))
 
 
 def test_izpust_zahteva_kljucni_okvir_ko_gledalec_bere():
@@ -274,7 +274,7 @@ def test_izpust_zahteva_kljucni_okvir_ko_gledalec_bere():
 
 def test_obstal_gledalec_ne_sprozi_zahteve_kljuca():
     zahteve = threading.Semaphore(0)
-    vrsta = z._VrstaSlik(60, {}, lambda: 300_000, ob_izpustu=zahteve.release)    # neposlani bajti ne padajo
+    vrsta = z._VrstaSlik(60, {}, lambda: 1_200_000, ob_izpustu=zahteve.release)    # neposlani bajti ne padajo
     vrsta.dodaj(b'x', False)
     assert not zahteve.acquire(timeout=0.6)
 
@@ -307,7 +307,7 @@ def test_kljuc_se_ne_pride_zahteva_se_ponovi():
 
 def test_stalen_gledalec_ne_sprozi_ponovitve():
     zahteve = []
-    vrsta = z._VrstaSlik(60, {}, lambda: 300_000, ob_izpustu=lambda: zahteve.append(1))   # neposlano stoji
+    vrsta = z._VrstaSlik(60, {}, lambda: 1_200_000, ob_izpustu=lambda: zahteve.append(1))   # neposlano stoji
     vrsta._izpusti()
     t0 = time.monotonic()
     while time.monotonic() - t0 < 1.5:
@@ -479,4 +479,18 @@ def test_sunek_po_znova_ne_zavrze_svezega_kljuca():
     assert not nit.is_alive()
     assert dobljeno == [p for p, _ in sunek]
     assert opis.get('izpust_meja', 0) == 0
+    assert opis['izpuscene_slike'] == 0
+
+
+def test_sunek_1080p60_idr_ne_sprozi_laznega_zastoja():
+    # 2. 12. 2026 (sled.log): 1080p60 h264_vaapi IDR (165 KiB) + P-okvirji (do 322 KiB v TIOCOUTQ na 1 Gb/s LAN)
+    # ne smejo sproziti izpust_zastoj, ker na 1 Gb/s LAN odtecejo v ~2.6 ms.
+    opis = {}
+    vrsta = z._VrstaSlik(60, opis, lambda: 322_000)
+    vrsta.dodaj(b'idr', True)
+    vrsta.dodaj(b'p1', False)
+    vrsta.zapri()
+    assert vrsta.vzemi() == b'idr'
+    assert vrsta.vzemi() == b'p1'
+    assert opis.get('izpust_zastoj', 0) == 0
     assert opis['izpuscene_slike'] == 0

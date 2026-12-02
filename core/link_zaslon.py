@@ -1600,6 +1600,10 @@ KLJUC_PREVERBA_S = 0.15
 #: Ce ključni okvir ne pride toliko casa po izpustu, vrsta zahtevo ponovi (omejevalnik seje dovoli največ eno na 2 s);
 #: 29. 11. 2026 05:15: 358 slik zavrzenih ob cakanju na kljuc, 5 s brez jemanja -> varovalka je ubila sejo, ceprav je TV bral.
 KLJUC_PONOVI_S = 0.6
+#: Spodnja meja neposlanih bajtov v jedrnem vticniku pred razglasitvijo zastoja (1 MiB).
+#: 2. 12. 2026 (sled.log): en sam 1080p60 h264_vaapi IDR je 165 KiB, sunek 2-3 slik na 1 Gb/s LAN pa 267-322 KiB;
+#: prejsnja meja 256 KiB je sprozila 11x izpust_zastoj <-> znova() in 1214 zavrzenih slik (20 s zamrznitve).
+ZASTOJ_SPODNJA_MEJA = 1024 * 1024
 
 
 class _VrstaSlik:
@@ -1633,11 +1637,11 @@ class _VrstaSlik:
 
     def meja_bajtov(self):
         zdaj = time.monotonic()
-        # Dve sekundi zgladita sunke kljucnih slik; spodnja meja varuje mirno namizje pred lazno preobremenitvijo.
+        # Dve sekundi zgladita sunke kljucnih slik; spodnja meja varuje mirno namizje in 1080p60 IDR sunke pred lazno preobremenitvijo.
         while self.vzorci and self.vzorci[0][0] <= zdaj - 2.0:
             self.vzorci.popleft()
         hitrost = sum(b for _, b in self.vzorci) / max(0.1, min(2.0, zdaj - self.zacetek))
-        return max(256 * 1024, hitrost * VRSTA_SLIKE_S)
+        return max(ZASTOJ_SPODNJA_MEJA, hitrost * VRSTA_SLIKE_S)
 
     def _zastoj(self):
         bajtov = self.izmeri()
