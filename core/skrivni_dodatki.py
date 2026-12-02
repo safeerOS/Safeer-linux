@@ -286,6 +286,10 @@ def za_prikaz(naslov: str) -> str:
     d = _razcleni(osnova)
     if d is None:
         return "…"
+    if "?" in osnova:
+        # Osnova z ohranjeno poizvedbo (kljuc v poizvedbi) ni predpona naslova: ostanka ne smemo rezati po dolzini,
+        # sicer v prikaz uide del kljuca (PREGLED-137 #1).
+        return "%s://%s/…" % (d.shema, d.gostitelj)
     return "%s://%s/…" % (d.shema, d.gostitelj) + n[min(len(osnova), len(n)):].split("?", 1)[0].split("#", 1)[0]
 
 

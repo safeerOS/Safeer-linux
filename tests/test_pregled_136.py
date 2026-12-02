@@ -174,3 +174,22 @@ class TestPregled136(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- PREGLED-137: regresije popravkov ---------------------------------------------------------------
+
+def test_za_prikaz_ne_pusti_dela_kljuca_v_poizvedbi():
+    from core import skrivni_dodatki as sd
+    for kljuc in ("MOJ_SKRIVNI_KLJUC_123456", "123456"):
+        izhod = sd.za_prikaz("https://addon.example/manifest.json?api_key=" + kljuc)
+        assert kljuc not in izhod and "api_key" not in izhod, izhod
+
+
+def test_build_deb_oznaka_webkit_postinst_je_v_prvem_stolpcu():
+    # vstavi_skripte.sh zahteva celovrsticno ujemanje (grep -cx): zamaknjena oznaka zlomi gradnjo paketa.
+    import os
+    koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for ime in ("build_deb.sh", "build_os_deb.sh"):
+        vrstice = open(os.path.join(koren, ime), encoding="utf-8").read().splitlines()
+        oznake = [v for v in vrstice if "@safeer-webkit-postinst@" in v]
+        assert oznake and all(v == "# @safeer-webkit-postinst@" for v in oznake), (ime, oznake)

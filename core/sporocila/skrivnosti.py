@@ -188,21 +188,38 @@ def _zrcalo_pot() -> str:
     return os.path.join(osnova, "safeer-os", "zrcalo-sporocila.json")
 
 
-def _zrcalo_beri() -> dict:
+def _zrcalo_beri(strogo: bool = False) -> Optional[dict]:
+    """Prebere zrcalo brez sledenja simlinkom (O_NOFOLLOW + S_ISREG + lastnik, kot v os_katalog).
+    `strogo=True` ob napaki branja vrne None, da zapis ne prepise vseh ostalih skrivnosti (PREGLED-137 #4)."""
+    import stat
+    fd = None
     try:
-        with open(_zrcalo_pot(), encoding="utf-8") as f:
+        fd = os.open(_zrcalo_pot(), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
+            return None if strogo else {}
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            fd = None
             d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        return d if isinstance(d, dict) else (None if strogo else {})
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        return None if strogo else {}
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def _zrcalo_pisi(d: dict) -> bool:
     pot = _zrcalo_pot()
     try:
-        os.makedirs(os.path.dirname(pot), exist_ok=True)
+        os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
         from core import shramba_json
-        with shramba_json.atomsko_odpri(pot) as f:   # 0600 od nastanka, edinstveno zacasno ime
+        with shramba_json.atomsko_odpri(pot, sinhrono=True) as f:   # 0600 od nastanka, edinstveno zacasno ime, fsync
             json.dump(d, f)
         return True
     except OSError:
@@ -210,18 +227,40 @@ def _zrcalo_pisi(d: dict) -> bool:
 
 
 def _zrcalo_shrani(kljuc: str, vrednost: str) -> bool:
-    d = _zrcalo_beri()
-    if d.get(kljuc) == vrednost:
-        return True
-    d[kljuc] = vrednost
-    return _zrcalo_pisi(d)
+    from core import shramba_json
+    try:
+        os.makedirs(os.path.dirname(_zrcalo_pot()), mode=0o700, exist_ok=True)
+        with shramba_json.zaklep_zapisa(_zrcalo_pot()) as drzi:
+            if not drzi:
+                return False
+            d = _zrcalo_beri(strogo=True)
+            if d is None:
+                return False        # poskodovano zrcalo: ne prepisi ostalih skrivnosti
+            if d.get(kljuc) == vrednost:
+                return True
+            d[kljuc] = vrednost
+            return _zrcalo_pisi(d)
+    except OSError:
+        return False
 
 
 def _zrcalo_pozabi(kljuc: str) -> None:
-    d = _zrcalo_beri()
-    if kljuc in d:
-        del d[kljuc]
-        _zrcalo_pisi(d)
+    from core import shramba_json
+    pot = _zrcalo_pot()
+    try:
+        with shramba_json.zaklep_zapisa(pot) as drzi:
+            if not drzi or not os.path.exists(pot):
+                return
+            d = _zrcalo_beri(strogo=True)
+            if d is None:
+                os.unlink(pot)      # nebralnega zrcala ne pustimo z izbrisano skrivnostjo
+                return
+            if kljuc in d:
+                del d[kljuc]
+                if not _zrcalo_pisi(d):
+                    os.unlink(pot)
+    except OSError:
+        pass
 
 
 def shrani(kljuc: str, vrednost: str) -> bool:

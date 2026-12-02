@@ -157,10 +157,14 @@ class SejaGledalca(unittest.TestCase):
             n.start()
         for n in niti:
             n.join(15)
+        # Napako naprave preberemo PRED zapiranjem: gledalec ob zapiranju prekine TLS brez close_notify in nit
+        # naprave zabelezi SSLEOFError, kar je pricakovan konec seje in ne napaka med njo (CI 1. 12. 2026,
+        # tek 46727276685: napaka je nastala po g.zapri(), ne med izmenjavo okvirjev in vnosa).
+        napaka_naprave = self.naprava.napaka
         g.zapri()
         self.assertEqual(stanje["napaka"], "", "seja se je prekinila po %d okvirjih in %d dogodkih vnosa"
                          % (stanje["okvirjev"], stanje["poslanih"]))
-        self.assertEqual(self.naprava.napaka, "")
+        self.assertEqual(napaka_naprave, "")
         self.assertFalse(any(n.is_alive() for n in niti), "seja se ni koncala")
         self.assertGreater(stanje["okvirjev"], 500)
         self.assertGreater(stanje["poslanih"], 500)

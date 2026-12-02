@@ -3207,6 +3207,8 @@ class Zaslon:
 
         Zigi zajema (okvir OKVIR_ZIG pred sliko ali zvokom, v istem sendall): zvok iz stetja bajtov (ZigiZvoka), slika samo za
         svez kos H.264 iz izmerjenega kodirnika (ZigiSlike, `proces.svez`); `kodek` je kodek te seje."""
+        if vrsta == OKVIR_SLIKA and kodek and hasattr(proces, "kodek"):
+            proces.kodek = kodek        # tudi pot brez _slike (KMS -> x11grab): rez na AUD pravega kodeka (PREGLED-137 #6)
         vrsta_slik = None
         if vrsta == OKVIR_SLIKA and kodek is not None and fps:
             def obstal():

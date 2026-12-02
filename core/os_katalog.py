@@ -130,7 +130,9 @@ def _zrcalo_shrani(oznaka: str, geslo: str) -> None:
         _ZRCALO_POZABLJENO.discard(oznaka)
         try:
             os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
-            with shramba_json.zaklep_zapisa(pot):
+            with shramba_json.zaklep_zapisa(pot) as drzi:
+                if not drzi:
+                    return          # zaklep ni pridobljen: brez zaklepa ne beremo in ne pisemo (PREGLED-137 #3)
                 d = _zrcalo_beri(strogo=True)
                 if d is None:
                     return          # poskodovano ali zaklenjeno zrcalo: ne prepisi ostalih skrivnosti
@@ -147,9 +149,11 @@ def _zrcalo_pozabi(oznaka: str) -> None:
     with _ZRCALO_ZAKLEP:
         _ZRCALO_POZABLJENO.add(oznaka)
         try:
-            if not os.path.exists(pot):
-                return
-            with shramba_json.zaklep_zapisa(pot):
+            with shramba_json.zaklep_zapisa(pot) as drzi:
+                if not drzi:
+                    return
+                if not os.path.exists(pot):
+                    return
                 d = _zrcalo_beri(strogo=True)
                 if d is None:
                     # Ce zrcala ni mogoce prebrati, ga ne pustimo z morebitno izbrisano skrivnostjo.

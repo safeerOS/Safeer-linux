@@ -119,7 +119,7 @@ if [ "${1:-}" = "configure" ]; then
         /usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
     fi
 
-    # @safeer-webkit-postinst@
+# @safeer-webkit-postinst@
 
     # Register Safeer Browser into Debian alternatives system for default browser
     if [ -x /usr/sbin/update-alternatives ] || [ -x /usr/bin/update-alternatives ]; then
