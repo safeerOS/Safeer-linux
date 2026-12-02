@@ -872,6 +872,8 @@ class WsOdjemalec:
         if u.query:
             pot += "?" + u.query
 
+        if any(c in pot for c in "\r\n\x00 \t") or any(c in gostitelj for c in "\r\n\x00 \t"):
+            raise ValueError("Neveljavni znaki v naslovu WebSocket.")
         if varno and not self.odtis:
             raise ConnectionError("Naprava s tem Hubom ni seznanjena (ni odtisa potrdila).")
         s = socket.create_connection((gostitelj, vrata), timeout=self.timeout)
@@ -885,9 +887,6 @@ class WsOdjemalec:
                     pass
                 raise
 
-        if any(c in pot for c in "\r\n\x00") or any(c in gostitelj for c in "\r\n\x00"):
-            s.close()
-            raise ValueError("Neveljavni znaki v naslovu WebSocket.")
         kljuc = base64.b64encode(os.urandom(16)).decode()
         zahteva = (
             f"GET {pot} HTTP/1.1\r\n"
@@ -930,7 +929,7 @@ class WsOdjemalec:
                 if k.strip().lower() == "sec-websocket-accept":
                     sprejem = v.strip()
                     break
-        if not sprejem or not hmac.compare_digest(sprejem, pricakovan):
+        if not sprejem or not hmac.compare_digest(sprejem.encode("latin-1"), pricakovan.encode("ascii")):
             s.close()
             raise ConnectionError("Neveljaven Sec-WebSocket-Accept pri rokovanju.")
 

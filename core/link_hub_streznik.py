@@ -2688,12 +2688,16 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
         self._odgovori(koda, {"error": sporocilo, "error_code": oznaka, "detail": sporocilo, "code": oznaka})
 
     def _telo(self) -> dict:
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            return {}
         try:
             dolzina = int(self.headers.get("Content-Length") or 0)
         except Exception:
+            self.close_connection = True
             return {}
         if dolzina <= 0 or dolzina > 64 * 1024:
-            if dolzina > 64 * 1024:
+            if dolzina < 0 or dolzina > 64 * 1024:
                 self.close_connection = True
             return {}
         try:
@@ -3459,7 +3463,7 @@ def _je_krajevni_naslov(naslov: str) -> bool:
     """Ali je naslov iz domacega omrezja? Hub se ne pogovarja z internetom."""
     if not naslov:
         return False
-    if naslov.startswith("::ffff:"):
+    if naslov.lower().startswith("::ffff:"):
         naslov = naslov[7:]
     if naslov in ("127.0.0.1", "::1", "localhost"):
         return True
@@ -3475,11 +3479,14 @@ def _je_krajevni_naslov(naslov: str) -> bool:
         if a == 169 and b == 254:
             return True
         return False
-    # IPv6 krajevno omrezje: fe80::/10 (link-local), fc00::/7 (unique local) in ::1 (loopback).
+    # IPv6 krajevno omrezje: fe80::/10 (link-local), fc00::/7 (unique local) in ::1 (loopback);
+    # brez ip.is_private, ki v Pythonu sprejme tudi 2002::/16 (6to4), 2001::/32 (Teredo) in :: (PREGLED-137 #7).
     import ipaddress
     try:
         ip = ipaddress.ip_address(naslov.split("%", 1)[0])
-        return ip.is_link_local or ip.is_private or ip.is_loopback
+        return isinstance(ip, ipaddress.IPv6Address) and (
+            ip.is_link_local or ip.is_loopback or ip in ipaddress.IPv6Network("fc00::/7")
+        )
     except ValueError:
         return False
 

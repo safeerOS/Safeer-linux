@@ -232,10 +232,10 @@ class KazalecX11:
                                      ctypes.byref(mask)):
                 return {"x": int(rx.value), "y": int(ry.value), "serija": self._serija,
                         "ime": self._ime, "viden": self._viden}
-        self._oblika_umazana = False
         p = self._f.XFixesGetCursorImage(self._dpy)
         if not p:
             return None
+        self._oblika_umazana = False
         try:
             s = p.contents
             serija = int(s.cursor_serial)
@@ -245,7 +245,7 @@ class KazalecX11:
                 self._serija = serija
                 zapis = self._predpomnilnik.get(serija)
                 if zapis is None:
-                    viden = self._viden
+                    viden = True
                     dodatek = {}
                     w, h = int(s.width), int(s.height)
                     if 0 < w <= NAJVECJA_SLIKA and 0 < h <= NAJVECJA_SLIKA and s.pixels:

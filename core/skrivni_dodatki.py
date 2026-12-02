@@ -418,12 +418,18 @@ def dejanski(naslov: str) -> str:
     if p is None:
         raise NeodklenjenDodatek("Dodatek z osebnim žetonom ni odklenjen.")
     sufiks = n.strip()[len(o):]
-    if "?" in p and sufiks.startswith("/"):
+    if "?" in p and sufiks:
         pred_q, q = p.split("?", 1)
-        if "?" in sufiks:
-            pot_s, q_s = sufiks.split("?", 1)
-            return pred_q.rstrip("/") + pot_s + "?" + q + "&" + q_s
-        return pred_q.rstrip("/") + sufiks + "?" + q
+        sufiks_brez_f, frag = (sufiks.split("#", 1)[0], "#" + sufiks.split("#", 1)[1]) if "#" in sufiks else (sufiks, "")
+        if sufiks_brez_f.startswith("/"):
+            if "?" in sufiks_brez_f:
+                pot_s, q_s = sufiks_brez_f.split("?", 1)
+                return pred_q.rstrip("/") + pot_s + "?" + q + ("&" + q_s if q_s else "") + frag
+            return pred_q.rstrip("/") + sufiks_brez_f + "?" + q + frag
+        if sufiks_brez_f.startswith("?"):
+            q_s = sufiks_brez_f[1:]
+            return p + ("&" + q_s if q_s else "") + frag
+        return p + sufiks
     return p + sufiks
 
 
@@ -450,19 +456,22 @@ def skrij_tok(naslov: str, skrivnosti: tuple = ()) -> str:
     (Grok 19, M2 - prej je sel s kljucem v predpomnilnik, sondo in predvajalnik). Pravi naslov samo v pomnilniku."""
     n = skrij(naslov)
     if je_nadomestek(n):
-        # Tudi za nadomestkom dodatka se lahko v poti ali poizvedbi skriva drugi kljuc/zeton (PREGLED-136 #9).
-        m = _RX_NADOMESTEK.match(n)
-        ostanek_z = n[m.end():] if m else ""
+        # Tudi za nadomestkom dodatka se lahko v poti ali poizvedbi skriva drugi kljuc/zeton (PREGLED-136 #9, 137 #5).
+        n_cist = n.strip()
+        m = _RX_NADOMESTEK.match(n_cist)
+        ostanek_z = n_cist[m.end():] if m else ""
         if not ostanek_z:
             return n
         ima_drugi = False
         if any(o and (o in ostanek_z or odkodiraj(o) in odkodiraj(ostanek_z)) for o in skrivnosti):
             ima_drugi = True
         elif ostanek_z.startswith(("/", "?")):
-            ima_drugi = skrivna_predpona_toka("https://x.invalid" + ostanek_z) is not None
+            d_z = _razcleni(m.group(1)) if m else None
+            gost = "%s://%s" % (d_z.shema, d_z.gostitelj) if d_z else "https://x.invalid"
+            ima_drugi = skrivna_predpona_toka(gost + ostanek_z) is not None
         if not ima_drugi:
             return n
-        pravi = dejanski(n)
+        pravi = dejanski(n_cist)
         p = pravi.split("#", 1)[0]
         z = nadomestek(p)
         if not p or not z:

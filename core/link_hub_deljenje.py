@@ -317,12 +317,17 @@ class Deljenje:
             delna.v_teku = True
             if kljuc:
                 ze_v_teku = False
+                stara_pot = None
                 with self._zaklep:
                     obstojeca = self._delne.get(kljuc)
                     if obstojeca is not None and obstojeca.v_teku:
                         ze_v_teku = True
                     else:
+                        if obstojeca is not None and obstojeca.pot != pot:
+                            stara_pot = obstojeca.pot
                         self._delne[kljuc] = delna
+                if stara_pot is not None:
+                    self._odstrani_pot(stara_pot)
                 if ze_v_teku:
                     self._odstrani_pot(pot)
                     self._sprosti()

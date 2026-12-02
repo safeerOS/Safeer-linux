@@ -202,8 +202,12 @@ class OdVklopa:
         if not self.vklopljeno():
             self.izpis("Safeer od vklopa ni vklopljen.")
             return 0
+        vsebina = _beri(self.prej)
+        if not vsebina or not vsebina.strip():
+            self.izpis("Datoteka stanja %s je prazna ali neberljiva; nastavitev ni bilo mogoce povrniti." % self.prej)
+            return 1
         try:
-            prej = json.loads(_beri(self.prej) or "{}")
+            prej = json.loads(vsebina)
         except ValueError:
             self.izpis("Datoteka stanja %s je poskodovana; nastavitev ni bilo mogoce povrniti." % self.prej)
             return 1

@@ -1727,10 +1727,23 @@ class _VrstaSlik:
             if len(self.slike) > self.meja:
                 self.opis["izpust_meja"] = self.opis.get("izpust_meja", 0) + 1
                 self._izpusceno_od_vzema += 1
-                self._izpusti()
-                if kljuc:
-                    self.opis["izpuscene_slike"] -= 1
-                    self.slike.append((podatki, kljuc))
+                # Ce je v vrsti ze novejsi kljucni okvir (npr. sunek novega ffmpeg po znova()), obdrzimo od njega naprej
+                # namesto da ga zavrzemo in sprozimo neskoncno zanko znova() (izmerjeno v sled.log 2. 12. 2026: 383x izpust_meja).
+                zadnji_kljuc = -1
+                for idx in range(len(self.slike) - 1, 0, -1):
+                    if self.slike[idx][1]:
+                        zadnji_kljuc = idx
+                        break
+                if zadnji_kljuc > 0 and len(self.slike) - zadnji_kljuc <= self.meja:
+                    for _ in range(zadnji_kljuc):
+                        self.slike.popleft()
+                    self.opis["izpuscene_slike"] += zadnji_kljuc
+                    self.caka_kljuc = False
+                else:
+                    self._izpusti()
+                    if kljuc:
+                        self.opis["izpuscene_slike"] -= 1
+                        self.slike.append((podatki, kljuc))
             if kljuc:
                 self.caka_kljuc = False
             self.pogoj.notify()
@@ -2726,8 +2739,6 @@ class Zaslon:
             # Meritev: sidro med napravama (TV zapise glava_prejeta).
             _cas("glava_poslana", seja, zvok=1 if glava.get("zvok") else 0)
             odjemalec.settimeout(None)
-            # Omeji neposlano vrsto TCP v jedru (TCP_NOTSENT_LOWAT): slika ne nakopici 256+ KiB pred kazalcem.
-            link_vticnik.omeji_neposlano(odjemalec)
             # Sliko in zvok piseta dve niti, vnos bere tretja: vticnica TLS tega sama ne prenese
             # (core/link_vticnik.py). Ovita vticnica obenem jamci, da gre vsak okvir (en sendall) ven cel.
             # Branje sme cakati poljubno dolgo - televizor med gledanjem ne posilja nicesar -, pisanje pa ne.
@@ -3389,7 +3400,9 @@ class Zaslon:
                 if cakanje > 0 and konec.wait(cakanje):
                     break
                 zdaj = time.monotonic()
-                naslednji = max(naslednji + link_kazalec.RAZMIK_S, zdaj)
+                naslednji += link_kazalec.RAZMIK_S
+                if naslednji <= zdaj:
+                    naslednji = zdaj + link_kazalec.RAZMIK_S
                 if self._odjemalec is not odjemalec:
                     break
                 stanje = kazalec.stanje()
@@ -3399,11 +3412,12 @@ class Zaslon:
                 sporocilo = sprememba.naslednje(stanje, odmik, self._izvor, slika,
                                                 okvir_roba(slika[0], slika[1], getattr(self, "_rob", 0)))
                 if sporocilo is not None:
-                    self._obvesti(odjemalec, sporocilo, prednost=True)
+                    if not self._obvesti(odjemalec, sporocilo, prednost=True):
+                        break
         finally:
             kazalec.zapri()
 
-    def _obvesti(self, odjemalec, podatki: dict, prednost: bool = False) -> None:
+    def _obvesti(self, odjemalec, podatki: dict, prednost: bool = False) -> bool:
         """Obvestilo televizorju po isti povezavi kot slika (okvir izbire, kazalec za povecavo ...)."""
         try:
             okvir = _okvir(OKVIR_OBVESTILO, json.dumps(podatki, separators=(",", ":")).encode("utf-8"))
@@ -3411,8 +3425,9 @@ class Zaslon:
                 odjemalec.sendall_prednostno(okvir)
             else:
                 odjemalec.sendall(okvir)
+            return True
         except (OSError, ssl.SSLError, ValueError):
-            pass
+            return False
 
     @staticmethod
     def _obvesti_in_zapri(odjemalec, podatki: dict, rok_s: Optional[float] = None) -> threading.Thread:

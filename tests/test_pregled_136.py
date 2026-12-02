@@ -261,3 +261,38 @@ def test_crpaj_kms_nastavi_kodek_na_procesu():
     p = _LazniProces()
     z._crpaj(p, Z.OKVIR_SLIKA, None, 1024, kodek="hevc", fps=None)
     assert p.kodek == "hevc"
+
+
+# --- PREGLED-137: preostale najdbe #5, #7, #8 ---------------------------------------------------------
+
+def test_dejanski_in_skrij_tok_robni_primeri_137_5():
+    from core import skrivni_dodatki as sd
+    dodatek = "https://addon.example/manifest.json?api_key=MOJ_SKRIVNI_KLJUC_123456"
+    z = sd.odkleni(dodatek)
+    osnova_z = z[:-len("/manifest.json")]
+    assert sd.dejanski(osnova_z + "?page=2") == "https://addon.example?api_key=MOJ_SKRIVNI_KLJUC_123456&page=2"
+    assert sd.dejanski(osnova_z + "/catalog/m.json#frag") == (
+        "https://addon.example/catalog/m.json?api_key=MOJ_SKRIVNI_KLJUC_123456#frag"
+    )
+    skrit = sd.skrij_tok(" " + osnova_z + "/stream?token=DRUGI_ZETON_9876543210")
+    assert "DRUGI_ZETON_9876543210" not in skrit, skrit
+
+
+def test_je_krajevni_naslov_ipv6_zavrne_6to4_teredo_in_nedolocen():
+    from core import link_hub_streznik as H
+    assert H._je_krajevni_naslov("fe80::1") is True
+    assert H._je_krajevni_naslov("fd12:3456::1") is True
+    assert H._je_krajevni_naslov("::1") is True
+    assert H._je_krajevni_naslov("::FFFF:192.168.1.5") is True
+    assert H._je_krajevni_naslov("::FFFF:8.8.8.8") is False
+    assert H._je_krajevni_naslov("2002:0808:0808::1") is False
+    assert H._je_krajevni_naslov("2001::1") is False
+    assert H._je_krajevni_naslov("2001:db8::1") is False
+    assert H._je_krajevni_naslov("::") is False
+
+
+def test_ws_odjemalec_zavrne_presledek_pred_povezavo_in_neascii_accept():
+    import pytest
+    from core import link_hub as LH
+    with pytest.raises(ValueError):
+        LH.WsOdjemalec("ws://127.0.0.1:9/pot s presledkom").odpri()

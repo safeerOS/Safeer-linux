@@ -146,14 +146,20 @@ class VarnaTls:
             if prednost:
                 self._prednost_caka += 1
                 try:
-                    while self._pise:
+                    while self._pise and not self._zaprta:
                         self._pisanje_pogoj.wait()
+                    if self._zaprta:
+                        raise ConnectionError("vticnica je zaprta")
                     self._pise = True
                 finally:
                     self._prednost_caka -= 1
+                    if self._prednost_caka == 0:
+                        self._pisanje_pogoj.notify_all()
             else:
-                while self._pise or self._prednost_caka > 0:
+                while (self._pise or self._prednost_caka > 0) and not self._zaprta:
                     self._pisanje_pogoj.wait()
+                if self._zaprta:
+                    raise ConnectionError("vticnica je zaprta")
                 self._pise = True
         try:
             if self._nedokoncan_zapis:
