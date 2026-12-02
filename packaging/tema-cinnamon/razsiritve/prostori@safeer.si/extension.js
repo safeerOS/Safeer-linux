@@ -43,6 +43,9 @@ ProstoriRazsiritev.prototype = {
     _init: function () {
         this._odprto = false;
         this._sloj = null;
+        this._gumbPult = null;
+        this._gumbNapis = null;
+        this._wsSignali = [];
         this._robCasovnik = 0;
         this._robOd = 0;
         this._robSprozen = false;
@@ -80,12 +83,14 @@ ProstoriRazsiritev.prototype = {
         } catch (e) {
             global.logWarning(UUID + ": bliznjica ni dodana: " + e);
         }
+        this._dodajGumbVPult();
         // Deskflow-slog zgornjega roba (z mrtvo cono v kotih in zadrzkom): preveri polozaj kazalca vsakih 60 ms.
         this._robCasovnik = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, this._preveriRob.bind(this));
     },
 
     disable: function () {
         this.zapri();
+        this._odstraniGumbIzPulta();
         if (this._robCasovnik) {
             GLib.source_remove(this._robCasovnik);
             this._robCasovnik = 0;
@@ -94,6 +99,94 @@ ProstoriRazsiritev.prototype = {
             Main.keybindingManager.removeHotKey("safeer-prostori-mission-control");
         } catch (e) {}
         this._povezave = [];
+    },
+
+    _posodobiGumbPulta: function () {
+        if (!this._gumbNapis) return;
+        try {
+            let wm = global.workspace_manager;
+            let idx = wm.get_active_workspace_index() + 1;
+            let skupaj = wm.n_workspaces;
+            this._gumbNapis.text = "⊞ " + idx + "/" + skupaj;
+        } catch (e) {}
+    },
+
+    _dodajGumbVPult: function () {
+        this._odstraniGumbIzPulta();
+        try {
+            let pult = Main.panel && (Main.panel._leftBox || Main.panel._rightBox);
+            if (!pult) return;
+            this._gumbNapis = new St.Label({
+                text: "⊞ 1",
+                y_align: Clutter.ActorAlign.CENTER,
+                style: "font-weight: bold; font-size: 12px; padding: 0 6px;"
+            });
+            this._gumbPult = new St.Button({
+                child: this._gumbNapis,
+                reactive: true,
+                can_focus: true,
+                track_hover: true,
+                style_class: "panel-button",
+                style: "padding: 0 6px; border-radius: 6px;"
+            });
+            // Levi klik: odpre/zapre Mission Control; desni klik: doda nov prostor; kolesce: preklopi sosednji prostor.
+            this._gumbPult.connect("button-press-event", (function (_a, ev) {
+                let gumb = ev.get_button();
+                if (gumb === 1) {
+                    this.preklopi();
+                    return Clutter.EVENT_STOP;
+                }
+                if (gumb === 3) {
+                    this._dodajProstor(null);
+                    this._preklopiProstor(global.workspace_manager.n_workspaces - 1);
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }).bind(this));
+            this._gumbPult.connect("scroll-event", (function (_a, ev) {
+                let smer = ev.get_scroll_direction();
+                let wm = global.workspace_manager;
+                let idx = wm.get_active_workspace_index();
+                if (smer === Clutter.ScrollDirection.UP || smer === Clutter.ScrollDirection.LEFT) {
+                    if (idx > 0) wm.get_workspace_by_index(idx - 1).activate(global.get_current_time());
+                    return Clutter.EVENT_STOP;
+                }
+                if (smer === Clutter.ScrollDirection.DOWN || smer === Clutter.ScrollDirection.RIGHT) {
+                    if (idx + 1 < wm.n_workspaces) wm.get_workspace_by_index(idx + 1).activate(global.get_current_time());
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }).bind(this));
+            pult.add_child(this._gumbPult);
+            let wm = global.workspace_manager;
+            this._wsSignali = [
+                wm.connect("active-workspace-changed", this._posodobiGumbPulta.bind(this)),
+                wm.connect("workspace-added", this._posodobiGumbPulta.bind(this)),
+                wm.connect("workspace-removed", this._posodobiGumbPulta.bind(this))
+            ];
+            this._posodobiGumbPulta();
+        } catch (e) {
+            global.logWarning(UUID + ": gumba v pultu ni bilo mogoce dodati: " + e);
+        }
+    },
+
+    _odstraniGumbIzPulta: function () {
+        if (this._wsSignali && this._wsSignali.length) {
+            let wm = global.workspace_manager;
+            this._wsSignali.forEach(function (id) {
+                try { wm.disconnect(id); } catch (e) {}
+            });
+            this._wsSignali = [];
+        }
+        if (this._gumbPult) {
+            try {
+                let stars = this._gumbPult.get_parent();
+                if (stars) stars.remove_child(this._gumbPult);
+                this._gumbPult.destroy();
+            } catch (e) {}
+            this._gumbPult = null;
+            this._gumbNapis = null;
+        }
     },
 
     _preveriRob: function () {
