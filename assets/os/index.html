@@ -49,7 +49,7 @@
       </label>
       <!-- Prostori (Safeer Link Spaces): zasloni povezanih naprav, en klik ali Super+Tab. -->
       <button class="gumb-ikona prostori-gumb" id="gumbProstori" type="button" data-naslov="prostoriNamig" aria-haspopup="dialog"
-              aria-controls="slojProstori" aria-keyshortcuts="Meta+Tab"><svg data-ikona="prostori"></svg></button>
+              aria-controls="slojProstori" aria-keyshortcuts="Meta+Tab"><svg data-ikona="prostori"></svg><span data-t="prostori"></span></button>
       <div class="presledek"></div>
       <button class="stanje" id="gumbStanje">
         <span id="stanjePovezava"><i class="pika siva"></i><span data-t="brezNaprav"></span></span>
@@ -1011,6 +1011,17 @@
       <button type="button" class="gumb-ikona" id="prostoriZapri" data-naslov="zapri"><svg data-ikona="x"></svg></button>
     </div>
     <p class="drobno" id="prostoriPod" data-t="prostoriPod"></p>
+    <div class="prostori-fizicni" id="prostoriFizicni" hidden>
+      <span class="drobno" data-t="zasloniFizicni"></span>
+      <div class="prostori-fizicni-gumbi">
+        <button type="button" class="gumb majhen" id="gumbRazpPodvojeno" data-razp="podvojeno"></button>
+        <button type="button" class="gumb majhen" id="gumbRazpRazsirjeno" data-razp="razsirjeno"></button>
+        <button type="button" class="gumb majhen" id="gumbRazpSamoPrvi" data-razp="samo_prvi"></button>
+      </div>
+    </div>
+    <div class="prostori-navidezni" id="prostoriNavidezniOvoj" hidden>
+      <button type="button" class="gumb majhen" id="gumbPodaljsaj"></button>
+    </div>
     <div class="prostori-trak" id="prostoriTrak" role="group" aria-labelledby="prostoriNaslov"></div>
     <div class="prostori-okna-odsek" id="prostoriOknaOdsek" hidden>
       <div class="prostori-okna-glava">

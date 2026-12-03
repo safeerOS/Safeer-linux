@@ -41,3 +41,17 @@ def test_besedila_v_vseh_jezikih():
         telo = telo[:konec.start()]
         for k in KLJUCI:
             assert re.search(r"\n\s*%s: \"[^\"]+\"," % k, "\n" + telo), (jezik, k)
+
+
+def test_zasloni_tudi_v_aplikaciji_safeer_os():
+    """Zasloni iz namiznega okolja (Zasloni.qml) morajo biti na voljo tudi v aplikaciji Safeer OS (index.html + os.js)."""
+    html = (KOREN / "assets/os/index.html").read_text(encoding="utf-8")
+    js = (KOREN / "assets/os/os.js").read_text(encoding="utf-8")
+    bes = (KOREN / "assets/os/besedila.js").read_text(encoding="utf-8")
+    assert 'id="gumbProstori"' in html and 'data-t="prostori"' in html
+    for eid in ("prostoriFizicni", "gumbRazpPodvojeno", "gumbRazpRazsirjeno", "gumbRazpSamoPrvi", "gumbPodaljsaj"):
+        assert f'id="{eid}"' in html, eid
+    for metoda in ("zaslonDeli", "zaslonRazporeditev", "navideznZaslon"):
+        assert f'klic("{metoda}"' in js, metoda
+    for kljuc in ("zasloniFizicni", "zasloniPodvoji", "zasloniPodaljsajNa", "zasloniSamoPrvi", "zasloniPodaljsaj", "zasloniPodaljsajIzklop", "zasloniNamizje"):
+        assert bes.count(f'"{kljuc}"') >= 6, kljuc

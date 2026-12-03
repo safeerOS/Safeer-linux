@@ -10231,7 +10231,8 @@ function narisiKatViri() {
   // sosednjega prostora, neobvezen zgornji rob (rob).
   var PR = { seznam: [], izbran: 0, odpira: "", stanje: "", prej: null, zanka: 0, kolo: 0, poteg: null, nalozeno: false, cakaSmer: 0,
              zap: 0, nalaga: false, namizja: [], najvec: 12, slike: {}, slikaZanka: 0, slikaTece: false, meni: false,
-             rob: false, robCas: 0, monitorji: [], vlece: "" };
+             rob: false, robCas: 0, monitorji: [], vlece: "",
+             razp: { vec: false, nacin: "en_zaslon" }, podaljsanNalozen: false, podaljsanAktiven: false };
   var PROSTOR_IKONA = { racunalnik: "namizje", tablica: "tablica", telefon: "telefon", tv: "zaslon", naprava: "naprave" };
   function prostoriOdprto() { var s = $("slojProstori"); return !!(s && s.classList.contains("viden")); }
   function prostorKdaj(sekunde) {
@@ -10385,12 +10386,79 @@ function narisiKatViri() {
         en.addEventListener("click", function () { prostorEnaAplikacija(p); });
         ovoj.appendChild(en);
       }
+      // Enake moznosti deljenja zaslona kot v namiznem Zasloni.qml (Razsiri, Podvoji, Namizje).
+      if (!p.ta && !p.dodaj && !p.namizje && p.povezana) {
+        var delj = el("div", "prostor-deljenje");
+        if (p.nacin !== "racunalnik") {
+          var gRaz = el("button", "gumb majhen prostor-razsiri", ubezi(t("zasloniPodaljsajNa")));
+          gRaz.type = "button";
+          gRaz.addEventListener("click", function () { zaslonDeli("razsiri", p); });
+          delj.appendChild(gRaz);
+        }
+        var gPod = el("button", "gumb majhen prostor-podvoji", ubezi(t("zasloniPodvoji")));
+        gPod.type = "button";
+        gPod.addEventListener("click", function () { zaslonDeli("podvoji", p); });
+        delj.appendChild(gPod);
+        if (Array.isArray(p.nacini) && p.nacini.indexOf("namizni") >= 0) {
+          var gNam = el("button", "gumb majhen prostor-namizje", ubezi(t("zasloniNamizje")));
+          gNam.type = "button";
+          gNam.addEventListener("click", function () { prostorIzberi(p, "namizni"); });
+          delj.appendChild(gNam);
+        }
+        ovoj.appendChild(delj);
+      }
       trak.appendChild(ovoj);
     });
     $("prostoriStanje").textContent = PR.stanje;
     if ($("prostoriRob")) $("prostoriRob").checked = !!PR.rob;
+    narisiZasloneStanje();
     oznaciProstor(fokus);
     narisiOknaProstora();
+  }
+  function narisiZasloneStanje() {
+    var fiz = $("prostoriFizicni");
+    if (fiz) {
+      fiz.hidden = !(PR.razp && PR.razp.vec);
+      var n = (PR.razp && PR.razp.nacin) || "";
+      if ($("gumbRazpPodvojeno")) $("gumbRazpPodvojeno").textContent = t("zasloniPodvoji") + (n === "podvojeno" ? " ✓" : "");
+      if ($("gumbRazpRazsirjeno")) $("gumbRazpRazsirjeno").textContent = t("zasloniPodaljsajNa") + (n === "razsirjeno" ? " ✓" : "");
+      if ($("gumbRazpSamoPrvi")) $("gumbRazpSamoPrvi").textContent = t("zasloniSamoPrvi") + (n === "samo_prvi" ? " ✓" : "");
+    }
+    var nav = $("prostoriNavidezniOvoj"), gNav = $("gumbPodaljsaj");
+    if (nav && gNav) {
+      nav.hidden = !PR.podaljsanNalozen;
+      gNav.textContent = t(PR.podaljsanAktiven ? "zasloniPodaljsajIzklop" : "zasloniPodaljsaj");
+    }
+  }
+  function nalozZasloneStanje() {
+    klic("zaslonRazporeditev", ["stanje"]).then(function (r) {
+      if (r && r.ok) { PR.razp = r; narisiZasloneStanje(); }
+    }, function () {});
+    klic("navideznZaslon", ["stanje"]).then(function (r) {
+      if (r) { PR.podaljsanNalozen = !!r.nalozen; PR.podaljsanAktiven = !!r.aktiven; narisiZasloneStanje(); }
+    }, function () {});
+  }
+  function zaslonRazporedi(nacin) {
+    klic("zaslonRazporeditev", ["nastavi", nacin]).then(function (r) {
+      if (!r || !r.ok) obvesti(t("zasloniRazpNiUspela"));
+      else { PR.razp = r; narisiZasloneStanje(); }
+    }, function () { obvesti(t("zasloniRazpNiUspela")); });
+  }
+  function zaslonPodaljsaj() {
+    klic("navideznZaslon", [PR.podaljsanAktiven ? "izklop" : "vklop"]).then(function (r) {
+      if (!r || !r.ok) obvesti(t("zasloniPodaljsajNiUspelo"));
+      nalozZasloneStanje();
+    }, function () { obvesti(t("zasloniPodaljsajNiUspelo")); });
+  }
+  function zaslonDeli(nacin, p) {
+    var ime = prostorIme(p);
+    klic("zaslonDeli", [nacin, p.id, ime]).then(function (r) {
+      if (!r || !r.ok) {
+        obvesti(t("zasloniPodaljsajNiUspelo") + (r && r.koda ? " (" + r.koda + ")" : "") + (r && r.sporocilo ? ": " + r.sporocilo : ""));
+        return;
+      }
+      zapriProstore();
+    }, function () { obvesti(t("zasloniPodaljsajNiUspelo")); });
   }
   // Mission Control Expose mreza: okna trenutno izbranega (ali aktivnega) lokalnega prostora, klik za fokus, povleci za premik.
   function narisiOknaProstora() {
@@ -10635,11 +10703,12 @@ function narisiKatViri() {
     narisiProstore(true);
     nalozProstore("vedno");
     nalozMonitorje();
+    nalozZasloneStanje();
     clearInterval(PR.zanka);
     // Stanje povezave se med odprtim preklopnikom osvezuje (naprava pride ali odide); zaprt sloj zanko ustavi.
     PR.zanka = setInterval(function () {
       if (!prostoriOdprto()) { clearInterval(PR.zanka); return; }
-      if (!skrito()) nalozProstore(true, true);
+      if (!skrito()) { nalozProstore(true, true); nalozZasloneStanje(); }
     }, 5000);
     // Slicice racunalnikov: samo dokler je preklopnik odprt (zaprt ne sprasuje nobene naprave).
     clearInterval(PR.slikaZanka);
@@ -10825,6 +10894,11 @@ function narisiKatViri() {
     gumb.addEventListener("click", function () { if (prostoriOdprto()) zapriProstore(); else odpriProstore(0); });
     $("prostoriZapri").addEventListener("click", zapriProstore);
     sloj.querySelector(".tancica").addEventListener("click", zapriProstore);
+    ["gumbRazpPodvojeno", "gumbRazpRazsirjeno", "gumbRazpSamoPrvi"].forEach(function (id) {
+      var b = $(id);
+      if (b) b.addEventListener("click", function () { zaslonRazporedi(b.getAttribute("data-razp")); });
+    });
+    if ($("gumbPodaljsaj")) $("gumbPodaljsaj").addEventListener("click", zaslonPodaljsaj);
     // Tipke: v fazi zajema na oknu, da jih med odprtim preklopnikom ne dobi nic drugega (iskanje ob tipkanju, Esc zapre
     // vse sloje). Enter in presledek ostaneta gumbu v fokusu (privzeto dejanje ni preprečeno).
     window.addEventListener("keydown", function (e) {

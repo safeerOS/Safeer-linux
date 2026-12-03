@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import secrets
 import threading
@@ -933,12 +934,16 @@ class SafeerLink:
                 poti[hid] = {"pot": m.get("pot") or "", "ms": m.get("rtt_ms")}
         except Exception:  # noqa: BLE001
             pass
-        try:
-            for jedro, m in link_neposredno.poti_od_zunaj(samo_zive=True).items():
-                if m.get("pot") and not any(h.startswith(jedro) for h in poti):
-                    poti[jedro] = {"pot": m.get("pot"), "ms": m.get("ms"), "napaka": m.get("napaka") or ""}
-        except Exception:  # noqa: BLE001
-            pass
+        # Ko lokalno sredisce (hub) tece, je hub.poti_sosedov() popoln seznam dejansko povezanih sosedov
+        # (LAN, neposredno ali rele). Ne dodajamo nepovezanih/starih zapisov iz link_neposredno._registri_poti,
+        # ki bi v vmesniku kazali stare ali odklopljene naprave kot »Prek releja« ob zivi lokalni povezavi.
+        if hub is None:
+            try:
+                for jedro, m in link_neposredno.poti_od_zunaj(samo_zive=True).items():
+                    if m.get("pot") and not any(h.startswith(jedro) for h in poti):
+                        poti[jedro] = {"pot": m.get("pot"), "ms": m.get("ms"), "napaka": m.get("napaka") or ""}
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).debug("poti_od_zunaj: %s", exc)
         seznam = []
         for hid, m in sorted(poti.items()):
             ime = ""

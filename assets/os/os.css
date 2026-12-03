@@ -1733,6 +1733,12 @@ body.en-razdelek .nabiralnik { height:calc(100vh - 60px); max-height:calc(100vh 
   @keyframes prostor-utrip { from { opacity: 1; } to { opacity: .35; } }
 }
 .prostor-aplikacija { align-self: stretch; height: 34px; font-size: 13px; }
+.prostori-gumb { width: auto; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.prostori-fizicni, .prostori-navidezni { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 4px; }
+.prostori-fizicni-gumbi { display: flex; flex-wrap: wrap; gap: 6px; }
+.prostori-fizicni[hidden], .prostori-navidezni[hidden] { display: none; }
+.prostor-deljenje { display: flex; flex-wrap: wrap; gap: 6px; }
+.prostor-deljenje .gumb { flex: 1 1 auto; height: 32px; padding: 0 10px; font-size: 12px; }
 /* Mission Control: zgornji trak Spaces + spodnja Expose mreza oken, povleci-in-spusti med prostori in na »+«. */
 .prostor-ovoj { position: relative; }
 .prostor-ovoj.spusti-okno .prostor { outline: 2px solid var(--zelena); outline-offset: 3px; background: var(--kartica-poudarek); }
