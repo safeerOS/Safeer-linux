@@ -594,7 +594,7 @@ class Stran(unittest.TestCase):
         for j, blok in re.findall(r"Object\.assign\(BESEDILA_OS\.(\w+), \{(.*?)\}\);", dodatki, re.S):
             jeziki[j] += "\n" + blok
         self.assertEqual(sorted(jeziki), ["de", "en", "es", "fr", "it", "sl"])
-        kljuci = {j: set(re.findall(r'(?:^|[\s{,])"?([\w-]+)"?:\s*"', v)) for j, v in jeziki.items()}
+        kljuci = {j: set(re.findall(r'(?:^|[\n{,])[ \t]*"?([\w-]+)"?:\s*"', v)) for j, v in jeziki.items()}
         for j in jeziki:
             self.assertEqual(kljuci[j], kljuci["sl"], j)
         rabljeni = set(re.findall(r'data-t="([\w-]+)"', html)) | set(re.findall(r'\bt\("([\w-]+)"\s*[,)]', js))

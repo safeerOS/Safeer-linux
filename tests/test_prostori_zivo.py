@@ -63,7 +63,7 @@ class _Namizja:
         self.seznam_ = []
         self.klici = []
 
-    def seznam(self, izloci=None):
+    def seznam(self, izloci=None, z_id=False):
         return [dict(n) for n in self.seznam_]
 
     def preklopi(self, st):
@@ -400,11 +400,11 @@ class Prostori(unittest.TestCase):
         kje = ("(function (a) { return document.getElementById('slojProstori').contains(a) ? "
                "(a.id || a.getAttribute('data-prostor') || a.className) : 'zunaj:' + a.tagName; })(document.activeElement)")
         pot = []
-        for _ in range(4):
+        for _ in range(5):
             self.tipka("Tab")
             pot.append(self._js(kje))
-        # Krog 2: za trakom je se stikalo »zgornji rob« (meni »+« je skrit in ga Tab preskoci).
-        self.assertEqual(pot, ["gumb majhen prostor-aplikacija", "prostoriRob", "prostoriZapri", "2"])
+        # Krog 2 + Zasloni v aplikaciji: za gumbom aplikacije je Podvoji in za trakom stikalo »zgornji rob« (meni »+« je skrit).
+        self.assertEqual(pot, ["gumb majhen prostor-aplikacija", "gumb majhen prostor-podvoji", "prostoriRob", "prostoriZapri", "2"])
         self.tipka("Tab", shiftKey=True)
         self.tipka("Tab", shiftKey=True)
         self.assertEqual(self._js(kje), "prostoriRob")
@@ -461,7 +461,7 @@ class ProstoriKrog2(Prostori):
         self._js("document.getElementById('gumbProstori').click(), 1")
         self.pocakaj_naprave()
         p = self.ploscice()
-        self.assertEqual(p[:3], ["Namizje 1, Tukaj si", "Namizje 2, Okna: 2", "Namizje 3, Prazno"])
+        self.assertEqual(p[:3], ["D1, Tukaj si", "D2, Okna: 2", "D3, Prazno"])
         self.assertEqual(p[3].split(",")[0], "Kuhinja")
         self.assertEqual(p[6], "Dodaj, Namizje, napravo ali način")
         # Shema oken: pravokotniki na svojem mestu, naslov okna je samo besedilo (title).

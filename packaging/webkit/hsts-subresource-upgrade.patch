@@ -78,7 +78,7 @@
 +            auto request = m_currentRequest;
 +            clearRequest();
 +            createRequest(WTF::move(request), wasBlockingCookies);
-+            if (m_soupMessage && m_state == State::Running) {
++            if (m_soupMessage && m_state != State::Suspended) {
 +                m_state = State::Suspended;
 +                resume();
 +            }
