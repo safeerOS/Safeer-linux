@@ -146,7 +146,8 @@
     document.querySelectorAll("[data-naslov]").forEach(function (el) {
       el.title = t(el.getAttribute("data-naslov"));
       // Gumb samo z ikono: bralnik zaslona prebere isti napis kot namig.
-      if (!el.textContent.trim() || el.id === "gumbProstori") el.setAttribute("aria-label", el.title);
+      if (!el.textContent.trim()) el.setAttribute("aria-label", el.title);
+      if (el.id === "gumbProstori") el.setAttribute("aria-label", el.title);
     });
     if (window.SafeerKavc && window.SafeerKavc.napis) window.SafeerKavc.napis();
     document.querySelectorAll("svg[data-ikona]").forEach(function (el) {
