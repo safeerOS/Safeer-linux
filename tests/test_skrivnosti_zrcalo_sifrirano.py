@@ -99,6 +99,47 @@ class ZrcaloSifriranoTest(unittest.TestCase):
             self.assertEqual(S._zrcalo_beri(), {})
         self.assertFalse(os.path.exists(self.pot))
 
+    def test_pozabi_izbrise_samo_ta_kljuc(self):
+        S.shrani("gmail", TAJNO)
+        S.shrani("tg", "drugo")
+        S.pozabi("gmail")
+        self.assertEqual(S._zrcalo_beri(), {"tg": "drugo"})
+        self.assertNotIn(b"drugo", self._surovo())
+
+    def test_pozabi_na_drugem_stroju_ne_izbrise_zrcala(self):
+        S.shrani("gmail", TAJNO)
+        S.shrani("tg", "drugo")
+        pred = self._surovo()
+        with mock.patch.object(S, "_oznaka_stroja", return_value=b"stroj-B-fedcba9876543210"):
+            S.pozabi("gmail")
+            self.assertFalse(S._zrcalo_shrani("x", "y"))
+        self.assertEqual(self._surovo(), pred)
+        self.assertEqual(S._zrcalo_beri(), {"gmail": TAJNO, "tg": "drugo"})
+
+    def test_poskodovano_zrcalo_se_pri_pozabi_odstrani_sifrirano_ostane(self):
+        os.makedirs(os.path.dirname(self.pot), mode=0o700)
+        with open(self.pot, "w", encoding="utf-8") as f:
+            f.write("{ni json")
+        S.pozabi("gmail")
+        self.assertFalse(os.path.exists(self.pot))
+
+    def test_obrnjen_bit_v_sifratu_je_poskodba_oznake(self):
+        import base64
+        S.shrani("gmail", TAJNO)
+        d = json.loads(self._surovo())
+        c = bytearray(base64.b64decode(d["c"]))
+        c[0] ^= 1
+        d["c"] = base64.b64encode(bytes(c)).decode()
+        with open(self.pot, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        self.assertIsNone(S._zrcalo_beri(strogo=True))
+
+    def test_dva_zapisa_imata_razlicen_nonce(self):
+        S.shrani("gmail", TAJNO)
+        n1 = json.loads(self._surovo())["n"]
+        S.shrani("tg", "x")
+        self.assertNotEqual(n1, json.loads(self._surovo())["n"])
+
 
 if __name__ == "__main__":
     unittest.main()

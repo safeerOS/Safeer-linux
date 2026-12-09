@@ -265,6 +265,30 @@ def _zrcalo_beri(strogo: bool = False) -> Optional[dict]:
     return _zrcalo_beri_x(strogo)[0]
 
 
+def _zrcalo_stanje() -> str:
+    """Zakaj zrcala ni mogoce prebrati: "ovojnica" = veljavna sifrirana ovojnica, ki je ta proces ne odpre (drug stroj ali
+    uporabnik, manjka knjiznica): NE brisati, skrivnosti so lahko cele; "poskodovano" = navaden regularen JSON/besedilo brez
+    veljavne ovojnice: varno ga je odmakniti; "drugo" = simlink, tuj lastnik, ni datoteke ipd.: ne dotikaj se."""
+    import stat
+    try:
+        fd = os.open(_zrcalo_pot(), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return "drugo"
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
+            return "drugo"
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            fd = -1
+            d = json.load(f)
+    except (OSError, ValueError):
+        return "poskodovano"
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    return "ovojnica" if isinstance(d, dict) and d.get("v") == 2 and set(d) == {"v", "n", "c"} else "poskodovano"
+
+
 def _zrcalo_pisi(d: dict) -> bool:
     import base64
     pot = _zrcalo_pot()
@@ -299,6 +323,7 @@ def _zrcalo_preseli() -> None:
 
 
 _ZRCALO_POZABLJENO: set = set()
+_ZRCALO_PRESELITEV = [False]
 
 
 def _zrcalo_shrani(kljuc: str, vrednost: str) -> bool:
@@ -310,7 +335,7 @@ def _zrcalo_shrani(kljuc: str, vrednost: str) -> bool:
                 return False
             d = _zrcalo_beri(strogo=True)
             if d is None:
-                return False        # poskodovano zrcalo: ne prepisi ostalih skrivnosti
+                return False        # poskodovano ali tu neodprto zrcalo: ne prepisi ostalih skrivnosti (PREGLED-137 #4)
             if d.get(kljuc) == vrednost:
                 _ZRCALO_POZABLJENO.discard(kljuc)
                 return True
@@ -335,7 +360,9 @@ def _zrcalo_pozabi(kljuc: str) -> None:
                 return
             d = _zrcalo_beri(strogo=True)
             if d is None:
-                os.unlink(pot)      # nebralnega zrcala ne pustimo z izbrisano skrivnostjo
+                if _zrcalo_stanje() == "ovojnica":
+                    return          # veljavno sifrirano zrcalo, ki ga tu ne odpremo: skrivnosti ostalih kanalov ostanejo cele
+                os.unlink(pot)      # poskodovanega zrcala ne pustimo z izbrisano skrivnostjo
                 return
             if kljuc in d:
                 del d[kljuc]
@@ -374,7 +401,8 @@ def preberi(kljuc: str) -> Optional[str]:
             return None
     if kljuc not in _ZRCALO_POZABLJENO:
         zr, staro = _zrcalo_beri_x()
-        if staro and zr:
+        if staro and zr and not _ZRCALO_PRESELITEV[0]:
+            _ZRCALO_PRESELITEV[0] = True        # enkrat na proces: brez knjiznice bi vsako branje cakalo na zaklep
             _zrcalo_preseli()
         v_zrcalu = zr.get(kljuc)
         if v_zrcalu:
