@@ -210,6 +210,7 @@ def _zrcalo_kljuc() -> Optional[bytes]:
 def _zrcalo_odpri(d: dict) -> Optional[dict]:
     """Sifrirano zrcalo {"v":2,"n":..,"c":..} (AES-GCM) -> slovar; None ob napaki ali napacnem kljucu."""
     import base64
+    from cryptography.exceptions import InvalidTag
     try:
         kljuc = _zrcalo_kljuc()
         if kljuc is None:
@@ -218,7 +219,7 @@ def _zrcalo_odpri(d: dict) -> Optional[dict]:
         golo = AESGCM(kljuc).decrypt(base64.b64decode(d["n"]), base64.b64decode(d["c"]), b"safeer-zrcalo-v2")
         r = json.loads(golo.decode("utf-8"))
         return r if isinstance(r, dict) else None
-    except Exception:
+    except (InvalidTag, KeyError, TypeError, ValueError):
         return None
 
 
