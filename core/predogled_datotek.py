@@ -34,7 +34,7 @@ from html.parser import HTMLParser
 from typing import Callable, Dict, Optional
 from xml.etree import ElementTree
 
-from core import splet_prenosi
+from core import splet_prenosi, varen_xml
 
 KOREN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: Predpomnilnik priponk in pretvorb: v domu racunalnika (ne v peskovniku Flatpaka), da ga vidi LibreOffice na
@@ -486,7 +486,7 @@ def _besedilo_el(el) -> str:
 
 def _odstavki_xml(xml: bytes, odstavki=("p", "h")) -> list:
     try:
-        koren = ElementTree.fromstring(xml)
+        koren = varen_xml.fromstring(xml)
     except ElementTree.ParseError:
         return []
     return [_besedilo_el(el) for el in koren.iter() if _lokalno(el.tag) in odstavki]
@@ -512,11 +512,11 @@ def besedilo_dokumenta(pot: str) -> str:
             if k in (".xlsx", ".xlsm"):
                 skupni = []
                 if "xl/sharedStrings.xml" in imena:
-                    koren = ElementTree.fromstring(_beri_zip(z, "xl/sharedStrings.xml"))
+                    koren = varen_xml.fromstring(_beri_zip(z, "xl/sharedStrings.xml"))
                     skupni = ["".join(si.itertext()) for si in koren if _lokalno(si.tag) == "si"]
                 bloki = []
                 for n in sorted(x for x in imena if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", x)):
-                    koren = ElementTree.fromstring(_beri_zip(z, n))
+                    koren = varen_xml.fromstring(_beri_zip(z, n))
                     vrstice = []
                     for vrsta in koren.iter():
                         if _lokalno(vrsta.tag) != "row":

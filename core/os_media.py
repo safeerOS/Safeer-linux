@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
 from . import zakoniti_viri
+from . import varen_xml
 from . import izvirni_jezik
 from . import debrid
 from . import debrid_pravila
@@ -1042,7 +1043,7 @@ def _parse_pls(text: str, base: str, source_id: str, source_name: str) -> list[d
 
 def _parse_xml(text: str, base: str, source_id: str, source_name: str) -> list[dict]:
     try:
-        root = ET.fromstring(text)
+        root = varen_xml.fromstring(text)
     except ET.ParseError:
         return []
     out = []
