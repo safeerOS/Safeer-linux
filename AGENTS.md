@@ -42,7 +42,7 @@ Velja za vsako spremembo v tem repozitoriju. Kratko, preverljivo; podrobnosti so
 ## Zasebnost (nikoli v repo, commit, PR ali opombe izdaje)
 - Ime lastnika, domaca pot, uporabnisko ime, ime gostitelja, MAC, e-naslovi, posnetki zaslona naprav. V besedilu: »lastnik«.
 - Gesla, zetoni, kljuci (`-----BEGIN … PRIVATE KEY-----`, `ghp_…`, `github_pat_…`, `AIza…`, `AKIA…`) – preveri `tests/test_brez_skrivnosti.py`.
-- Skrivnosti kanalov samo v sistemski zbirki (core/sporocila/skrivnosti.py), nikoli v datoteki ali dnevniku.
+- Skrivnosti kanalov v sistemski zbirki (core/sporocila/skrivnosti.py); na Linuxu je poleg nje samo SIFRIRANO zrcalo (AES-GCM, kljuc iz machine-id + uid, lastnik 9. 12. 2026), nikoli golo besedilo v datoteki ali dnevniku. Kljuc ni skrit pred programom istega uporabnika na istem stroju: varuje kopijo domace mape, sinhronizacijo in varnostne kopije.
 
 ## Git in izdaje
 - Novo delo gradi na veji `gtk4` (GTK4, WebKitGTK 6.0, QML) - najnovejsa tehnologija, ki dela na nasih napravah, brez dvojnega dela na starejsih vejah (lastnik, 14. 10. 2026).

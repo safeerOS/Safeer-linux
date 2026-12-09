@@ -188,24 +188,64 @@ def _zrcalo_pot() -> str:
     return os.path.join(osnova, "safeer-os", "zrcalo-sporocila.json")
 
 
-def _zrcalo_beri(strogo: bool = False) -> Optional[dict]:
-    """Prebere zrcalo brez sledenja simlinkom (O_NOFOLLOW + S_ISREG + lastnik, kot v os_katalog).
-    `strogo=True` ob napaki branja vrne None, da zapis ne prepise vseh ostalih skrivnosti (PREGLED-137 #4)."""
+def _oznaka_stroja() -> bytes:
+    """Oznaka stroja in uporabnika za kljuc zrcala; prazno = zrcala ni mogoce zasifrirati."""
+    try:
+        with open("/etc/machine-id", "rb") as f:
+            mid = f.read().strip()
+    except OSError:
+        return b""
+    return mid + b":" + str(os.getuid() if hasattr(os, "getuid") else 0).encode() if mid else b""
+
+
+def _zrcalo_kljuc() -> Optional[bytes]:
+    oznaka = _oznaka_stroja()
+    if not oznaka:
+        return None
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"safeer-zrcalo-sporocila-v2").derive(oznaka)
+
+
+def _zrcalo_odpri(d: dict) -> Optional[dict]:
+    """Sifrirano zrcalo {"v":2,"n":..,"c":..} (AES-GCM) -> slovar; None ob napaki ali napacnem kljucu."""
+    import base64
+    try:
+        kljuc = _zrcalo_kljuc()
+        if kljuc is None:
+            return None
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        golo = AESGCM(kljuc).decrypt(base64.b64decode(d["n"]), base64.b64decode(d["c"]), b"safeer-zrcalo-v2")
+        r = json.loads(golo.decode("utf-8"))
+        return r if isinstance(r, dict) else None
+    except Exception:
+        return None
+
+
+def _zrcalo_beri_x(strogo: bool = False):
+    """(slovar, staro): staro=True ob zrcalu v cistem JSON (pred 9. 12. 2026); se preseli ob naslednjem branju/pisanju.
+    Brez sledenja simlinkom (O_NOFOLLOW + S_ISREG + lastnik, kot v os_katalog). `strogo=True` ob napaki vrne None,
+    da zapis ne prepise vseh ostalih skrivnosti (PREGLED-137 #4)."""
     import stat
     fd = None
     try:
         fd = os.open(_zrcalo_pot(), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
-            return None if strogo else {}
+            return (None if strogo else {}), False
         with os.fdopen(fd, "r", encoding="utf-8") as f:
             fd = None
             d = json.load(f)
-        return d if isinstance(d, dict) else (None if strogo else {})
+        if not isinstance(d, dict):
+            return (None if strogo else {}), False
+        if d.get("v") == 2 and set(d) == {"v", "n", "c"}:
+            r = _zrcalo_odpri(d)
+            return (r if r is not None else (None if strogo else {})), False
+        return d, True
     except FileNotFoundError:
-        return {}
+        return {}, False
     except (OSError, ValueError):
-        return None if strogo else {}
+        return (None if strogo else {}), False
     finally:
         if fd is not None:
             try:
@@ -214,16 +254,41 @@ def _zrcalo_beri(strogo: bool = False) -> Optional[dict]:
                 pass
 
 
+def _zrcalo_beri(strogo: bool = False) -> Optional[dict]:
+    return _zrcalo_beri_x(strogo)[0]
+
+
 def _zrcalo_pisi(d: dict) -> bool:
+    import base64
     pot = _zrcalo_pot()
     try:
+        kljuc = _zrcalo_kljuc()
+        if kljuc is None:
+            return False            # brez oznake stroja ne zapisemo nesifriranega zrcala
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        n = os.urandom(12)
+        c = AESGCM(kljuc).encrypt(n, json.dumps(d).encode("utf-8"), b"safeer-zrcalo-v2")
         os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
         from core import shramba_json
         with shramba_json.atomsko_odpri(pot, sinhrono=True) as f:   # 0600 od nastanka, edinstveno zacasno ime, fsync
-            json.dump(d, f)
+            json.dump({"v": 2, "n": base64.b64encode(n).decode(), "c": base64.b64encode(c).decode()}, f)
         return True
     except OSError:
         return False
+
+
+def _zrcalo_preseli() -> None:
+    """Staro zrcalo v cistem JSON ponovno zapise sifrirano (skrivnosti ostanejo, datoteka ni vec berljiva)."""
+    from core import shramba_json
+    try:
+        with shramba_json.zaklep_zapisa(_zrcalo_pot()) as drzi:
+            if not drzi:
+                return
+            d, staro = _zrcalo_beri_x(strogo=True)
+            if staro and d:
+                _zrcalo_pisi(d)
+    except OSError:
+        pass
 
 
 _ZRCALO_POZABLJENO: set = set()
@@ -301,7 +366,10 @@ def preberi(kljuc: str) -> Optional[str]:
         except Exception:
             return None
     if kljuc not in _ZRCALO_POZABLJENO:
-        v_zrcalu = _zrcalo_beri().get(kljuc)
+        zr, staro = _zrcalo_beri_x()
+        if staro and zr:
+            _zrcalo_preseli()
+        v_zrcalu = zr.get(kljuc)
         if v_zrcalu:
             return v_zrcalu         # brez iskanja v zbirki: zaklenjena zbirka bi vprasala za geslo ali obvisela
     vrednost = None
