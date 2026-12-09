@@ -79,6 +79,26 @@ class ZrcaloSifriranoTest(unittest.TestCase):
             self.assertFalse(S._zrcalo_shrani("gmail", TAJNO))
         self.assertFalse(os.path.exists(self.pot))
 
+    def test_nepopolna_ovojnica_ni_staro_zrcalo(self):
+        os.makedirs(os.path.dirname(self.pot), mode=0o700)
+        with open(self.pot, "w", encoding="utf-8") as f:
+            json.dump({"v": 2, "gmail": "x"}, f)
+        self.assertIsNone(S._zrcalo_beri(strogo=True))
+        self.assertEqual(S._zrcalo_beri(), {})
+
+    def test_brez_knjiznice_cryptography_ne_pade_in_ne_zapise_golega(self):
+        import builtins
+        pravi = builtins.__import__
+
+        def lazni(ime, *a, **k):
+            if ime.startswith("cryptography"):
+                raise ImportError(ime)
+            return pravi(ime, *a, **k)
+        with mock.patch.object(builtins, "__import__", lazni):
+            self.assertFalse(S._zrcalo_shrani("gmail", TAJNO))
+            self.assertEqual(S._zrcalo_beri(), {})
+        self.assertFalse(os.path.exists(self.pot))
+
 
 if __name__ == "__main__":
     unittest.main()

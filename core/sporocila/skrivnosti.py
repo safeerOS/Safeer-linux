@@ -202,20 +202,26 @@ def _zrcalo_kljuc() -> Optional[bytes]:
     oznaka = _oznaka_stroja()
     if not oznaka:
         return None
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    try:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    except ImportError:
+        return None                 # brez knjiznice zrcala ni (skrivnosti ostanejo v zbirki), nikoli golo besedilo
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=b"safeer-zrcalo-sporocila-v2").derive(oznaka)
 
 
 def _zrcalo_odpri(d: dict) -> Optional[dict]:
     """Sifrirano zrcalo {"v":2,"n":..,"c":..} (AES-GCM) -> slovar; None ob napaki ali napacnem kljucu."""
     import base64
-    from cryptography.exceptions import InvalidTag
+    try:
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:
+        return None
     try:
         kljuc = _zrcalo_kljuc()
         if kljuc is None:
             return None
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         golo = AESGCM(kljuc).decrypt(base64.b64decode(d["n"]), base64.b64decode(d["c"]), b"safeer-zrcalo-v2")
         r = json.loads(golo.decode("utf-8"))
         return r if isinstance(r, dict) else None
@@ -239,8 +245,8 @@ def _zrcalo_beri_x(strogo: bool = False):
             d = json.load(f)
         if not isinstance(d, dict):
             return (None if strogo else {}), False
-        if d.get("v") == 2 and set(d) == {"v", "n", "c"}:
-            r = _zrcalo_odpri(d)
+        if d.get("v") == 2:             # ovojnica z verzijo: samo popolna; nepopolna je poskodovana, ne staro zrcalo
+            r = _zrcalo_odpri(d) if set(d) == {"v", "n", "c"} else None
             return (r if r is not None else (None if strogo else {})), False
         return d, True
     except FileNotFoundError:
@@ -265,7 +271,7 @@ def _zrcalo_pisi(d: dict) -> bool:
     try:
         kljuc = _zrcalo_kljuc()
         if kljuc is None:
-            return False            # brez oznake stroja ne zapisemo nesifriranega zrcala
+            return False            # brez oznake stroja ali knjiznice ne zapisemo nesifriranega zrcala
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         n = os.urandom(12)
         c = AESGCM(kljuc).encrypt(n, json.dumps(d).encode("utf-8"), b"safeer-zrcalo-v2")
