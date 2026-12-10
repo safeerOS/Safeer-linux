@@ -203,7 +203,7 @@ def _v_ozjem_krogu(id_naprave: str) -> bool:
     except Exception:  # noqa: BLE001
         return False
 from core.link_gledalec import (Gledalec, OKVIR_OBVESTILO, OKVIR_SLIKA,  # noqa: E402
-                                izberi_ponor, niz_cevovoda, preslikaj_tipko,
+                                izberi_ponor, niz_cevovoda, bliznjicna_tipka, preslikaj_tipko,
                                 preslikaj_tocko, sporocilo_konca)
 from core.safeer_link import SafeerLink, _js_vrednost, _obmocje_zaslona, _vprasaj  # noqa: E402
 pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom (v procesu Safeer OS je ze nastavljeno)
@@ -851,6 +851,7 @@ class OddaljeniGledalec(Gtk.Window):
         self.ponor_ime = ""
         self.zaprto = False
         self.prejsnja_tocka = None
+        self._crke_dol: set = set()
         self.sirina_slike = 1920
         self.visina_slike = 1080
         self._slika = None              # zadnja slika iz appsink (sirina, visina, bajti), ki caka na glavno nit
@@ -1204,13 +1205,9 @@ class OddaljeniGledalec(Gtk.Window):
             return True                 # Esc v celozaslonskem nacinu obdela vrstica (kratek -> napravi, drzan -> izhod)
         unicode_vrednost = Gdk.keyval_to_unicode(dogodek.keyval)
         znak = chr(unicode_vrednost) if unicode_vrednost else ""
-        bliznjice = {"c": "kopiraj", "v": "prilepi", "x": "izrezi", "z": "razveljavi",
-                     "y": "ponovi", "a": "izberi_vse", "s": "shrani", "p": "natisni",
-                     "f": "isci", "w": "zapri_okno", "b": "krepko", "i": "lezece", "u": "podcrtano"}
-        if dol and dogodek.state & Gdk.ModifierType.CONTROL_MASK and znak.lower() in bliznjice:
-            self._poslji({"vrsta": "tipka", "tipka": bliznjice[znak.lower()]})
-        else:
-            self._poslji(preslikaj_tipko(ime, znak, dol))
+        krmilke = (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)
+        self._poslji(bliznjicna_tipka(znak, dol, bool(dogodek.state & krmilke), self._crke_dol)
+                     or preslikaj_tipko(ime, znak, dol))
         return True
 
     def _navigacijski_dogodek(self, _podloga, podatek):

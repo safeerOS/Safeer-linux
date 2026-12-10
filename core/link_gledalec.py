@@ -240,6 +240,22 @@ def preslikaj_tipko(ime: str, besedilo: str = "", dol: Optional[bool] = None) ->
     return None
 
 
+def bliznjicna_tipka(znak: str, dol: bool, ctrl_alt_super: bool, drzane: set) -> Optional[dict]:
+    """Crka ali stevka ob drzani krmilki (Ctrl, Alt, Super) gre kot pritisk in spust TIPKE, ne kot besedilo: krmilke so
+    ze poslane, zato racunalnik dobi celo bliznjico (tudi Ctrl+Shift+T, Alt+F). `drzane`: crke, ki so tako sle dol -
+    njihov spust velja tudi, ce je krmilka spuscena prej. None: ni bliznjica, tipka gre po obicajni poti."""
+    crka = str(znak or "").lower()
+    if len(crka) != 1 or not (crka.isascii() and crka.isalnum()):
+        return None
+    if dol and ctrl_alt_super:
+        drzane.add(crka)
+        return {"vrsta": "tipka_dol", "tipka": crka}
+    if not dol and crka in drzane:
+        drzane.discard(crka)
+        return {"vrsta": "tipka_gor", "tipka": crka}
+    return None
+
+
 @dataclass
 class Glava:
     sirina: int
@@ -396,5 +412,5 @@ class Gledalec:
 
 
 __all__ = ["Gledalec", "Glava", "NapakaGledalca", "RazclenjevalnikOkvirjev", "razcleni_odgovor",
-           "izberi_ponor", "niz_cevovoda", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
+           "izberi_ponor", "niz_cevovoda", "bliznjicna_tipka", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
            "OKVIR_SLIKA", "OKVIR_ZVOK", "OKVIR_OBVESTILO"]
