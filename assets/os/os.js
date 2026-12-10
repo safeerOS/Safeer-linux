@@ -11013,7 +11013,8 @@ function narisiKatViri() {
     if (vrsta === "predvajalnik") osveziPredvajalnik(podatki);
     if (vrsta === "medijskaKnjiznica") naloziMedije();
     // Program namescen ali odstranjen (Safeer OS spremlja mape z zaganjalniki): seznam preberemo znova.
-    if (vrsta === "programi" || vrsta === "priljubljeno") nalozPrograme();
+    if (vrsta === "programi") nalozPrograme();
+    if (vrsta === "priljubljeno") nalozPrograme();       // pripeti na domacem so priljubljeni iz plosce
     // Prikazana mapa ali seznam nedavnih se je spremenil zunaj Safeer OS; nosilec priklopljen ali odklopljen.
     if (vrsta === "datoteke" && podatki) datotekeSpremenjene(podatki.pot);
     if (vrsta === "nosilci" && S.razdelek === "datoteke") narisiMape();
