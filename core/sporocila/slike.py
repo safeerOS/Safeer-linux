@@ -13,7 +13,6 @@ Izbira »Vedno prikazi od« se hrani lokalno po naslovu posiljatelja (DovoljeniP
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 import os
 import re
@@ -22,6 +21,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, Iterable, Optional
 from urllib.parse import quote, urlsplit
+
+from ..varen_naslov import _ni_javen
 
 NAJVEC_SLIK = 40
 NAJVEC_BAJTOV = 5 * 1024 * 1024
@@ -60,12 +61,7 @@ def javni_naslov(gostitelj: str, razresi=socket.getaddrinfo) -> str:
         naslovi = [i[4][0] for i in razresi(gostitelj, None)]
     except (OSError, UnicodeError):
         return ""
-    try:
-        if naslovi and all(ipaddress.ip_address(n.split("%")[0]).is_global for n in naslovi):
-            return naslovi[0]
-    except ValueError:
-        pass
-    return ""
+    return naslovi[0] if naslovi and not any(_ni_javen(n) for n in naslovi) else ""
 
 
 def javni_gostitelj(gostitelj: str, razresi=socket.getaddrinfo) -> bool:

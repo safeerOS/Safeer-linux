@@ -1,0 +1,88 @@
+"""Odprte varnostne tocke (D5, V1, V2, V7, V8): pripenjanje naslovov in vdelan IPv4. Brez pravega omrezja."""
+import contextlib
+import http.server
+import os
+import socket
+import tempfile
+import threading
+from unittest import mock
+
+import pytest
+
+from core import debrid, plakati_predpomnilnik as pp, webtor, zakoniti_viri
+from core.sporocila import chatwoot, slike
+
+JAVNI, DOMAC, GUA = "93.184.216.34", "192.168.1.5", "2606:2800:220:1:248:1893:25c8:1946"
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c636000000200"
+                    "0001e221bc330000000049454e44ae426082")
+NZB = b'<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><file/></nzb>'
+
+
+class _Streznik(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.zahteve.append((self.path, dict(self.headers)))
+        if self.path.startswith("/skok"):
+            self.send_response(302)
+            self.send_header("Location", "http://%s/x.png" % DOMAC)
+            self.end_headers()
+            return
+        vrsta, telo = (("image/png", PNG) if self.path.endswith(".png") else
+                       ("application/x-nzb", NZB) if self.path.startswith("/nzb") else ("application/json", b"{}"))
+        self.send_response(200)
+        self.send_header("Content-Type", vrsta)
+        self.send_header("Content-Length", str(len(telo)))
+        self.end_headers()
+        self.wfile.write(telo)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def streznik():
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Streznik)
+    s.zahteve = []
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s
+    s.shutdown()
+    s.server_close()
+
+
+@contextlib.contextmanager
+def omrezje(imena, na_streznik=(), streznik=None):
+    """Lazni DNS (ime -> seznam odgovorov po vrsti, zadnji velja naprej) in povezave: gostitelji iz `na_streznik` gredo
+    na krajevni streznik, vsi drugi neuspesno. Vrne seznam gostiteljev, na katere se je koda poskusila povezati."""
+    prava_razresitev, prava_povezava = socket.getaddrinfo, socket.create_connection
+    klici, povezave = {}, []
+
+    def razresi(ime, vrata, *a, **k):
+        if ime not in imena:
+            return prava_razresitev(ime, vrata, *a, **k)
+        i = klici[ime] = klici.get(ime, -1) + 1
+        odgovor = imena[ime][min(i, len(imena[ime]) - 1)]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (n, vrata or 0)) for n in odgovor]
+
+    def povezi(naslov, *a, **k):
+        povezave.append(naslov[0])
+        if naslov[0] in na_streznik:
+            return prava_povezava(("127.0.0.1", streznik.server_address[1]), *a, **k)
+        raise OSError("brez omrezja")
+
+    brez_posrednika = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    with mock.patch.dict(os.environ, brez_posrednika, clear=True), \
+            mock.patch.object(socket, "getaddrinfo", razresi), mock.patch.object(socket, "create_connection", povezi):
+        yield povezave
+
+
+# ---------------------------------------------------------------- D5
+
+@pytest.mark.parametrize("naslov", ["64:ff9b::7f00:1", "64:ff9b::c0a8:101", "::c0a8:101", "::7f00:1"])
+def test_d5_vdelan_ipv4_ni_javen(naslov):
+    assert not webtor.javen_ip(naslov)
+    assert slike.javni_naslov("x.example", lambda *_: [(0, 0, 0, "", (naslov, 0))]) == ""
+
+
+def test_d5_javni_ostane_javen():
+    for n in (JAVNI, GUA, "64:ff9b::5db8:d822"):
+        assert webtor.javen_ip(n)
+        assert slike.javni_naslov("x.example", lambda *_: [(0, 0, 0, "", (n, 0))]) == n
