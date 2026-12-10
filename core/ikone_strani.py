@@ -39,10 +39,11 @@ class _IkonePovezave(html.parser.HTMLParser):
 
 
 def _prenesi(url: str, meja: int, cas: float = 6.0) -> Tuple[bytes, str]:
-    import urllib.request
-    zahteva = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                                                   "Accept": "*/*"})
-    with urllib.request.urlopen(zahteva, timeout=cas) as odziv:
+    # L1 (tudi L11): naslov strani in ikone pride iz vsebine strani - samo https ali http na
+    # javnega gostitelja, brez file:// in brez zasebnih naslovov; vsaka preusmeritev posebej.
+    from core.varen_naslov import odpri_varno
+    with odpri_varno(url, glave={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                                  "Accept": "*/*"}, timeout=cas, dovoli_http=True) as odziv:
         vrsta = (odziv.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         return odziv.read(meja + 1)[:meja + 1], vrsta
 

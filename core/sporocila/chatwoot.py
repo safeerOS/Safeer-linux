@@ -11,6 +11,7 @@ from urllib.request import Request
 from .adapter import Adapter, odpri_brez_preusmeritev
 from .model import Pogovor, Sporocilo
 from . import skrivnosti
+from core.varen_naslov import preveri_naslov
 
 #: Glava api_access_token bi ob preusmeritvi sla na nov naslov (pregled 14. 10. 2026): preusmeritev zavrnemo.
 urlopen = odpri_brez_preusmeritev
@@ -41,11 +42,16 @@ class ChatwootAdapter(Adapter):
 
     def _api(self, pot: str, metoda: str = "GET", podatki=None):
         telo = None if podatki is None else json.dumps(podatki, ensure_ascii=False).encode("utf-8")
-        zahteva = Request(self.url + "/api/v1/accounts/" + str(self.account_id) + pot,
+        polni = self.url + "/api/v1/accounts/" + str(self.account_id) + pot
+        # L1: naslov streznika nastavi uporabnik - samo https ali http na tem racunalniku
+        # (varen_streznik v adapter.py tega ni preverjal, ker ga _api ni klical); ime se ne
+        # razresuje, ker je gostitelj izbira upravljavca, preusmeritve pa so prepovedane.
+        preveri_naslov(polni, http_lokalno=True, razresi_dns=False)
+        zahteva = Request(polni,
                           data=telo, method=metoda,
                           headers={"api_access_token": self._skrivnost(), "Content-Type": "application/json",
                                    "Accept": "application/json"})
-        with urlopen(zahteva, timeout=self.timeout) as odgovor:  # nosec: URL izrecno nastavi uporabnik
+        with urlopen(zahteva, timeout=self.timeout) as odgovor:
             surovo = odgovor.read()
         return json.loads(surovo.decode("utf-8")) if surovo else {}
 
