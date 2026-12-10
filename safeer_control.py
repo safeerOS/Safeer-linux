@@ -202,8 +202,8 @@ def _v_ozjem_krogu(id_naprave: str) -> bool:
         return bool(link_dostop.zmoznosti(str(id_naprave or "")))
     except Exception:  # noqa: BLE001
         return False
-from core.link_gledalec import (Gledalec, OKVIR_OBVESTILO, OKVIR_SLIKA,  # noqa: E402
-                                izberi_ponor, niz_cevovoda, preslikaj_tipko,
+from core.link_gledalec import (Gledalec, NapakaGledalca, Obnova, OKVIR_OBVESTILO, OKVIR_SLIKA, OKVIR_ZVOK,  # noqa: E402
+                                izberi_ponor, niz_cevovoda, niz_zvoka, bliznjicna_tipka, preslikaj_tipko,
                                 preslikaj_tocko, sporocilo_konca)
 from core.safeer_link import SafeerLink, _js_vrednost, _obmocje_zaslona, _vprasaj  # noqa: E402
 pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom (v procesu Safeer OS je ze nastavljeno)
@@ -669,6 +669,11 @@ class _VrsticaGledalca:
         self._esc_cas = 0
         self._skrij_cas = 0
         self._napis_cas = 0
+        #: Zaslon racunalnika: prilepljeno besedilo gre po kosih, z napredkom in preklicem (pg.kosi_besedila).
+        self.po_kosih = False
+        self._kosi: list = []
+        self._vseh_kosov = 0
+        self._lepi_cas = 0
         self.razkrij = Gtk.Revealer()
         self.razkrij.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.razkrij.set_halign(Gtk.Align.CENTER)
@@ -687,6 +692,8 @@ class _VrsticaGledalca:
         prilepi = Gtk.Button(label=self.t("prilepi"))
         prilepi.set_tooltip_text(self.t("prilepi_namig"))
         prilepi.connect("clicked", lambda *_a: self.prilepi())
+        self.gumb_prilepi = prilepi
+        self.skatla = skatla
         skatla.append(prilepi)
         zapri = Gtk.Button(label=self.t("zapri"))
         zapri.connect("clicked", lambda *_a: okno.close())
@@ -739,6 +746,10 @@ class _VrsticaGledalca:
 
     def _skrij(self) -> bool:
         self._skrij_cas = 0
+        izbrano = self.okno.get_focus()
+        if isinstance(izbrano, Gtk.Widget) and izbrano.is_ancestor(self.razkrij):
+            self.pokazi()                    # izbira v vrstici (tipkovnica, odprt seznam): ne skrij pod prsti
+            return False
         if self.okno.is_fullscreen():
             self.razkrij.set_reveal_child(False)
         return False
@@ -759,6 +770,37 @@ class _VrsticaGledalca:
             self.napis.set_text(self.ime)
             return False
         self._napis_cas = GLib.timeout_add(4000, nazaj)
+        return False
+
+    def dodaj_izbiro(self, opis: str, imena: list, izbran: int, ob_izbiri) -> None:
+        """Spustni seznam v vrstici (kakovost, monitor): dosegljiv s tipkovnico (Tab, presledek, puscice)."""
+        seznam = Gtk.DropDown.new_from_strings(imena)
+        seznam.set_selected(izbran)
+        seznam.set_tooltip_text(opis)
+        seznam.update_property([Gtk.AccessibleProperty.LABEL], [opis])
+        seznam.connect("notify::selected", lambda s, _p: ob_izbiri(s.get_selected()))
+        self.skatla.insert_child_after(seznam, self.gumb_prilepi)
+
+    def preklici_lepljenje(self) -> None:
+        if self._lepi_cas:
+            GLib.source_remove(self._lepi_cas)
+            self._lepi_cas = 0
+        self._kosi = []
+        self.gumb_prilepi.set_label(self.t("prilepi"))
+
+    def _lepi_naslednji(self) -> bool:
+        self._lepi_cas = 0
+        if not self._kosi:
+            return False
+        kos = self._kosi.pop(0)
+        self.ob_besedilu(kos)
+        if self._kosi:
+            self.gumb_prilepi.set_label(self.t("preklici"))
+            self.sporoci(self.t("lepim", n=100 * (self._vseh_kosov - len(self._kosi)) // self._vseh_kosov))
+            self._lepi_cas = GLib.timeout_add(int(len(kos) * self.pg.ZNAK_S * 1000) + 50, self._lepi_naslednji)
+        else:
+            self.gumb_prilepi.set_label(self.t("prilepi"))
+            self.sporoci(self.t("prilepljeno"))
         return False
 
     def _prostori(self):
@@ -802,6 +844,10 @@ class _VrsticaGledalca:
 
     def prilepi(self) -> None:
         """Besedilo iz odlozisca TEGA racunalnika natipka na napravi (vnos »besedilo« / input.text)."""
+        if self._lepi_cas:                   # drugi pritisk med lepljenjem: preklic
+            self.preklici_lepljenje()
+            self.sporoci(self.t("preklicano"))
+            return
         odlozisce = self.okno.get_clipboard()
 
         def konec(o, rezultat) -> None:
@@ -811,6 +857,12 @@ class _VrsticaGledalca:
                 besedilo = None
             if not besedilo:
                 self.sporoci(self.t("prazno"))
+                return
+            if self.po_kosih:
+                self.preklici_lepljenje()
+                self._kosi = self.pg.kosi_besedila(besedilo)
+                self._vseh_kosov = len(self._kosi)
+                self._lepi_naslednji()
                 return
             self.ob_besedilu(besedilo[:self.pg.NAJVEC_BESEDILA])
             self.sporoci(self.t("prilepljeno"))
@@ -837,6 +889,18 @@ class _VrsticaGledalca:
         return True
 
 
+#: Rocna izbira v vrstici gledalca (kakovost, monitor) po napravah, za to zivljenje programa.
+_IZBIRA_ZASLONA: dict = {}
+KAKOVOSTI_GLEDALCA = ("najvisja", "visoka", "srednja", "nizka")
+KODE_BREZ_ODGOVORA = ("cas", "ni_poslano", "ni_povezave", "ni_poti", "ni_naprave")
+
+
+def zmoznosti_gledalca(kakovost: str) -> list:
+    """Pri »Najvisja« gledalec dovoli izvorno velikost in brezizgubno (profil gostitelja); rocno izbrana nizja stopnja
+    teh zmoznosti ne oglasi, sicer bi jo profil v domacem omrezju povozil."""
+    return ["kazalec", "izvorna", "brezizgubno", "profil"] if kakovost == "najvisja" else ["kazalec", "profil"]
+
+
 class OddaljeniGledalec(Gtk.Window):
     """GTK4 gledalec H.264, ki tece v istem procesu kot Safeer Control."""
 
@@ -851,6 +915,8 @@ class OddaljeniGledalec(Gtk.Window):
         self.ponor_ime = ""
         self.zaprto = False
         self.prejsnja_tocka = None
+        self._crke_dol: set = set()
+        self.zvocna_cev = None
         self.sirina_slike = 1920
         self.visina_slike = 1080
         self._slika = None              # zadnja slika iz appsink (sirina, visina, bajti), ki caka na glavno nit
@@ -874,7 +940,7 @@ class OddaljeniGledalec(Gtk.Window):
         self.napis.set_wrap(True)
         self.ponovno = Gtk.Button(label="Povezi znova")
         self.ponovno.set_visible(False)
-        self.ponovno.connect("clicked", self._ponovi)
+        self.ponovno.connect("clicked", self._ponovi_rocno)
         self.stanje.append(self.napis)
         self.stanje.append(self.ponovno)
         prekrivnik.add_overlay(self.stanje)
@@ -887,6 +953,20 @@ class OddaljeniGledalec(Gtk.Window):
             ob_datotekah=lambda poti: (control.link.poslji_datoteke(self.id_naprave, poti, obvesti=True)
                                        if getattr(control, "link", None) is not None else {"ok": False}),
             id_naprave=lambda: self.id_naprave)
+        self.vrstica.po_kosih = True
+        self.obnova = Obnova()
+        self._obnova_cas = 0
+        self._ima_monitorje = False
+        izbrana = _IZBIRA_ZASLONA.get(id_naprave, {}).get("quality", "najvisja")
+        self.vrstica.dodaj_izbiro(
+            self.vrstica.t("kakovost"), [self.vrstica.t("k_" + k) for k in KAKOVOSTI_GLEDALCA],
+            KAKOVOSTI_GLEDALCA.index(izbrana), lambda i: self._izberi("quality", KAKOVOSTI_GLEDALCA[i]))
+        self.gumb_zvok = Gtk.ToggleButton(label=self.vrstica.t("zvok"))
+        self.gumb_zvok.set_active(True)
+        self._zvok_vklopljen = True
+        self.gumb_zvok.connect("toggled", lambda g: setattr(self, "_zvok_vklopljen", g.get_active()))
+        self.gumb_zvok.set_visible(False)
+        self.vrstica.skatla.insert_child_after(self.gumb_zvok, self.vrstica.gumb_celo)
         if celo:
             self.fullscreen()
 
@@ -926,13 +1006,38 @@ class OddaljeniGledalec(Gtk.Window):
         self._poslji(preslikaj_tipko("Escape", "", True))
         self._poslji(preslikaj_tipko("Escape", "", False))
 
-    def _pokazi_napako(self, sporocilo: str) -> bool:
+    def _izberi(self, kljuc: str, vrednost: str) -> None:
+        """Nova izbira velja z novo sejo."""
+        _IZBIRA_ZASLONA.setdefault(self.id_naprave, {})[kljuc] = vrednost
+        self.obnova.ponastavi()
+        self._ponovi()
+
+    def _pokazi_napako(self, sporocilo: str, obnovi: bool = False) -> bool:
         if self.zaprto:
             return False
+        zamik = self.obnova.naslednji(time.monotonic()) if obnovi else None
+        if zamik is not None and not self._obnova_cas:
+            sporocilo = self.vrstica.t("obnova")
+            self._obnova_cas = GLib.timeout_add(int(zamik * 1000), self._obnovi)
         self.napis.set_text(sporocilo or "Povezava je bila prekinjena.")
         self.ponovno.set_visible(True)
         self.stanje.set_visible(True)
         return False
+
+    def _obnovi(self) -> bool:
+        self._obnova_cas = 0
+        if not self.zaprto:
+            self._ponovi()
+        return False
+
+    def _preklici_obnovo(self) -> None:
+        if self._obnova_cas:
+            GLib.source_remove(self._obnova_cas)
+            self._obnova_cas = 0
+
+    def _ponovi_rocno(self, *_a) -> None:
+        self.obnova.ponastavi()
+        self._ponovi()
 
     _samo_manjsaj = False
 
@@ -986,6 +1091,20 @@ class OddaljeniGledalec(Gtk.Window):
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("GStreamer cevovoda ni mogel zagnati.")
 
+    def _pripravi_zvok(self, glava_zvok):
+        """Zvok racunalnika (okviri 2): svoj cevovod, da okvara zvoka ne ustavi slike. None: zvoka ni."""
+        niz = niz_zvoka(glava_zvok)
+        if niz is None or self.Gst is None:
+            return None
+        try:
+            cev = self.Gst.parse_launch(niz)
+            cev.set_state(self.Gst.State.PLAYING)
+        except Exception as e:  # noqa: BLE001 - brez zvocnega izhoda slika tece naprej
+            print("[SafeerControl] zvok oddaljenega zaslona ni na voljo:", e)
+            return None
+        self.zvocna_cev = cev
+        return cev.get_by_name("zvok")
+
     def _nova_slika(self, ponor):
         """Nit GStreamerja: zadnjo sliko shranimo, narise jo glavna nit (najvec ena caka, starejse odpadejo)."""
         Gst = self.Gst
@@ -1021,6 +1140,9 @@ class OddaljeniGledalec(Gtk.Window):
         GLib.idle_add(self._pokazi_napako, "GStreamer: " + str(napaka))
 
     def _zacni(self, podatki: dict) -> None:
+        if self.zaprto is True:      # okno zaprto med cakanjem na novo dovoljenje: seja se tam ne sme ostati odprta
+            threading.Thread(target=self.control._ustavi_oddaljeno_sejo, args=(self.id_naprave,), daemon=True).start()
+            return
         self.napis.set_text("Povezujem ...")
         self.ponovno.set_visible(False)
         self.stanje.set_visible(True)
@@ -1033,16 +1155,25 @@ class OddaljeniGledalec(Gtk.Window):
 
         def delo() -> None:
             gledalec = None
+            konec = ""
             try:
+                self._seja = dict(podatki.get("seja") or {})
                 gledalec = Gledalec(str(podatki.get("naslov") or ""), podatki.get("seja") or {})
                 self.gledalec = gledalec
                 glava = gledalec.povezi()
                 self.sirina_slike, self.visina_slike = glava.sirina, glava.visina
                 self._glava = dict(glava.podatki or {})
                 GLib.idle_add(self._povezano)
+                zvok = self._pripravi_zvok(self._glava.get("zvok"))
                 for vrsta, telo in gledalec.okvirji():
                     if self.zaprto or self.gledalec is not gledalec:
                         break
+                    if vrsta == OKVIR_ZVOK:
+                        if zvok is not None and self._zvok_vklopljen:
+                            medpomnilnik = self.Gst.Buffer.new_allocate(None, len(telo), None)
+                            medpomnilnik.fill(0, telo)
+                            zvok.emit("push-buffer", medpomnilnik)
+                        continue
                     if vrsta == OKVIR_SLIKA:
                         medpomnilnik = self.Gst.Buffer.new_allocate(None, len(telo), None)
                         medpomnilnik.fill(0, telo)
@@ -1054,6 +1185,7 @@ class OddaljeniGledalec(Gtk.Window):
                         if "kazalec" in obvestilo and ("oblika" in obvestilo or "viden" in obvestilo):
                             GLib.idle_add(self._nastavi_kazalec, obvestilo)
                         if obvestilo.get("konec"):
+                            konec = obvestilo.get("konec")
                             # Racunalnik pove tudi z besedami, zakaj je konec (npr. »prevzeto«: zaslon zdaj gleda
                             # druga naprava) - uporabnik naj vidi stavek, ne oznake.
                             # »dostop«: naprava ni vec v ozjem krogu (core/link_zaslon.preveri_dostop); »zajem«: slike tam
@@ -1062,11 +1194,26 @@ class OddaljeniGledalec(Gtk.Window):
                                                                obvestilo.get("sporocilo")))
             except Exception as e:  # noqa: BLE001
                 if not self.zaprto and gledalec is not None and self.gledalec is gledalec:
-                    GLib.idle_add(self._pokazi_napako, str(e))
+                    # Samodejno znova samo po pretrgani povezavi ali spremenjenem zaslonu; po drugem koncu (odvzet
+                    # dostop, prevzem, zajem) nikoli.
+                    GLib.idle_add(self._pokazi_napako, str(e),
+                                  konec == "zaslon_spremenjen" or (not konec and isinstance(e, NapakaGledalca)))
 
         threading.Thread(target=delo, name="safeer-gledalec", daemon=True).start()
 
     def _povezano(self) -> bool:
+        self.obnova.povezano(time.monotonic())
+        self.gumb_zvok.set_visible(self.zvocna_cev is not None or bool((getattr(self, "_glava", None) or {}).get("zvok")))
+        seja = getattr(self, "_seja", None) or {}
+        monitorji = [m for m in (seja.get("monitors") or []) if isinstance(m, dict) and m.get("name")][:8]
+        if len(monitorji) > 1 and not self._ima_monitorje:
+            self._ima_monitorje = True
+            imena = [str(m["name"])[:32] for m in monitorji]
+            zdaj = str(seja.get("monitor") or imena[0])
+            self.vrstica.dodaj_izbiro(
+                self.vrstica.t("monitor"),
+                ["%s %s (%s×%s)" % (self.vrstica.t("monitor"), n, m.get("w"), m.get("h")) for n, m in zip(imena, monitorji)],
+                imena.index(zdaj) if zdaj in imena else 0, lambda i: self._izberi("monitor", imena[i]))
         if self.ponor_ime != "glimagesink":
             self.stanje.set_visible(False)
         self.dogodki.grab_focus()
@@ -1117,12 +1264,19 @@ class OddaljeniGledalec(Gtk.Window):
         gledalec, self.gledalec = self.gledalec, None
         if gledalec is not None:
             gledalec.zapri()
+        self._crke_dol.clear()
+        self.vrstica.preklici_lepljenje()
+        zvocna, self.zvocna_cev = self.zvocna_cev, None
+        if zvocna is not None:
+            zvocna.set_state(self.Gst.State.NULL)
         if self.pipeline is not None and self.Gst is not None:
             self.pipeline.set_state(self.Gst.State.NULL)
             self.pipeline = None
             self.appsrc = None
 
     def _ponovi(self, *_a) -> None:
+        self._preklici_obnovo()
+        self._ustavi_pretok()
         self.ponovno.set_visible(False)
         self.napis.set_text("Pridobivam novo dovoljenje ...")
         self.stanje.set_visible(True)
@@ -1133,7 +1287,10 @@ class OddaljeniGledalec(Gtk.Window):
                     self.control.link.ukaz_pocakaj(self.id_naprave, "screen.stop", {}, cas=5.0)
                 novi = self.control._nova_oddaljena_seja(self.id_naprave)
                 if not novi.get("ok"):
-                    raise RuntimeError(str(novi.get("message") or "Povezava ni dovoljena."))
+                    # Samodejno znova samo, kadar odgovora ni bilo; zavrnitve (dostop, deljenje izklopljeno, zajem) ne.
+                    GLib.idle_add(self._pokazi_napako, str(novi.get("message") or "Povezava ni dovoljena."),
+                                  novi.get("koda") in KODE_BREZ_ODGOVORA)
+                    return
                 GLib.idle_add(self._zacni, novi)
             except Exception as e:  # noqa: BLE001
                 GLib.idle_add(self._pokazi_napako, str(e))
@@ -1204,13 +1361,18 @@ class OddaljeniGledalec(Gtk.Window):
             return True                 # Esc v celozaslonskem nacinu obdela vrstica (kratek -> napravi, drzan -> izhod)
         unicode_vrednost = Gdk.keyval_to_unicode(dogodek.keyval)
         znak = chr(unicode_vrednost) if unicode_vrednost else ""
+        krmilke = (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)
+        # Sam Ctrl+C/V/X ... ostane en poimenovan dogodek (ne zanasa se na drzan Ctrl na drugi strani, ki ga racunalnik
+        # po 5 s sam spusti); vse druge bliznjice gredo kot pritisk in spust tipke.
+        samo_ctrl = (dogodek.state & (krmilke | Gdk.ModifierType.SHIFT_MASK)) == Gdk.ModifierType.CONTROL_MASK
         bliznjice = {"c": "kopiraj", "v": "prilepi", "x": "izrezi", "z": "razveljavi",
                      "y": "ponovi", "a": "izberi_vse", "s": "shrani", "p": "natisni",
                      "f": "isci", "w": "zapri_okno", "b": "krepko", "i": "lezece", "u": "podcrtano"}
-        if dol and dogodek.state & Gdk.ModifierType.CONTROL_MASK and znak.lower() in bliznjice:
+        if dol and samo_ctrl and znak.lower() in bliznjice:
             self._poslji({"vrsta": "tipka", "tipka": bliznjice[znak.lower()]})
         else:
-            self._poslji(preslikaj_tipko(ime, znak, dol))
+            self._poslji(bliznjicna_tipka(znak, dol, bool(dogodek.state & krmilke), self._crke_dol)
+                         or preslikaj_tipko(ime, znak, dol))
         return True
 
     def _navigacijski_dogodek(self, _podloga, podatek):
@@ -1248,6 +1410,7 @@ class OddaljeniGledalec(Gtk.Window):
         if self.zaprto:
             return
         self.zaprto = True
+        self._preklici_obnovo()
         self._ustavi_pretok()
         if self.control._oddaljeni_gledalec is self:
             self.control._oddaljeni_gledalec = None
@@ -2127,7 +2290,7 @@ class SafeerControl(_OSNOVA):
             self._pripravi_link()
         naprava = next((n for n in self.link.naprave if n.get("id") == id_naprave), None)
         if naprava is None:
-            return {"ok": False, "message": "Naprava ni vec povezana."}
+            return {"ok": False, "koda": "ni_naprave", "message": "Naprava ni vec povezana."}
         if not str(naprava.get("naslov") or "").strip():
             # Slika gre neposredno z naprave. Brez njenega naslova (dosegljiva je samo prek Global Linka) je ne
             # prosimo: naprava bi zaman odprla vrata in cakala na nas.
@@ -2141,9 +2304,11 @@ class SafeerControl(_OSNOVA):
         if naslov.count(":") == 1:
             naslov = naslov.split(":")[0]
         omrezje = link_zaslon_profil.lokalno_omrezje(naslov.strip("[]")).get("vrsta") or ""
+        izbira = _IZBIRA_ZASLONA.get(id_naprave, {})
         odgovor = self.link.ukaz_pocakaj(id_naprave, "screen.start",
-                                         {"quality": "najvisja", "screen": "desktop", "net": omrezje,
-                                          "caps": ["kazalec", "izvorna", "brezizgubno", "profil"]}, cas=15.0)
+                                         {**({"monitor": izbira["monitor"]} if izbira.get("monitor") else {}),
+                                          "quality": izbira.get("quality", "najvisja"), "screen": "desktop", "net": omrezje,
+                                          "caps": zmoznosti_gledalca(izbira.get("quality", "najvisja"))}, cas=15.0)
         if not odgovor.get("ok"):
             koda = str(odgovor.get("koda") or "")
             if koda == "zajem_pada" or (odgovor.get("data") or {}).get("konec") == "zajem":

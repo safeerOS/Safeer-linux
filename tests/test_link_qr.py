@@ -43,11 +43,13 @@ class QrPrijava(unittest.TestCase):
             self.assertIsNone(link_hub.zacni_qr("wss://h:8990/cast/ws", "x", "y"))
 
     def test_stanje(self):
-        prijava = {"qr_id": "q", "prevzem": "p", "odtis": "f" * 64}
+        import hmac
+        prijava = {"qr_id": "q", "prevzem": "p", "odtis": "f" * 64, "skrivnost": "s" * 32}
+        dokaz = hmac.new(b"s" * 32, b"f" * 64, hashlib.sha256).hexdigest()
         with mock.patch.object(link_hub.link_tls, "zahteva", lambda *a, **k: (200, {"approved": False}, "")):
             self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, "caka"))
         with mock.patch.object(link_hub.link_tls, "zahteva",
-                               lambda *a, **k: (200, {"approved": True, "token": "saf_tv_abc"}, "")):
+                               lambda *a, **k: (200, {"approved": True, "token": "saf_tv_abc", "qr_dokaz": dokaz}, "")):
             self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), ("saf_tv_abc", ""))
         with mock.patch.object(link_hub.link_tls, "zahteva", lambda *a, **k: (404, {}, "")):
             self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, "qr_ne_obstaja"))

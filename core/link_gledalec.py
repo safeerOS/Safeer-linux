@@ -31,6 +31,23 @@ BESEDILA_KONCA = {
         "fr": "Cet ordinateur t'a retiré le contrôle (plus dans son cercle de confiance).",
         "it": "Questo computer ti ha tolto il controllo (non sei più nella sua cerchia ristretta).",
     },
+    # Druga naprava je zacela svoj ogled istega racunalnika (core/link_zaslon.zacni).
+    "prevzeto": {
+        "sl": "Zaslon tega računalnika zdaj gleda druga naprava.",
+        "en": "Another device is now viewing this computer’s screen.",
+        "de": "Ein anderes Gerät sieht jetzt den Bildschirm dieses Computers.",
+        "es": "Ahora otro dispositivo está viendo la pantalla de este ordenador.",
+        "fr": "Un autre appareil regarde maintenant l’écran de cet ordinateur.",
+        "it": "Ora un altro dispositivo sta guardando lo schermo di questo computer.",
+    },
+    "zaslon_spremenjen": {
+        "sl": "Zaslon na tistem računalniku se je spremenil.",
+        "en": "The screen on that computer has changed.",
+        "de": "Der Bildschirm auf jenem Computer hat sich geändert.",
+        "es": "La pantalla de ese ordenador ha cambiado.",
+        "fr": "L’écran de cet ordinateur a changé.",
+        "it": "Lo schermo di quel computer è cambiato.",
+    },
     # Zajem slike na tistem racunalniku zapored pade (zaklenjen ali ugasnjen zaslon, odjava): kaj lahko naredi.
     "zajem": {
         "sl": "Zaslona računalnika, ki ga gledaš, trenutno ni mogoče prikazati. Na tistem računalniku prižgi in odkleni zaslon, nato poskusi znova čez minuto.",
@@ -240,6 +257,65 @@ def preslikaj_tipko(ime: str, besedilo: str = "", dol: Optional[bool] = None) ->
     return None
 
 
+def bliznjicna_tipka(znak: str, dol: bool, ctrl_alt_super: bool, drzane: set) -> Optional[dict]:
+    """Crka ali stevka ob drzani krmilki (Ctrl, Alt, Super) gre kot pritisk in spust TIPKE, ne kot besedilo: krmilke so
+    ze poslane, zato racunalnik dobi celo bliznjico (tudi Ctrl+Shift+T, Alt+F). `drzane`: crke, ki so tako sle dol -
+    njihov spust velja tudi, ce je krmilka spuscena prej. None: ni bliznjica, tipka gre po obicajni poti."""
+    crka = str(znak or "").lower()
+    if len(crka) != 1 or not (crka.isascii() and crka.isalnum()):
+        return None
+    if dol and ctrl_alt_super:
+        drzane.add(crka)
+        return {"vrsta": "tipka_dol", "tipka": crka}
+    if not dol and crka in drzane:
+        drzane.discard(crka)
+        return {"vrsta": "tipka_gor", "tipka": crka}
+    return None
+
+
+def niz_zvoka(glava_zvok) -> Optional[str]:
+    """Cevovod GStreamer za zvok racunalnika iz glave toka ({"hz", "kanali", "oblika": "s16le"}); None, ce ga ni.
+    Vrsta z iztekanjem starega drzi zamik pod 0,2 s."""
+    if not isinstance(glava_zvok, dict) or glava_zvok.get("oblika") != "s16le":
+        return None
+    hz, kanali = glava_zvok.get("hz"), glava_zvok.get("kanali")
+    if type(hz) is not int or type(kanali) is not int or not 8000 <= hz <= 192000 or kanali not in (1, 2):
+        return None
+    return ("appsrc name=zvok is-live=true format=time do-timestamp=true block=false "
+            f'caps="audio/x-raw,format=S16LE,rate={hz},channels={kanali},layout=interleaved" '
+            "! queue leaky=downstream max-size-time=200000000 max-size-buffers=0 max-size-bytes=0 "
+            "! audioconvert ! audioresample ! autoaudiosink sync=false")
+
+
+#: Po pretrgani povezavi gledalec sam poskusi znova s temi zamiki (s); seja, ki je zdrzala STABILNA_SEJA_S, poskuse povrne.
+ZAMIKI_OBNOVE_S = (1.0, 3.0, 8.0)
+STABILNA_SEJA_S = 30.0
+
+
+class Obnova:
+    """Kdaj naj gledalec po izgubljeni povezavi poskusi znova. Brez ene uspele povezave nikoli."""
+
+    def __init__(self) -> None:
+        self.ponastavi()
+        self._bila = False
+
+    def ponastavi(self) -> None:
+        self.poskusov = 0
+        self._od = None
+
+    def povezano(self, zdaj: float) -> None:
+        self._bila, self._od = True, zdaj
+
+    def naslednji(self, zdaj: float) -> Optional[float]:
+        if self._od is not None and zdaj - self._od >= STABILNA_SEJA_S:
+            self.poskusov = 0
+        self._od = None
+        if not self._bila or self.poskusov >= len(ZAMIKI_OBNOVE_S):
+            return None
+        self.poskusov += 1
+        return ZAMIKI_OBNOVE_S[self.poskusov - 1]
+
+
 @dataclass
 class Glava:
     sirina: int
@@ -396,5 +472,5 @@ class Gledalec:
 
 
 __all__ = ["Gledalec", "Glava", "NapakaGledalca", "RazclenjevalnikOkvirjev", "razcleni_odgovor",
-           "izberi_ponor", "niz_cevovoda", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
+           "izberi_ponor", "niz_cevovoda", "niz_zvoka", "bliznjicna_tipka", "Obnova", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
            "OKVIR_SLIKA", "OKVIR_ZVOK", "OKVIR_OBVESTILO"]
