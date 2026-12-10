@@ -1158,7 +1158,8 @@ class OddaljeniGledalec(Gtk.Window):
             konec = ""
             try:
                 self._seja = dict(podatki.get("seja") or {})
-                gledalec = Gledalec(str(podatki.get("naslov") or ""), podatki.get("seja") or {})
+                gledalec = Gledalec(str(podatki.get("naslov") or ""), podatki.get("seja") or {},
+                                    vrata_huba=podatki.get("vrata_huba"), jezik=_jezik_controla(self.control))
                 self.gledalec = gledalec
                 glava = gledalec.povezi()
                 self.sirina_slike, self.visina_slike = glava.sirina, glava.visina
@@ -2284,6 +2285,20 @@ class SafeerControl(_OSNOVA):
             return
         self.link._v_ozadju(self.link.zvok_ustavi)
 
+    def _vrata_huba_naprave(self, id_naprave: str):
+        """Kako gledalec zdoma pride do Huba naprave (Global Link): funkcija, ki da krajevna vrata, ali None, ce je
+        Global Link izklopljen ali naprave ni v krogu zaupanja."""
+        from core import link_krog, link_mesh, link_pretok, link_rele
+        if not link_mesh.global_link_vklopljen():
+            return None
+        try:
+            if link_krog.je_umaknjen(id_naprave):
+                return None
+            cilj = link_rele.id_iz_kljuca(link_krog.krog().clan_za_id(id_naprave)["kljuc"])
+        except Exception:  # noqa: BLE001 - ni clan (None) ali krog ni berljiv
+            return None
+        return lambda: link_pretok.pretok().rele(cilj).vrata
+
     def _nova_oddaljena_seja(self, id_naprave: str) -> dict:
         """Zahteva nov enkraten zeton in doda naslov iz seznama naprav."""
         if self.link is None:
@@ -2291,12 +2306,13 @@ class SafeerControl(_OSNOVA):
         naprava = next((n for n in self.link.naprave if n.get("id") == id_naprave), None)
         if naprava is None:
             return {"ok": False, "koda": "ni_naprave", "message": "Naprava ni vec povezana."}
-        if not str(naprava.get("naslov") or "").strip():
-            # Slika gre neposredno z naprave. Brez njenega naslova (dosegljiva je samo prek Global Linka) je ne
-            # prosimo: naprava bi zaman odprla vrata in cakala na nas.
+        ime = str(naprava.get("ime") or id_naprave)
+        brez_naslova = not str(naprava.get("naslov") or "").strip()
+        vrata_huba = self._vrata_huba_naprave(id_naprave)
+        if brez_naslova and vrata_huba is None:
+            # Brez naslova in brez poti prek Huba je ne prosimo: naprava bi zaman odprla vrata in cakala na nas.
             return {"ok": False, "koda": "ni_naslova",
-                    "message": "%s zdaj ni dosegljiv neposredno. Slika zaslona deluje samo v istem omrežju (doma), "
-                               "prek Global Linka ne." % str(naprava.get("ime") or id_naprave)}
+                    "message": sporocilo_konca(_jezik_controla(self), "ni_naslova").format(ime=ime)}
         # Krog ostrine (25. 10. 2026): gledalec kaze kazalec sam (brez dvojnega), prikaze 1:1, zna brezizgubno H.264
         # RGB (avdec_h264) in pokaze profil; omrezje tega racunalnika proti napravi (zicno/Wi-Fi) je izmerjeno.
         from core import link_zaslon_profil
@@ -2307,6 +2323,7 @@ class SafeerControl(_OSNOVA):
         izbira = _IZBIRA_ZASLONA.get(id_naprave, {})
         odgovor = self.link.ukaz_pocakaj(id_naprave, "screen.start",
                                          {**({"monitor": izbira["monitor"]} if izbira.get("monitor") else {}),
+                                          **({"relay": True} if vrata_huba else {}),
                                           "quality": izbira.get("quality", "najvisja"), "screen": "desktop", "net": omrezje,
                                           "caps": zmoznosti_gledalca(izbira.get("quality", "najvisja"))}, cas=15.0)
         if not odgovor.get("ok"):
@@ -2323,8 +2340,13 @@ class SafeerControl(_OSNOVA):
             seja = razcleni_odgovor(odgovor)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "message": str(e)}
-        return {"ok": True, "ime": str(naprava.get("ime") or id_naprave),
-                "naslov": str(naprava.get("naslov") or ""), "seja": seja}
+        if brez_naslova and seja.get("relay") is not True:
+            # Starejsi Safeer na racunalniku poti prek Huba ne zna: seja, ki jo je odprl, ne sme ostati.
+            self._ustavi_oddaljeno_sejo(id_naprave)
+            return {"ok": False, "koda": "ni_releja",
+                    "message": sporocilo_konca(_jezik_controla(self), "posodobi_zdoma").format(ime=ime)}
+        return {"ok": True, "ime": ime, "naslov": str(naprava.get("naslov") or ""), "seja": seja,
+                "vrata_huba": vrata_huba}
 
     def upravljaj_racunalnik(self, id_naprave: str, celo: bool = False, kako: Optional[dict] = None) -> dict:
         """Pripravi sejo in odpre gledalec v glavnem procesu Controla (`celo`: takoj celozaslonsko - Prostori)."""

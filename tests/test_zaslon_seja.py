@@ -26,6 +26,7 @@ import unittest
 from unittest import mock
 
 from core import link_datoteke, link_hub_streznik, link_zaslon
+from core import link_gledalec
 from core import os_deskriptorji
 
 LAZNI_FFMPEG = '''#!/usr/bin/env python3
@@ -495,6 +496,86 @@ class PrekHuba(_Osnova):
         tv = self.televizor(self.zacni_prek_huba())
         self.assertTrue(tv.povezan.wait(8))
         self.assertTrue(_pocakaj(lambda: tv.okvirjev[1] > 20), "slika ni stekla")
+
+
+class GledalecLinuxPrekHuba(_Osnova):
+    """Pravi gledalec Linux (core/link_gledalec) do prave seje prek pravega Huba - isti protokol kot Android TV."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub = link_hub_streznik.HubStreznik(tls_mapa=os.path.join(self.mapa, "tls"))
+        self.hub._ze_gosti_lokalno = staticmethod(lambda: False)
+        self.hub.zaslon = lambda: self.z
+        with mock.patch.object(link_hub_streznik, "PRIVZETA_VRATA", 0):
+            self.assertTrue(self.hub.zazeni())
+        self.klici = 0
+
+    def tearDown(self):
+        super().tearDown()
+        self.hub.ustavi()
+
+    def vrata_huba(self) -> int:
+        self.klici += 1
+        return self.hub.vrata
+
+    def seja_zdoma(self, **spremembe) -> dict:
+        seja = self.z.zacni("tv-test", prek_huba=True)
+        self.vnos = _LazniVnos()
+        self.z._vnos = self.vnos
+        return {**seja, **spremembe}
+
+    def gledalec(self, seja, naslov=""):
+        g = link_gledalec.Gledalec(naslov, seja, vrata_huba=self.vrata_huba)
+        self.addCleanup(g.zapri)
+        return g
+
+    def test_brez_naslova_slika_in_vnos_prek_huba(self):
+        g = self.gledalec(self.seja_zdoma())
+        glava = g.povezi()
+        self.assertEqual(glava.podatki["v"], 2)
+        self.assertEqual(next(g.okvirji())[0] in (1, 2, 3), True)
+        for _ in range(60):
+            g.poslji({"vrsta": "premik", "dx": 1, "dy": 1})
+        self.assertTrue(_pocakaj(lambda: self.vnos.stevilo > 50), "vnos prek Huba ne pride (%d)" % self.vnos.stevilo)
+
+    def test_neposredna_pot_huba_ne_vprasa(self):
+        g = self.gledalec(self.seja_zdoma(), "127.0.0.2")
+        g.kandidati = ["127.0.0.1"]
+        g.neposredni_prvi = True
+        g.povezi()
+        self.assertEqual(self.klici, 0)
+
+    def test_naslov_zanke_gre_najprej_prek_huba(self):
+        # 127.x v seznamu naprav je krajevni konec posrednika, ne domaci naslov naprave.
+        self.gledalec(self.seja_zdoma(), "127.0.0.1").povezi()
+        self.assertEqual(self.klici, 1)
+
+    def test_gostitelj_brez_relay_huba_ne_vprasa(self):
+        seja = self.seja_zdoma()
+        del seja["relay"]
+        with self.assertRaises(link_gledalec.NapakaGledalca):
+            self.gledalec(seja).povezi()
+        self.assertEqual(self.klici, 0)
+
+    def test_napacen_odtis_zeton_ne_gre_na_pot(self):
+        seja = self.seja_zdoma(fp="ab" * 32)
+        with mock.patch.object(self.z, "caka", wraps=self.z.caka) as caka:
+            with self.assertRaisesRegex(link_gledalec.NapakaGledalca, "Odtis"):
+                self.gledalec(seja).povezi()
+            time.sleep(0.5)
+            caka.assert_not_called()
+        self.assertEqual(self.klici, 1)
+
+    def test_odgovor_ki_ni_101(self):
+        seja = self.seja_zdoma(token="napacen-zeton")
+        with self.assertRaises(link_gledalec.NapakaGledalca):
+            self.gledalec(seja).povezi()
+
+    def test_zeton_z_novo_vrstico_ne_gre_v_glavo(self):
+        seja = self.seja_zdoma(token="a\r\nX-Drugo: 1")
+        with self.assertRaises(link_gledalec.NapakaGledalca):
+            self.gledalec(seja).povezi()
+        self.assertEqual(self.klici, 0)
 
 
 class MeritveSeje(_Osnova):
