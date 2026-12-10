@@ -1,6 +1,8 @@
 """Upravljanje s programi: ena resnica za priljubljene/pripete in predpomnilnik seznama .desktop (pregled 10. 12. 2026)."""
+import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -58,6 +60,28 @@ class Predpomnilnik(Osnova):
             _vnos(self.vnosi, "a.desktop", "Alfa nova")        # urejen na mestu: mtime mape se ne spremeni
             self.assertIn("Alfa nova", [x["ime"] for x in self.p.seznam()])
             self.assertEqual(beri.call_count, 3)
+
+
+class OknaNaWaylandu(unittest.TestCase):
+    """Wayland seznama oken ne da: stran to pove, namesto da blok tiho izgine."""
+
+    @unittest.skipUnless(shutil.which("node"), "node ni namescen")
+    def test_blok_oken_pove_da_ni_na_voljo(self):
+        js = os.path.join(os.path.dirname(__file__), "..", "assets", "os", "os.js")
+        with open(js, encoding="utf-8") as f:
+            izvor = f.read()
+        funkcija = izvor[izvor.index("function narisiOkna(okna)"):izvor.index("// ------------------------------------------------------------------ datoteke")]
+        preizkus = """
+        var S = {zacetek: {wayland: WAYLAND}}, el = function (z, r, v) { return {razred: r, textContent: v, appendChild: function () {}}; };
+        var blok = {hidden: true}, vrsta = {otroci: [], set innerHTML(v) { this.otroci = []; }, appendChild: function (x) { this.otroci.push(x); }};
+        var $ = function (id) { return id === "blokOkna" ? blok : vrsta; }, t = function (k) { return k; }, ubezi = String;
+        %s
+        narisiOkna([]);
+        console.log(JSON.stringify([blok.hidden, vrsta.otroci.map(function (x) { return x.textContent; })]));
+        """ % funkcija
+        for wayland, cakano in (("true", [False, ["oknaWayland"]]), ("false", [True, []])):
+            izid = subprocess.run(["node", "-e", preizkus.replace("WAYLAND", wayland)], capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(izid.stdout), cakano)
 
 
 if __name__ == "__main__":
