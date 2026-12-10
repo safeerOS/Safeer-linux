@@ -11,9 +11,21 @@ from urllib.request import Request
 from .adapter import Adapter, odpri_brez_preusmeritev, varen_streznik
 from .model import Pogovor, Sporocilo
 from . import skrivnosti
+from ..varen_naslov import ZavrnjenNaslov, preveri_naslov
 
 #: Glava api_access_token bi ob preusmeritvi sla na nov naslov (pregled 14. 10. 2026): preusmeritev zavrnemo.
 urlopen = odpri_brez_preusmeritev
+
+
+def _dovoljen_streznik(url: str) -> bool:
+    """https povsod; http samo na tem racunalniku ali v domacem omrezju (lastnik, 10. 12. 2026: »dovoli da dela«)."""
+    if varen_streznik(url):
+        return True
+    try:
+        preveri_naslov(url, dovoli_domace=None)  # http preide le, ce so vsi naslovi domaci
+    except ZavrnjenNaslov:
+        return False
+    return True
 
 
 class ChatwootAdapter(Adapter):
@@ -42,9 +54,8 @@ class ChatwootAdapter(Adapter):
     def _api(self, pot: str, metoda: str = "GET", podatki=None):
         telo = None if podatki is None else json.dumps(podatki, ensure_ascii=False).encode("utf-8")
         polni = self.url + "/api/v1/accounts/" + str(self.account_id) + pot
-        # Isto pravilo kot Matrix: zeton samo po https ali na tem racunalniku.
-        if not varen_streznik(self.url):
-            raise ValueError("Streznik Chatwoot mora biti https:// ali http://localhost.")
+        if not _dovoljen_streznik(self.url):
+            raise ValueError("Streznik Chatwoot mora biti https:// ali http:// v domacem omrezju.")
         zahteva = Request(polni,
                           data=telo, method=metoda,
                           headers={"api_access_token": self._skrivnost(), "Content-Type": "application/json",

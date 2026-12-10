@@ -86,7 +86,8 @@ def test_javna_stran_ne_dobi_ikone_iz_domacega_omrezja():
 
 
 @pytest.mark.parametrize("url", ["https://chatwoot.lan", "https://192.168.1.20", "https://localhost:3000",
-                                 "http://localhost:3000", "https://chatwoot.example.test"])
+                                 "http://localhost:3000", "https://chatwoot.example.test",
+                                 "http://192.168.1.1"])
 def test_chatwoot_dovoljeni_naslovi(url):
     with mock.patch("core.sporocila.chatwoot.urlopen", return_value=_Odgovor(b"{}", "application/json")) as u, \
             mock.patch.object(_Odgovor, "read", lambda self, n=-1: self.telo):
@@ -94,7 +95,7 @@ def test_chatwoot_dovoljeni_naslovi(url):
     assert u.called
 
 
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "http://192.168.1.1", "http://chatwoot.example.test"])
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "http://93.184.216.34", "http://chatwoot.example.test"])
 def test_chatwoot_zeton_ne_gre_v_cistopisu(url):
     with mock.patch("core.sporocila.chatwoot.urlopen") as u:
         with pytest.raises(ValueError):
@@ -162,3 +163,40 @@ def test_zeton_ne_gre_s_preusmeritvijo_na_drug_gostitelj(cilj, ostane):
     with mock.patch("socket.getaddrinfo", side_effect=_dns(JAVNI)):
         nova = varen_naslov.VarenSkok().redirect_request(zahteva, None, 302, "Found", {}, cilj)
     assert nova.has_header("Authorization") is ostane
+
+
+def test_chatwoot_http_po_imenu_samo_v_domacem_omrezju():
+    for naslov, sme in ((ZASEBNI, True), (JAVNI, False)):
+        with mock.patch("socket.getaddrinfo", side_effect=_dns(naslov)), \
+                mock.patch("core.sporocila.chatwoot.urlopen", return_value=_Odgovor(b"{}", "application/json")) as u, \
+                mock.patch.object(_Odgovor, "read", lambda self, n=-1: self.telo):
+            klepet = ChatwootAdapter("cw", "http://chatwoot.dom:3000", 1, "zeton")
+            if sme:
+                klepet._api("/x")
+            else:
+                with pytest.raises(ValueError):
+                    klepet._api("/x")
+        assert u.called is sme
+
+
+def test_posredniku_zaupamo_ko_krajevni_dns_ne_pozna_imena():
+    def ni_dns(*a, **k):
+        raise socket.gaierror("brez DNS")
+    with mock.patch("socket.getaddrinfo", side_effect=ni_dns), \
+            mock.patch("urllib.request.proxy_bypass", return_value=False):
+        with mock.patch("urllib.request.getproxies", return_value={}):
+            with pytest.raises(varen_naslov.ZavrnjenNaslov):
+                varen_naslov.preveri_naslov("https://api.example/x")
+        with mock.patch("urllib.request.getproxies", return_value={"https": "http://posrednik:3128"}):
+            assert varen_naslov.preveri_naslov("https://api.example/x")
+            izid = []
+            with mock.patch.object(urllib.request.OpenerDirector, "open", lambda *a, **k: None):
+                varen_naslov.odpri_varno("https://api.example/x", dovoli_domace=None, domace_izid=izid)
+            assert izid == [False]  # nerazreseno ime ne dobi dovoljenja za domace omrezje
+
+
+def test_posrednik_ne_odpre_domacega_naslova():
+    with mock.patch("urllib.request.getproxies", return_value={"https": "http://posrednik:3128"}), \
+            mock.patch("urllib.request.proxy_bypass", return_value=False):
+        with pytest.raises(varen_naslov.ZavrnjenNaslov):
+            varen_naslov.preveri_naslov("https://192.168.1.1/")

@@ -58,6 +58,11 @@ def _privzeta_vrata(deli) -> int:
     return deli.port or (443 if deli.scheme == "https" else 80)
 
 
+def _prek_posrednika(shema: str, gostitelj: str) -> bool:
+    """Ali bo urllib za ta naslov uporabil nastavljeni posrednik (http_proxy, https_proxy)."""
+    return bool(urllib.request.getproxies().get(shema)) and not urllib.request.proxy_bypass(gostitelj)
+
+
 def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostitelji=None) -> tuple:
     """(gostitelj, vrata, naslovi) dovoljenega naslova; naslovi so natanko tisti, ki so bili preverjeni."""
     try:
@@ -76,11 +81,18 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostite
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} ni na seznamu dovoljenih")
     if dovoli_domace is False and _je_lokalno_ime(gostitelj):
         raise ZavrnjenNaslov("krajevno ime ni dovoljeno")
-    naslovi = _naslovi(gostitelj, vrata)
+    # Posredniku zaupamo (lastnik, 10. 12. 2026): ime, ki ga krajevni DNS ne pozna, razresi on.
+    posrednik = _prek_posrednika(deli.scheme, gostitelj)
+    try:
+        naslovi = _naslovi(gostitelj, vrata)
+    except ZavrnjenNaslov:
+        if not posrednik:
+            raise
+        naslovi = []
     domac = bool(naslovi) and all(_ni_javen(n) for n in naslovi)
     if dovoli_domace is None:  # zacetni naslov uporabnika: odloci ista razresitev, ki se pripne
         dovoli_domace = domac
-    if not naslovi or (not dovoli_domace and any(_ni_javen(n) for n in naslovi)):
+    if (not naslovi and not posrednik) or (not dovoli_domace and any(_ni_javen(n) for n in naslovi)):
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v ne-javen naslov")
     if deli.scheme == "http" and not (dovoli_http or domac):
         raise ZavrnjenNaslov("http na javnega gostitelja ni dovoljen")
@@ -168,7 +180,7 @@ def odpri_varno(url: str, *, glave: Optional[dict] = None, timeout: float = 30, 
     naslovi domaci. Odlocitev se doda v ``domace_izid`` se pred povezavo (velja tudi ob napaki strani)."""
     pripeto = _preveri(url, dovoli_http, dovoli_domace, gostitelji)
     if dovoli_domace is None:
-        dovoli_domace = all(_ni_javen(n) for n in pripeto[2])
+        dovoli_domace = bool(pripeto[2]) and all(_ni_javen(n) for n in pripeto[2])
     if domace_izid is not None:
         domace_izid.append(dovoli_domace)
     zahteva = urllib.request.Request(url, headers=dict(glave or {}))
