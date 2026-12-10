@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import safeer_control
-from core import link_daljinec, link_gledalec, link_vnos, link_zaslon, prostori_gledalec
+from core import link_daljinec, link_gledalec, link_vnos, link_zaslon, link_zaslon_profil, prostori_gledalec
 
 JEZIKI = ("sl", "en", "de", "es", "fr", "it")
 Gdk = safeer_control.Gdk
@@ -32,11 +32,16 @@ class Bliznjice(unittest.TestCase):
 
     def test_ctrl_shift_in_alt_posljeta_tipko_ne_crke(self):
         ctrl, shift, alt = (Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.ALT_MASK)
-        for stanje, keyval, crka in ((ctrl | shift, Gdk.KEY_T, "t"), (alt, Gdk.KEY_f, "f"), (ctrl, Gdk.KEY_c, "c")):
+        for stanje, keyval, crka in ((ctrl | shift, Gdk.KEY_T, "t"), (alt, Gdk.KEY_f, "f"), (ctrl, Gdk.KEY_t, "t")):
             # krmilka je spuscena pred crko: crka mora vseeno dobiti spust
             poslano = self._tipke(((keyval, stanje, True), (keyval, 0, False)))
             self.assertEqual(poslano, [{"vrsta": "tipka_dol", "tipka": crka}, {"vrsta": "tipka_gor", "tipka": crka}])
             self.assertIn(crka, link_vnos.TIPKE)
+
+    def test_sam_ctrl_c_ostane_en_dogodek(self):
+        ctrl = Gdk.ModifierType.CONTROL_MASK
+        self.assertEqual(self._tipke(((Gdk.KEY_c, ctrl, True), (Gdk.KEY_c, ctrl, False))),
+                         [{"vrsta": "tipka", "tipka": "kopiraj"}])
 
     def test_navadna_crka_ostane_besedilo(self):
         self.assertEqual(self._tipke(((Gdk.KEY_c, 0, True), (Gdk.KEY_c, 0, False))),
@@ -134,6 +139,40 @@ class Obnova(unittest.TestCase):
             self.assertFalse(self._konec(obvestilo(konec)), konec)
 
 
+class PonovniZahtevek(unittest.TestCase):
+    def test_po_zavrnitvi_ne_ponavlja(self):
+        for koda, pricakovano in (("cas", True), ("ni_naprave", True), ("zajem_pada", False), ("", False)):
+            okno = _okno()
+            okno.control._nova_oddaljena_seja.return_value = {"ok": False, "koda": koda, "message": "m"}
+            napake = []
+            with mock.patch.object(safeer_control.threading, "Thread") as nit, \
+                    mock.patch.object(safeer_control.GLib, "idle_add", side_effect=lambda f, *a: napake.append(a)):
+                safeer_control.OddaljeniGledalec._ponovi(okno)
+                nit.call_args.kwargs["target"]()
+            self.assertEqual(napake, [("m", pricakovano)], koda)
+
+
+class Nvenc(unittest.TestCase):
+    def test_preizkus_odloci_in_brez_kartice_nic_ne_tece(self):
+        klici = []
+
+        def zazeni(ukaz, **_k):
+            klici.append(ukaz)
+            return types.SimpleNamespace(returncode=0 if ukaz[0] == "dela" else 1)
+
+        with mock.patch.dict(link_zaslon._NVENC, clear=True):
+            self.assertFalse(link_zaslon.nvenc_mozen("dela", zazeni, naprava="/ni/take"))
+            self.assertEqual(klici, [])
+            self.assertTrue(link_zaslon.nvenc_mozen("dela", zazeni, naprava="/dev/null"))
+            self.assertFalse(link_zaslon.nvenc_mozen("ne", zazeni, naprava="/dev/null"))
+            self.assertIn("h264_nvenc", klici[0])
+
+    def test_ukaz_zajema(self):
+        u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 60, "24M", None, nvenc=True)
+        self.assertEqual((u[u.index("-c:v") + 1], link_zaslon.kodirnik_ukaza(u, True)), ("h264_nvenc", "h264_nvenc"))
+        self.assertNotIn("libx264", u)
+
+
 class IzbiraSeje(unittest.TestCase):
     def test_gledalec_poslje_kakovost_in_monitor(self):
         lazna = mock.MagicMock()
@@ -144,6 +183,13 @@ class IzbiraSeje(unittest.TestCase):
             safeer_control.SafeerControl._nova_oddaljena_seja(lazna, "n-izbira")
         poslano = lazna.link.ukaz_pocakaj.call_args.args[2]
         self.assertEqual((poslano["quality"], poslano["monitor"]), ("srednja", "HDMI-1"))
+
+    def test_nizja_kakovost_ni_povozena_s_profilom(self):
+        lan = {"vrsta": "ethernet", "hitrost_mbps": 1000}
+        profil = link_zaslon_profil.izberi(False, "ethernet", lan, 1.0, safeer_control.zmoznosti_gledalca("nizka"))
+        self.assertEqual((profil["kodek"], profil["izvorna"]), ("", False))
+        self.assertEqual(link_zaslon_profil.velikost((2560, 1440), profil, (1280, 720)), (1280, 720))
+        self.assertIn("brezizgubno", safeer_control.zmoznosti_gledalca("najvisja"))
 
     def test_gostitelj_prebere_monitor_samo_kot_kratek_niz(self):
         self.assertEqual(link_daljinec._zmoznosti_zaslona({"monitor": "HDMI-1"}), {"monitor": "HDMI-1"})

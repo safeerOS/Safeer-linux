@@ -233,7 +233,7 @@ def zapisi_povzetek(povzetek: dict, pot: Optional[str] = None) -> None:
 
 
 #: Kodirniki v ukazu zajema (ffmpeg -c:v ..., wf-recorder -c ...).
-_KODIRNIKI = ("h264_vaapi", "hevc_vaapi", "libx264rgb", "libx264")
+_KODIRNIKI = ("h264_nvenc", "h264_vaapi", "hevc_vaapi", "libx264rgb", "libx264")
 
 
 def kodirnik_ukaza(ukaz, strojno: bool = False) -> str:
@@ -246,7 +246,7 @@ def kodirnik_ukaza(ukaz, strojno: bool = False) -> str:
 
 def vrsta_kodirnika(kodirnik: str) -> str:
     """'vaapi' (graficna kartica) ali 'x264' (procesor) - kot ga pove glava toka."""
-    return "vaapi" if kodirnik.endswith("_vaapi") else "x264"
+    return "vaapi" if kodirnik.endswith("_vaapi") else "nvenc" if kodirnik.endswith("_nvenc") else "x264"
 
 
 #: Meje locenega zaslona, kadar ga oblikujemo po napravi, ki gleda (tocke; daljsa in krajsa stranica).
@@ -937,6 +937,33 @@ def vaapi_naprava(ffmpeg: Optional[str] = None) -> Optional[str]:
     return None
 
 
+def moznosti_nvenc(bitrate: str) -> List[str]:
+    """H.264 na graficni NVIDIA: brez B-slik in zadrzevanja slik (zivi zaslon), hitrost omejena kot pri x264."""
+    return ["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull", "-zerolatency", "1", "-forced-idr", "1",
+            "-profile:v", "high", "-rc", "cbr", "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", "1M"]
+
+
+#: Izid preizkusa h264_nvenc po ffmpeg.
+_NVENC: Dict[str, bool] = {}
+
+
+def nvenc_mozen(ffmpeg: Optional[str], zazeni: Callable = subprocess.run, naprava: str = "/dev/nvidia0") -> bool:
+    """Ali h264_nvenc res kodira: brez kartice NVIDIA nic ne zazenemo, sicer enkraten kratek preizkus z istimi
+    moznostmi kot zajem - ce spodleti, ostane x264 kot doslej."""
+    if not ffmpeg or not os.path.exists(naprava):
+        return False
+    if ffmpeg not in _NVENC:
+        ukaz = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+                "color=black:size=640x360:rate=30", "-frames:v", "3", "-vf", "format=yuv420p",
+                *moznosti_nvenc("4M"), "-f", "null", "-"]
+        try:
+            r = zazeni(ukaz, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            _NVENC[ffmpeg] = r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _NVENC[ffmpeg] = False
+    return _NVENC[ffmpeg]
+
+
 #: Izid preizkusa hevc_vaapi po (ffmpeg, naprava, sirina, visina).
 _HEVC_MOZEN: Dict[tuple, bool] = {}
 
@@ -1042,7 +1069,7 @@ def ukaz_ffmpeg(display: str, sirina: int, visina: int, izvor_sirina: int, izvor
                 fps: int, bitrate: str, vaapi: Optional[str], ffmpeg: str = "ffmpeg",
                 qp: int = 24, kodek: str = "h264", gop: int = 0, gpu: bool = False,
                 odmik: tuple = (0, 0), vhod: Optional[List[str]] = None, kazalec_v_sliki: bool = True,
-                barve444: bool = False, rob: int = 0, rob_gpu: bool = False) -> List[str]:
+                barve444: bool = False, rob: int = 0, rob_gpu: bool = False, nvenc: bool = False) -> List[str]:
     """Ukaz za zajem in kodiranje. Strojno (VAAPI), ce je mogoce, sicer x264 brez zamika.
 
     `kodek`: "hevc" samo strojno (pri istem kvantizatorju manj bajtov); brez VAAPI vedno H.264.
@@ -1116,6 +1143,8 @@ def ukaz_ffmpeg(display: str, sirina: int, visina: int, izvor_sirina: int, izvor
               # Zivi zaslon: kodirnik ne drzi vec slik hkrati v teku (privzeto 2). Izmerjeno 17. 11. 2026 (H.264, zajem+kodiranje+
               # dekodiranje na istem racunalniku, 60 fps, 3 ponovitve izmenicno): mediana 74-77 ms brez, 58-64 ms z -async_depth 1.
               "-async_depth", "1"]
+    elif nvenc:
+        u += ["-vf", f"{filter_lestvica}format=yuv420p", *moznosti_nvenc(bitrate)]
     else:
         u += ["-vf", f"{filter_lestvica}format=yuv420p",
               "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-profile:v", "high",
@@ -2464,21 +2493,22 @@ class Zaslon:
                 self._vnos = portal_zaslon.VnosPortal(portal)
                 vaapi = vaapi_naprava(self.ffmpeg)
                 self._kodek = izberi_kodek(kodeki, lambda: hevc_mozen(self.ffmpeg, vaapi))
+                nv = {"nvenc": True} if not vaapi and nvenc_mozen(self.ffmpeg) else {}
                 fps = int(k["fps"])
                 vhod = portal_zaslon.vhod_ffmpeg(sirina, visina, fps)
                 # GStreamer sliko pomanjsa ze sam (koncna velikost), ffmpeg samo kodira.
                 ukaz, self._zajem_dodatno = portal_zaslon.ukaz_zajema(
                     portal, sirina, visina, fps,
                     ukaz_ffmpeg("", sirina, visina, sirina, visina, fps, str(k["bitrate"]), vaapi, self.ffmpeg,
-                                int(k["qp"]), kodek=self._kodek, gop=gop, vhod=vhod, **z_robom))
-                self._strojno = bool(vaapi)
+                                int(k["qp"]), kodek=self._kodek, gop=gop, vhod=vhod, **z_robom, **nv))
+                self._strojno = bool(vaapi or nv)
 
                 def sestavi(kodek, raven, _portal=portal):
                     return portal_zaslon.ukaz_zajema(
                         _portal, sirina, visina, int(raven["fps"]),
                         ukaz_ffmpeg("", sirina, visina, sirina, visina, int(raven["fps"]), str(raven["bitrate"]),
                                     vaapi, self.ffmpeg, int(raven["qp"]), kodek=kodek, gop=gop,
-                                    vhod=portal_zaslon.vhod_ffmpeg(sirina, visina, int(raven["fps"])), **z_robom))[0]
+                                    vhod=portal_zaslon.vhod_ffmpeg(sirina, visina, int(raven["fps"])), **z_robom, **nv))[0]
             else:
                 self._cilj = "desktop"
                 self._okolje_zajema = None
@@ -2505,15 +2535,16 @@ class Zaslon:
                 # Rob na graficni (procamp+overlay), ce jo gonilnik zna - sicer procesor (21 s proti 6,8 s CPU / 600 slik).
                 if rob and gpu and rob_gpu_mozen(self.ffmpeg, vaapi):
                     kaz = dict(kaz, rob_gpu=True)
+                nv = {"nvenc": True} if not vaapi and nvenc_mozen(self.ffmpeg) else {}
                 ukaz = ukaz_ffmpeg(display, sirina, visina, izvor[0], izvor[1], int(k["fps"]),
                                    str(k["bitrate"]), vaapi, self.ffmpeg, int(k["qp"]),
-                                   kodek=self._kodek, gop=gop, gpu=gpu, **kaz, **na_monitor, **z_robom)
-                self._strojno = bool(vaapi)
+                                   kodek=self._kodek, gop=gop, gpu=gpu, **kaz, **na_monitor, **z_robom, **nv)
+                self._strojno = bool(vaapi or nv)
 
                 def sestavi(kodek, raven):
                     return ukaz_ffmpeg(display, sirina, visina, izvor[0], izvor[1], int(raven["fps"]),
                                        str(raven["bitrate"]), vaapi, self.ffmpeg, int(raven["qp"]),
-                                       kodek=kodek, gop=gop, gpu=gpu, **kaz, **na_monitor, **z_robom)
+                                       kodek=kodek, gop=gop, gpu=gpu, **kaz, **na_monitor, **z_robom, **nv)
 
                 def po_profilu(profil, raven, kodek):
                     """Ukaz po izmerjenem profilu (link_zaslon_profil): (ukaz, sirina, visina, kodek, barve)."""
@@ -2529,7 +2560,7 @@ class Zaslon:
                     gpu_p = gpu_lestvica_mozna(self.ffmpeg, vaapi)
                     return (ukaz_ffmpeg(display, s, v, izvor[0], izvor[1], fps_p, str(raven["bitrate"]), vaapi,
                                         self.ffmpeg, int(raven["qp"]), kodek=kod, gop=gop, gpu=gpu_p,
-                                        barve444=barve, **kaz, **na_monitor, **z_robom),
+                                        barve444=barve, **kaz, **na_monitor, **z_robom, **nv),
                             s, v, kod, "444" if barve else "420")
                 self._po_profilu = po_profilu
             self._nit = threading.Thread(target=self._streci, args=(posluh, ctx, ukaz, seja_st, sestavi, kms, display),
