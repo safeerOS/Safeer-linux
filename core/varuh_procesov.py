@@ -944,7 +944,7 @@ class Varuh:
 
 
 # ---------------------------------------------------------------------------------------------- obvestilo uporabniku
-def obvesti_uporabnika(naslov: str, besedilo: str) -> bool:
+def obvesti_uporabnika(naslov: str, besedilo: str, nujnost: int = 2) -> bool:
     """Obvestilo namizja brez Gtk: org.freedesktop.Notifications.Notify po vodilu seje (ista pot kot core/obvestila.py
     brez Gio.Application), klic z gdbus - Gio (gi, +MB) v varuhu ne nalagamo. Samo ob obupu (redko), zato subprocess
     tu (leni uvoz). Brez notify-send (pravilo tests/test_obvestila.py): gdbus je del GLib (libglib2.0-bin je v
@@ -955,7 +955,7 @@ def obvesti_uporabnika(naslov: str, besedilo: str) -> bool:
         return False
     ukaz = ["gdbus", "call", "--session", "--timeout", "5", "--dest", "org.freedesktop.Notifications",
             "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
-            "Safeer OS", "0", "safeer-os", naslov, besedilo, "[]", "{'urgency': <byte 2>}", "0"]
+            "Safeer OS", "0", "safeer-os", naslov, besedilo, "[]", "{'urgency': <byte %d>}" % nujnost, "0"]
     try:
         return subprocess.run(ukaz, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               timeout=10).returncode == 0
@@ -970,11 +970,11 @@ ROK_ZAGONA_S = 10
 
 def je_sesutje(koda: int) -> bool:
     """Koda 0 (program z enim primerkom, zaganjalnik) in konec po zelji uporabnika (HUP, INT, KILL, TERM - tudi kot
-    128+signal iz ovoja, npr. flatpak run) niso sesutje."""
+    128+signal iz ovoja, npr. flatpak run) niso sesutje; 126 je uporabnikov preklic gesla (pkexec)."""
     if koda < 0:
         return -koda in (signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE, signal.SIGSYS,
                         signal.SIGTRAP)
-    return koda != 0 and koda - 128 not in (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM)
+    return koda not in (0, 126) and koda - 128 not in (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM)
 
 
 def sporoci_sesutje(vnos: str, koda: int) -> None:
@@ -990,7 +990,7 @@ def sporoci_sesutje(vnos: str, koda: int) -> None:
     except (OSError, KeyError, ValueError, configparser.Error):
         pass
     _dnevnik("program se ni zagnal: %s (koda %d)" % (os.path.basename(vnos), koda))
-    obvesti_uporabnika(BESEDILA[j]["program"] % ime, BESEDILA[j]["program_opis"])
+    obvesti_uporabnika(BESEDILA[j]["program"] % ime, BESEDILA[j]["program_opis"], nujnost=1)
 
 
 def nadzoruj_zagon(ukaz: list) -> int:
@@ -1020,24 +1020,6 @@ def nadzoruj_zagon(ukaz: list) -> int:
     if je_sesutje(koda):
         sporoci_sesutje(vnos, koda)
     return 0
-
-
-def zazeni_z_nadzorom(info, vnos: str, datoteke: list, kontekst, GLib) -> bool:
-    """Kot info.launch(datoteke, kontekst), a s PID programa (pot brez varuha, v procesu Safeer OS z glavno zanko)."""
-    import threading
-    zacetek = time.monotonic()
-
-    def konec(_pid, status):
-        koda = os.waitstatus_to_exitcode(status)
-        if time.monotonic() - zacetek <= ROK_ZAGONA_S and je_sesutje(koda):
-            threading.Thread(target=sporoci_sesutje, args=(vnos, koda), daemon=True).start()   # gdbus ne v glavni niti
-
-    def zagnan(_info, pid, *_a):
-        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, konec)
-
-    uri = [GLib.filename_to_uri(os.path.abspath(str(d)), None) for d in datoteke]
-    return bool(info.launch_uris_as_manager(
-        uri, kontekst, GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.DO_NOT_REAP_CHILD, None, None, zagnan, None))
 
 
 # ---------------------------------------------------------------------------------------------- zagon

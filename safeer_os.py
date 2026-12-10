@@ -5820,7 +5820,7 @@ class SafeerOS(Gtk.Application):
             return False
         kontekst = zasebni_webkit.kontekst_za_zunanje(Gio, Gdk.Display.get_default().get_app_launch_context())
         kontekst.set_timestamp(_cas_dogodka() or Gdk.CURRENT_TIME)
-        return varuh_procesov.zazeni_z_nadzorom(info, pot, datoteke, kontekst, GLib)
+        return bool(info.launch([Gio.File.new_for_path(d) for d in datoteke], kontekst))
 
     def _nedavne(self) -> list:
         izhod = []

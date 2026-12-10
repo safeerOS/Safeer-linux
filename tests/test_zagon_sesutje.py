@@ -3,13 +3,12 @@
 Prava pot: vnos .desktop -> gio launch -> nadzornik varuha; obvestilo ujame lazni gdbus na PATH."""
 import os
 import shutil
-import subprocess
+import signal
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from core import varuh_procesov as vp
 
@@ -102,26 +101,26 @@ class PrekVaruha(_Okolje):
             self.assertTrue(os.path.exists("/proc/%d" % int(f.read())))   # program tece naprej; konca sam
 
 
-@unittest.skipUnless(GIO, "brez gio")
-class BrezVaruha(_Okolje):
-    def zazeni(self, ukaz: str) -> None:
-        from gi.repository import Gio, GLib
-        pot = self.vnos(ukaz)
-        with mock.patch.dict(os.environ, self.okolje):
-            kontekst = Gio.AppLaunchContext()
-            self.assertTrue(vp.zazeni_z_nadzorom(Gio.DesktopAppInfo.new_from_filename(pot), pot, [], kontekst, GLib))
-            zanka, rok = GLib.MainContext.default(), time.monotonic() + 3
-            while time.monotonic() < rok:
-                zanka.iteration(False)
-                time.sleep(0.02)
-
+@unittest.skipUnless(shutil.which("gtk-launch"), "brez gtk-launch")
+class PrekGtkLaunch(_Okolje):
     def test_sesutje(self):
-        self.zazeni("exit 3")
-        self.assertIn("Preizkusni", self.sporoceno())
+        programi = os.path.join(self.mapa, "applications")
+        os.makedirs(programi)
+        shutil.copy(self.vnos("exit 3"), programi)
+        varuh = vp.Varuh.__new__(vp.Varuh)
+        varuh._zunanji_pidi, varuh.dnevnik = set(), lambda _b: None
+        okolje = dict(self.okolje, XDG_DATA_HOME=self.mapa)
+        os.waitpid(varuh._zazeni_uporabnikov(["gtk-launch", "program.desktop"], okolje)["pid"], 0)
+        self.assertIn("program", self.sporoceno())
 
-    def test_zdrav(self):
-        self.zazeni("exit 0")
-        self.assertEqual(self.sporoceno(), "")
+
+class Kode(unittest.TestCase):
+    def test_kaj_je_sesutje(self):
+        """Tudi kode ovojev (flatpak run, snap: 128+signal) in preklic pkexec."""
+        for koda in (1, 3, 127, 134, 139, -signal.SIGSEGV, -signal.SIGABRT):
+            self.assertTrue(vp.je_sesutje(koda), koda)
+        for koda in (0, 126, 129, 130, 137, 143, -signal.SIGTERM, -signal.SIGKILL, -signal.SIGINT):
+            self.assertFalse(vp.je_sesutje(koda), koda)
 
 
 if __name__ == "__main__":
