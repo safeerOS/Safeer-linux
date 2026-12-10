@@ -57,6 +57,31 @@ BESEDILA_KONCA = {
         "fr": "L'écran de l'ordinateur que tu regardes ne peut pas être affiché pour le moment. Sur cet ordinateur, allume et déverrouille l'écran, puis réessaie dans une minute.",
         "it": "Al momento non è possibile mostrare lo schermo del computer che stai guardando. Su quel computer accendi e sblocca lo schermo, poi riprova tra un minuto.",
     },
+    # Ogled zdoma (core/link_neposredno): do naprave brez domacega naslova se pride samo prek Global Linka.
+    "ni_naslova": {
+        "sl": "{ime} zdaj ni dosegljiv neposredno. Za ogled zdoma mora biti Global Link vklopljen, naprava pa v krogu zaupanja.",
+        "en": "{ime} can't be reached directly right now. To view it away from home, Global Link must be on and the device must be in your circle of trust.",
+        "de": "{ime} ist gerade nicht direkt erreichbar. Für den Zugriff von unterwegs muss Global Link eingeschaltet und das Gerät in deinem Vertrauenskreis sein.",
+        "es": "{ime} no está accesible directamente ahora. Para verlo fuera de casa, Global Link debe estar activado y el dispositivo en tu círculo de confianza.",
+        "fr": "{ime} n'est pas joignable directement pour le moment. Pour le voir hors de chez toi, Global Link doit être activé et l'appareil dans ton cercle de confiance.",
+        "it": "{ime} ora non è raggiungibile direttamente. Per vederlo fuori casa, Global Link dev'essere attivo e il dispositivo nella tua cerchia di fiducia.",
+    },
+    "posodobi_zdoma": {
+        "sl": "Za ogled zdoma posodobi Safeer na napravi {ime}.",
+        "en": "To view it away from home, update Safeer on {ime}.",
+        "de": "Für den Zugriff von unterwegs aktualisiere Safeer auf {ime}.",
+        "es": "Para verlo fuera de casa, actualiza Safeer en {ime}.",
+        "fr": "Pour le voir hors de chez toi, mets à jour Safeer sur {ime}.",
+        "it": "Per vederlo fuori casa, aggiorna Safeer su {ime}.",
+    },
+    "ni_poti": {
+        "sl": "Naprave ni bilo mogoče doseči ne neposredno ne prek Global Linka.",
+        "en": "The device could not be reached, neither directly nor through Global Link.",
+        "de": "Das Gerät war weder direkt noch über Global Link erreichbar.",
+        "es": "No se pudo acceder al dispositivo, ni directamente ni a través de Global Link.",
+        "fr": "Impossible de joindre l'appareil, ni directement ni par Global Link.",
+        "it": "Impossibile raggiungere il dispositivo, né direttamente né tramite Global Link.",
+    },
 }
 
 
@@ -83,6 +108,10 @@ ROK_VNOSA_S = 3.0
 #: `screen.start` caka 30 s; stirje poskusi po 4 s se izidejo z rezervo.
 NAJVEC_KANDIDATOV = 4
 CAS_KANDIDATA_S = 4.0
+#: Kadar obstaja tudi pot prek Huba naprave (Global Link), neposredni naslovi dobijo manj (stirje se izidejo v 10 s),
+#: pot prek Huba pa 12 s (kot Android TV) - skupaj pod 30 s, kolikor racunalnik caka gledalca.
+CAS_NEPOSREDNE_Z_REZERVO_S = 2.5
+CAS_HUBA_S = 12.0
 
 
 #: Video ponori po vrsti: gtk4paintablesink (paket gstreamer1.0-gtk4) slike rise v oknu GTK4, appsink (vedno ob appsrc)
@@ -327,7 +356,13 @@ class Glava:
 class Gledalec:
     """Ena TLS seja oddaljenega zaslona."""
 
-    def __init__(self, naslov: str, seja: dict, cas_povezave: float = 8.0) -> None:
+    def __init__(self, naslov: str, seja: dict, cas_povezave: float = 8.0,
+                 vrata_huba: Optional[Callable[[], int]] = None, jezik: str = "sl") -> None:
+        """`vrata_huba`: krajevna vrata (127.0.0.1) do Huba te naprave prek Global Linka; None = te poti ni."""
+        self.vrata_huba = vrata_huba
+        self.jezik = jezik
+        #: Naslov iz seznama naprav je pravi domaci naslov: potem gre neposredna pot pred Hubom.
+        self.neposredni_prvi = bool(str(naslov or "").strip()) and not str(naslov).strip().startswith("127.")
         self.seja = razcleni_odgovor(seja)
         #: Naslovi, ki jih povezi() poskusi po vrsti; `naslov` je po povezavi tisti, ki je uspel.
         self.kandidati = kandidati_naslovov(naslov, self.seja.get("hosts"))
@@ -349,10 +384,10 @@ class Gledalec:
             raise NapakaGledalca("Streznik ni vrnil veljavne glave.")
         return bytes(zbrano)
 
-    def _odpri(self, naslov: str, cas: float):
+    def _odpri(self, naslov: str, cas: float, vrata: Optional[int] = None):
         """TCP in TLS do enega naslova; vrne povezavo samo, ce se odtis potrdila ujema z odtisom seje. Zeton
         gre na pot sele po tem - naprava na napacnem naslovu ga ne vidi."""
-        surova = socket.create_connection((naslov, self.seja["port"]), cas)
+        surova = socket.create_connection((naslov, vrata or self.seja["port"]), cas)
         varna = None
         try:
             surova.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -379,29 +414,67 @@ class Gledalec:
                 print("[Gledalec] zapiranje povezave:", type(e).__name__, flush=True)
             raise
 
+    def _odpri_prek_huba(self, vrata_huba: Callable[[], int]):
+        """Pot zdoma: Hub naprave povezavo preda seji zaslona (core/link_hub_streznik._namizje; isto kot Android TV).
+        Hub ima isto potrdilo kot seja, zato velja isti pripet odtis; zeton gre na pot sele po njem."""
+        zeton = self.seja["token"]
+        if not all("!" <= z <= "~" for z in zeton):          # presledek ali nova vrstica bi bila druga glava
+            raise NapakaGledalca("Odgovor naprave nima veljavne seje zaslona.")
+        vrata = int(vrata_huba())
+        surova, varna = self._odpri("127.0.0.1", CAS_HUBA_S, vrata)
+        try:
+            varna.settimeout(CAS_HUBA_S)
+            varna.sendall(("GET /cast/desktop HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: safeer-desktop\r\n"
+                           "Connection: Upgrade\r\nX-Safeer-Desktop: %s\r\n\r\n" % (vrata, zeton)).encode("ascii"))
+            stanje = self._vrstica(varna)
+            # Glavo odgovora preberemo do prazne vrstice in niti bajta vec: za njo je ze pretok seje.
+            for _ in range(32):
+                if self._vrstica(varna) == b"\r":
+                    break
+            else:
+                raise NapakaGledalca(sporocilo_konca(self.jezik, "ni_poti"))
+            if not stanje.startswith(b"HTTP/1.1 101 "):
+                raise NapakaGledalca(sporocilo_konca(self.jezik, "ni_poti"))
+            varna.settimeout(self.cas_povezave)
+        except Exception:
+            varna.close()
+            raise
+        return surova, varna
+
     def povezi(self) -> Glava:
-        if not self.kandidati:
+        # Pot prek Huba samo, ce jo racunalnik potrdi v odgovoru na screen.start (starejsi Safeer polja nima).
+        hub = self.vrata_huba if self.seja.get("relay") is True else None
+        if not self.kandidati and hub is None:
             raise NapakaGledalca("Naprava nima omreznega naslova.")
         # En naslov dobi ves cas; vec naslovov si ga razdeli, da napacen prvi ne porabi cakanja naprave.
         cas = self.cas_povezave if len(self.kandidati) == 1 else min(self.cas_povezave, CAS_KANDIDATA_S)
+        poti: list = list(self.kandidati)
+        if hub is not None:
+            cas = CAS_NEPOSREDNE_Z_REZERVO_S
+            poti.insert(len(poti) if self.neposredni_prvi else 0, None)          # None = prek Huba
         surova = varna = None
         zadnja: Optional[Exception] = None
-        for naslov in self.kandidati:
+        prek_huba = False
+        for naslov in poti:
             try:
-                surova, varna = self._odpri(naslov, cas)
+                surova, varna = self._odpri_prek_huba(hub) if naslov is None else self._odpri(naslov, cas)
             except NapakaGledalca as e:
                 zadnja = e                  # na tem naslovu je druga naprava (drug odtis): naslednji
                 continue
             except (OSError, ValueError):
                 # Uporabnik naj vidi razumljiv stavek, ne sistemske napake ("timed out", "[Errno 113] ...").
-                zadnja = NapakaGledalca("Naprave ni bilo mogoče doseči. Preveri, ali sta obe napravi v istem omrežju.")
+                zadnja = NapakaGledalca(
+                    "Naprave ni bilo mogoče doseči. Preveri, ali sta obe napravi v istem omrežju."
+                    if hub is None else sporocilo_konca(self.jezik, "ni_poti"))
                 continue
-            self.naslov = naslov
+            prek_huba = naslov is None
+            self.naslov = "127.0.0.1" if prek_huba else naslov
             break
         if varna is None:
             raise zadnja or NapakaGledalca("Naprava nima omreznega naslova.")
         try:
-            varna.sendall(("SAFEER-ZASLON " + self.seja["token"] + "\n").encode("utf-8"))
+            if not prek_huba:                       # Hubu smo zeton ze dali v zahtevi
+                varna.sendall(("SAFEER-ZASLON " + self.seja["token"] + "\n").encode("utf-8"))
             podatki = json.loads(self._vrstica(varna).decode("utf-8"))
             if not isinstance(podatki, dict):
                 raise ValueError

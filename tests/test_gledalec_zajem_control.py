@@ -15,7 +15,7 @@ JEZIKI = ("sl", "en", "de", "es", "fr", "it")
 class _Gledalec:
     """Nadomestek core.link_gledalec.Gledalec: povezava uspe, nato pride obvestilo o koncu zajema."""
 
-    def __init__(self, _naslov, _seja):
+    def __init__(self, _naslov, _seja, **_k):
         pass
 
     def povezi(self):

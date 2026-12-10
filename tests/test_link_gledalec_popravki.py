@@ -60,7 +60,7 @@ class Zvok(unittest.TestCase):
         zvok = mock.MagicMock()
 
         class _Gledalec:
-            def __init__(self, *_a):
+            def __init__(self, *_a, **_k):
                 pass
 
             def povezi(self):
@@ -109,7 +109,7 @@ class Obnova(unittest.TestCase):
 
     def _konec(self, okvirji):
         class _Gledalec:
-            def __init__(self, *_a):
+            def __init__(self, *_a, **_k):
                 pass
 
             def povezi(self):
