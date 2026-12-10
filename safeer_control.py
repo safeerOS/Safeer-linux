@@ -669,6 +669,11 @@ class _VrsticaGledalca:
         self._esc_cas = 0
         self._skrij_cas = 0
         self._napis_cas = 0
+        #: Zaslon racunalnika: prilepljeno besedilo gre po kosih, z napredkom in preklicem (pg.kosi_besedila).
+        self.po_kosih = False
+        self._kosi: list = []
+        self._vseh_kosov = 0
+        self._lepi_cas = 0
         self.razkrij = Gtk.Revealer()
         self.razkrij.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.razkrij.set_halign(Gtk.Align.CENTER)
@@ -687,6 +692,8 @@ class _VrsticaGledalca:
         prilepi = Gtk.Button(label=self.t("prilepi"))
         prilepi.set_tooltip_text(self.t("prilepi_namig"))
         prilepi.connect("clicked", lambda *_a: self.prilepi())
+        self.gumb_prilepi = prilepi
+        self.skatla = skatla
         skatla.append(prilepi)
         zapri = Gtk.Button(label=self.t("zapri"))
         zapri.connect("clicked", lambda *_a: okno.close())
@@ -739,6 +746,10 @@ class _VrsticaGledalca:
 
     def _skrij(self) -> bool:
         self._skrij_cas = 0
+        izbrano = self.okno.get_focus()
+        if isinstance(izbrano, Gtk.Widget) and izbrano.is_ancestor(self.razkrij):
+            self.pokazi()                    # izbira v vrstici (tipkovnica, odprt seznam): ne skrij pod prsti
+            return False
         if self.okno.is_fullscreen():
             self.razkrij.set_reveal_child(False)
         return False
@@ -759,6 +770,37 @@ class _VrsticaGledalca:
             self.napis.set_text(self.ime)
             return False
         self._napis_cas = GLib.timeout_add(4000, nazaj)
+        return False
+
+    def dodaj_izbiro(self, opis: str, imena: list, izbran: int, ob_izbiri) -> None:
+        """Spustni seznam v vrstici (kakovost, monitor): dosegljiv s tipkovnico (Tab, presledek, puscice)."""
+        seznam = Gtk.DropDown.new_from_strings(imena)
+        seznam.set_selected(izbran)
+        seznam.set_tooltip_text(opis)
+        seznam.update_property([Gtk.AccessibleProperty.LABEL], [opis])
+        seznam.connect("notify::selected", lambda s, _p: ob_izbiri(s.get_selected()))
+        self.skatla.insert_child_after(seznam, self.gumb_prilepi)
+
+    def preklici_lepljenje(self) -> None:
+        if self._lepi_cas:
+            GLib.source_remove(self._lepi_cas)
+            self._lepi_cas = 0
+        self._kosi = []
+        self.gumb_prilepi.set_label(self.t("prilepi"))
+
+    def _lepi_naslednji(self) -> bool:
+        self._lepi_cas = 0
+        if not self._kosi:
+            return False
+        kos = self._kosi.pop(0)
+        self.ob_besedilu(kos)
+        if self._kosi:
+            self.gumb_prilepi.set_label(self.t("preklici"))
+            self.sporoci(self.t("lepim", n=100 * (self._vseh_kosov - len(self._kosi)) // self._vseh_kosov))
+            self._lepi_cas = GLib.timeout_add(int(len(kos) * self.pg.ZNAK_S * 1000) + 50, self._lepi_naslednji)
+        else:
+            self.gumb_prilepi.set_label(self.t("prilepi"))
+            self.sporoci(self.t("prilepljeno"))
         return False
 
     def _prostori(self):
@@ -802,6 +844,10 @@ class _VrsticaGledalca:
 
     def prilepi(self) -> None:
         """Besedilo iz odlozisca TEGA racunalnika natipka na napravi (vnos »besedilo« / input.text)."""
+        if self._lepi_cas:                   # drugi pritisk med lepljenjem: preklic
+            self.preklici_lepljenje()
+            self.sporoci(self.t("preklicano"))
+            return
         odlozisce = self.okno.get_clipboard()
 
         def konec(o, rezultat) -> None:
@@ -811,6 +857,12 @@ class _VrsticaGledalca:
                 besedilo = None
             if not besedilo:
                 self.sporoci(self.t("prazno"))
+                return
+            if self.po_kosih:
+                self.preklici_lepljenje()
+                self._kosi = self.pg.kosi_besedila(besedilo)
+                self._vseh_kosov = len(self._kosi)
+                self._lepi_naslednji()
                 return
             self.ob_besedilu(besedilo[:self.pg.NAJVEC_BESEDILA])
             self.sporoci(self.t("prilepljeno"))
@@ -889,6 +941,7 @@ class OddaljeniGledalec(Gtk.Window):
             ob_datotekah=lambda poti: (control.link.poslji_datoteke(self.id_naprave, poti, obvesti=True)
                                        if getattr(control, "link", None) is not None else {"ok": False}),
             id_naprave=lambda: self.id_naprave)
+        self.vrstica.po_kosih = True
         if celo:
             self.fullscreen()
 
@@ -1270,6 +1323,7 @@ class OddaljeniGledalec(Gtk.Window):
         if self.zaprto:
             return
         self.zaprto = True
+        self.vrstica.preklici_lepljenje()
         self._ustavi_pretok()
         if self.control._oddaljeni_gledalec is self:
             self.control._oddaljeni_gledalec = None
