@@ -632,9 +632,23 @@ def stanje_qr(ws_naslov: str, prijava: dict, device_id: str) -> Tuple[Optional[s
     if koda != 200:
         return None, "povezava_ni_uspela"
     zeton = odgovor.get("token")
-    if odgovor.get("approved") and isinstance(zeton, str) and zeton:
+    if odgovor.get("approved") and isinstance(zeton, str) and zeton and _zaupa_zetonu(prijava, odgovor):
         return zeton, ""
     return None, "caka"
+
+
+def _zaupa_zetonu(prijava: dict, odgovor: dict) -> bool:
+    """Lazno sredisce lahko sporoci »odobreno«: verjamemo le z dokazom 6-mestne kode (SPAKE2) ali skrivnosti iz QR."""
+    import hashlib
+    import hmac
+    izziv = prijava.get("izziv")
+    if izziv and izziv.preverjeno:
+        return True
+    skrivnost = str(prijava.get("skrivnost") or "")
+    if not skrivnost:
+        return False
+    dokaz = hmac.new(skrivnost.encode("utf-8"), str(prijava.get("odtis") or "").encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(dokaz.encode(), str(odgovor.get("qr_dokaz") or "").encode("utf-8"))
 
 
 def ima_odprto_kodo(ws_naslov: str) -> Optional[bool]:

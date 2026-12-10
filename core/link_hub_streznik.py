@@ -386,6 +386,13 @@ def _omeji_na_napravo(zapisi: dict, device_id: str, najvec: Optional[int] = None
     for k in njeni[:max(0, len(njeni) - najvec + 1)]:
         zapisi.pop(k, None)
 
+def _qr_dokaz(skrivnost: str, odtis: str) -> str:
+    """HMAC-SHA256(skrivnost iz QR, odtis potrdila) v hex - enako kot TV in Mobile."""
+    import hashlib
+    import hmac
+    return hmac.new(skrivnost.encode("utf-8"), odtis.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 class Hub:
     """Register naprav in usmerjanje sporocil. Brez omrezja - to je HubStreznik.
 
@@ -886,6 +893,7 @@ class Hub:
                 "ca": b"",
                 "cakanje": None,
                 "dokazal": False,
+                "qr_dokaz": "",
                 "poll_secret": poll_secret,
                 "nastala": self.ura(),
                 "token": None,
@@ -993,6 +1001,10 @@ class Hub:
                 return None, napaka
             if p["device_id"] == odobril_device_id:
                 return None, "ista_naprava"
+            # Pot s kodo ima dokaz ze v SPAKE2; po poti QR ga damo iz skrivnosti, ki jo zdaj prvic vidimo (hranimo
+            # le njen SHA-256, zato ga lazno sredisce ne more narediti).
+            if po_kodi is None and not p["qr_dokaz"]:
+                p["qr_dokaz"] = _qr_dokaz(skrivnost, self.odtis)
             if not p["token"] and self._id_ze_v_krogu(p["device_id"]):
                 self._qr_prijave.pop(qr_id, None)
                 return None, "id_zaseden"
@@ -1002,6 +1014,13 @@ class Hub:
                 p["approved"] = True
                 p["odobril"] = odobril_device_id
             return {"device_id": p["device_id"], "name": p["name"], "platform": p["platform"]}, None
+
+    def qr_dokaz_za(self, qr_id: str, device_id: str, poll_secret: str) -> str:
+        with self._zaklep:
+            p = self._qr_prijave.get((qr_id or "").strip())
+            if not p or p["device_id"] != device_id or not link_hub_deljenje.varno_enako(p["poll_secret"], poll_secret):
+                return ""
+            return p["qr_dokaz"]
 
     def prevzemi_qr(self, qr_id: str, device_id: str, poll_secret: str) -> tuple:
         with self._zaklep:
@@ -3375,6 +3394,9 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             return
         if pot == "/cast/pair/qr/status":
             telo = self._telo()
+            # Pred prevzemom: ta prijavo z zetonom odstrani.
+            dokaz = self._hub.qr_dokaz_za(str(telo.get("qr_id") or ""), str(telo.get("device_id") or ""),
+                                          str(telo.get("poll_secret") or ""))
             stanje, zeton = self._hub.prevzemi_qr(str(telo.get("qr_id") or ""),
                                                   str(telo.get("device_id") or ""),
                                                   str(telo.get("poll_secret") or ""))
@@ -3391,6 +3413,8 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
                 izid["token"] = zeton
                 izid["hub_id"] = IDENTITETA_HUBA
                 izid["fp"] = self._hub.odtis
+                if dokaz:
+                    izid["qr_dokaz"] = dokaz
             self._odgovori(200, izid)
             return
         if pot == "/cast/pair/qr/cancel":

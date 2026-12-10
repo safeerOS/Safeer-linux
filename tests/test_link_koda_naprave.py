@@ -5,6 +5,7 @@ kode). Clan Linka jo vpise v »Vpiši kodo z druge naprave« in s tem napravo do
 omejitev ugibanja, stari odjemalci brez kode), odjemalec (link_hub.zacni_qr, odobri_kodo).
 """
 import hashlib
+import hmac
 import shutil
 import tempfile
 import threading
@@ -243,6 +244,43 @@ class OdjemalecIzziv(unittest.TestCase):
             self.assertIsNone(izziv.odgovor(pa.hex(), ca.hex()))
         self.assertTrue(izziv.prevec)
         self.assertFalse(izziv.preverjeno)
+
+
+class DokazQr(unittest.TestCase):
+    """Pot QR: sredisce ob zetonu dokaze, da pozna skrivnost iz QR (kot TV e45e8ffe); brez dokaza zetona ni."""
+
+    @classmethod
+    def setUpClass(cls):
+        (cls.streznik,), cls.pospravi = _zacasni_hubi(1)
+        cls.naslov = "wss://127.0.0.1:%d%s" % (cls.streznik.vrata, link_hub_streznik.POT_WS)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pospravi()
+
+    def test_qr_od_zacetka_do_zetona_z_dokazom(self):
+        prijava = link_hub.zacni_qr(self.naslov, "n-qr-pc", "PC", "linux")
+        hub = self.streznik.hub
+        self.assertIsNone(hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon")[1])
+        odgovori, prava = [], link_hub._zahteva
+
+        def zahteva(*a, **k):
+            odgovori.append(prava(*a, **k))
+            return odgovori[-1]
+        with mock.patch.object(link_hub, "_zahteva", zahteva):
+            zeton, razlog = link_hub.stanje_qr(self.naslov, prijava, "n-qr-pc")
+        self.assertTrue(zeton, razlog)
+        # Enak izracun kot TV in Mobile: kljuc je skrivnost iz QR, sporocilo odtis (male crke).
+        self.assertEqual(odgovori[-1][1].get("qr_dokaz"),
+                         hmac.new(prijava["skrivnost"].encode(), self.streznik.odtis.lower().encode(),
+                                  hashlib.sha256).hexdigest())
+
+    def test_zeton_brez_veljavnega_dokaza_zavrnjen(self):
+        prijava = {"qr_id": "q", "prevzem": "p" * 24, "odtis": "f" * 64, "skrivnost": "s" * 32}
+        for dodatno in ({}, {"qr_dokaz": "0" * 64}, {"qr_dokaz": "ž"}):
+            odgovor = dict({"approved": True, "token": "saf_lazni"}, **dodatno)
+            with mock.patch.object(link_hub.link_tls, "zahteva", lambda *a, **k: (200, odgovor, "")):
+                self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, "caka"), dodatno)
 
 
 class VecHubov(unittest.TestCase):
