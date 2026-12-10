@@ -202,8 +202,8 @@ def _v_ozjem_krogu(id_naprave: str) -> bool:
         return bool(link_dostop.zmoznosti(str(id_naprave or "")))
     except Exception:  # noqa: BLE001
         return False
-from core.link_gledalec import (Gledalec, OKVIR_OBVESTILO, OKVIR_SLIKA,  # noqa: E402
-                                izberi_ponor, niz_cevovoda, bliznjicna_tipka, preslikaj_tipko,
+from core.link_gledalec import (Gledalec, OKVIR_OBVESTILO, OKVIR_SLIKA, OKVIR_ZVOK,  # noqa: E402
+                                izberi_ponor, niz_cevovoda, niz_zvoka, bliznjicna_tipka, preslikaj_tipko,
                                 preslikaj_tocko, sporocilo_konca)
 from core.safeer_link import SafeerLink, _js_vrednost, _obmocje_zaslona, _vprasaj  # noqa: E402
 pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom (v procesu Safeer OS je ze nastavljeno)
@@ -852,6 +852,7 @@ class OddaljeniGledalec(Gtk.Window):
         self.zaprto = False
         self.prejsnja_tocka = None
         self._crke_dol: set = set()
+        self.zvocna_cev = None
         self.sirina_slike = 1920
         self.visina_slike = 1080
         self._slika = None              # zadnja slika iz appsink (sirina, visina, bajti), ki caka na glavno nit
@@ -987,6 +988,20 @@ class OddaljeniGledalec(Gtk.Window):
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("GStreamer cevovoda ni mogel zagnati.")
 
+    def _pripravi_zvok(self, glava_zvok):
+        """Zvok racunalnika (okviri 2): svoj cevovod, da okvara zvoka ne ustavi slike. None: zvoka ni."""
+        niz = niz_zvoka(glava_zvok)
+        if niz is None or self.Gst is None:
+            return None
+        try:
+            cev = self.Gst.parse_launch(niz)
+            cev.set_state(self.Gst.State.PLAYING)
+        except Exception as e:  # noqa: BLE001 - brez zvocnega izhoda slika tece naprej
+            print("[SafeerControl] zvok oddaljenega zaslona ni na voljo:", e)
+            return None
+        self.zvocna_cev = cev
+        return cev.get_by_name("zvok")
+
     def _nova_slika(self, ponor):
         """Nit GStreamerja: zadnjo sliko shranimo, narise jo glavna nit (najvec ena caka, starejse odpadejo)."""
         Gst = self.Gst
@@ -1041,9 +1056,16 @@ class OddaljeniGledalec(Gtk.Window):
                 self.sirina_slike, self.visina_slike = glava.sirina, glava.visina
                 self._glava = dict(glava.podatki or {})
                 GLib.idle_add(self._povezano)
+                zvok = self._pripravi_zvok(self._glava.get("zvok"))
                 for vrsta, telo in gledalec.okvirji():
                     if self.zaprto or self.gledalec is not gledalec:
                         break
+                    if vrsta == OKVIR_ZVOK:
+                        if zvok is not None:
+                            medpomnilnik = self.Gst.Buffer.new_allocate(None, len(telo), None)
+                            medpomnilnik.fill(0, telo)
+                            zvok.emit("push-buffer", medpomnilnik)
+                        continue
                     if vrsta == OKVIR_SLIKA:
                         medpomnilnik = self.Gst.Buffer.new_allocate(None, len(telo), None)
                         medpomnilnik.fill(0, telo)
@@ -1118,6 +1140,9 @@ class OddaljeniGledalec(Gtk.Window):
         gledalec, self.gledalec = self.gledalec, None
         if gledalec is not None:
             gledalec.zapri()
+        zvocna, self.zvocna_cev = self.zvocna_cev, None
+        if zvocna is not None:
+            zvocna.set_state(self.Gst.State.NULL)
         if self.pipeline is not None and self.Gst is not None:
             self.pipeline.set_state(self.Gst.State.NULL)
             self.pipeline = None

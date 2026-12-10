@@ -256,6 +256,20 @@ def bliznjicna_tipka(znak: str, dol: bool, ctrl_alt_super: bool, drzane: set) ->
     return None
 
 
+def niz_zvoka(glava_zvok) -> Optional[str]:
+    """Cevovod GStreamer za zvok racunalnika iz glave toka ({"hz", "kanali", "oblika": "s16le"}); None, ce ga ni.
+    Vrsta z iztekanjem starega drzi zamik pod 0,2 s."""
+    if not isinstance(glava_zvok, dict) or glava_zvok.get("oblika") != "s16le":
+        return None
+    hz, kanali = glava_zvok.get("hz"), glava_zvok.get("kanali")
+    if type(hz) is not int or type(kanali) is not int or not 8000 <= hz <= 192000 or kanali not in (1, 2):
+        return None
+    return ("appsrc name=zvok is-live=true format=time do-timestamp=true block=false "
+            f'caps="audio/x-raw,format=S16LE,rate={hz},channels={kanali},layout=interleaved" '
+            "! queue leaky=downstream max-size-time=200000000 max-size-buffers=0 max-size-bytes=0 "
+            "! audioconvert ! audioresample ! autoaudiosink sync=false")
+
+
 @dataclass
 class Glava:
     sirina: int
@@ -412,5 +426,5 @@ class Gledalec:
 
 
 __all__ = ["Gledalec", "Glava", "NapakaGledalca", "RazclenjevalnikOkvirjev", "razcleni_odgovor",
-           "izberi_ponor", "niz_cevovoda", "bliznjicna_tipka", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
+           "izberi_ponor", "niz_cevovoda", "niz_zvoka", "bliznjicna_tipka", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
            "OKVIR_SLIKA", "OKVIR_ZVOK", "OKVIR_OBVESTILO"]
