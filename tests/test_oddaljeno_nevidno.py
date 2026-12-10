@@ -1,6 +1,7 @@
 """Programi in datoteke z druge naprave samo na locenem zaslonu (lastnik, 13. 10. 2026): uporabnik za racunalnikom,
 iz katerega crpamo, tega ne opazi. Brez locenega zaslona racunalnik zavrne - nikoli ne odpre na svojem zaslonu."""
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -52,7 +53,7 @@ class Nevidno(unittest.TestCase):
             d, drugi = _Datoteke(f.name), _Drugi()
             r = self._izvedi("files.open_locen", {"id": "d1"}, datoteke=d, programi=_Programi(drugi))
             self.assertTrue(r["ok"])
-            self.assertEqual(drugi.zagnano, [["xdg-open", f.name]])
+            self.assertEqual(drugi.zagnano, [[shutil.which("xdg-open"), f.name]])
             self.assertEqual(d.odprto, [])          # nikoli na zaslonu uporabnika
 
     def test_brez_locenega_zaslona_zavrne(self):

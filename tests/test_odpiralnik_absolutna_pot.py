@@ -245,6 +245,23 @@ class TestPlayerctl(NadzorovanPath):
         zagon.assert_not_called()
 
 
+class TestPregled(NadzorovanPath):
+    def test_ukazi_predvajalniku_z_absolutno_potjo(self):
+        with mock.patch("subprocess.run") as zagon:
+            zagon.return_value = subprocess.CompletedProcess(args=[], returncode=0)
+            self.assertTrue(os_media.ukaz("naprej"))
+        self.assertEqual(zagon.call_args[0][0], [self.playerctl, "--ignore-player=safeer", "next"])
+
+    def test_simbolna_povezava_ohrani_ime_s_koncnico(self):
+        cilj = os.path.join(self.mapa, "vsebina-brez-koncnice")
+        Path(cilj).write_bytes(b"x")
+        povezava = os.path.join(self.mapa, "povezava.mp4")
+        os.symlink(cilj, povezava)
+        with mock.patch.object(varuh_procesov, "zazeni_program", return_value=123) as varuh:
+            self.assertTrue(os_media.odpri(povezava))
+        self.assertEqual(varuh.call_args[0][0][-1], povezava)
+
+
 class TestSwayCitiranje(unittest.TestCase):
     """Citiranje v swaymsg exec se ne sme spremeniti: imena z vejico, podpičjem
     in enojnim narekovajem morajo priti skozi lupino nespremenjena."""

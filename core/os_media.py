@@ -6989,7 +6989,7 @@ def odpri(pot: str) -> bool:
         return False
     # Odpiralnik se razresi v absolutno pot po PATH (core/gostitelj.orodje; v Flatpaku ovoj na gostitelju):
     # gole ime bi varuh/Popen iskala po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
-    pot = str(path.resolve())
+    pot = os.path.abspath(path)           # brez resolve(): simbolna povezava ohrani ime in koncnico
     try:
         from core import gostitelj as _gost, varuh_procesov, zasebni_webkit  # sistemski predvajalnik brez nasih zasebnih poti v okolju
         ukazi = []
@@ -7059,6 +7059,10 @@ def ukaz(ime: str) -> bool:
     if not command:
         return False
     try:
-        return subprocess.run(["playerctl", "--ignore-player=safeer", command], timeout=1.5, check=False).returncode == 0
+        from core import gostitelj as _gost
+        pot = _gost.orodje("playerctl")
+        if pot is None:
+            return False
+        return subprocess.run([pot, "--ignore-player=safeer", command], timeout=1.5, check=False).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
