@@ -341,7 +341,8 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 # Odpiralnik se razresi v absolutno pot po PATH (v Flatpaku ovoj na gostitelju): gole ime bi
                 # lupina v swaymsg exec iskala po svojem PATH (core/gostitelj.orodje()).
                 from core import gostitelj as _gost
-                odpiralnik = _gost.orodje("xdg-open")
+                # Flatpak: ukaz izvede sway NA GOSTITELJU, kjer /app/host-bin ne obstaja - tam golo ime.
+                odpiralnik = "xdg-open" if _gost.v_flatpaku() else _gost.orodje("xdg-open")
                 if not pot:
                     koncaj(izid(False, "Te datoteke ni mogoče odpreti", koda="ni_datoteke"))
                 elif _nevarna_za_odpiranje(pot):

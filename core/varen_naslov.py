@@ -70,6 +70,8 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostite
         raise ZavrnjenNaslov(f"shema {deli.scheme!r} ni dovoljena (samo http(s))")
     if not gostitelj or deli.username or deli.password:
         raise ZavrnjenNaslov("naslov brez gostitelja ali s poverilnicami ni dovoljen")
+    if "%" in gostitelj and ":" not in gostitelj:  # urllib %XX odkodira: povezal bi se na drugo ime od preverjenega
+        raise ZavrnjenNaslov("odstotni zapis v imenu gostitelja ni dovoljen")
     if gostitelji is not None and not any(gostitelj == k[1:] or gostitelj.endswith(k) for k in gostitelji):
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} ni na seznamu dovoljenih")
     if dovoli_domace is False and _je_lokalno_ime(gostitelj):
@@ -135,10 +137,14 @@ def _pripeta_povezava(osnova, req):
     """Razred povezave za to zahtevo: samo na naslove iz _preveri."""
     pripeto = getattr(req, "_varen_pripeto", None)
 
+    posrednik = req.has_proxy() or getattr(req, "_tunnel_host", None)
+
     class Povezava(osnova):
         def __init__(self, *a, **k):
             super().__init__(*a, **k)
-            if pripeto and (str(self.host).lower(), self.port) == pripeto[:2]:
+            if pripeto and not posrednik:
+                if (str(self.host).lower(), self.port) != pripeto[:2]:
+                    raise ZavrnjenNaslov(f"povezava na {self.host} ni na preverjenega gostitelja {pripeto[0]}")
                 self._create_connection = _odpiralec_naslovov(pripeto[2])
     return Povezava
 

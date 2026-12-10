@@ -58,6 +58,14 @@ class Nevidno(unittest.TestCase):
             self.assertEqual(drugi.zagnano, [["/usr/bin/xdg-open", f.name]])
             self.assertEqual(d.odprto, [])          # nikoli na zaslonu uporabnika
 
+    def test_flatpak_sway_na_gostitelju_dobi_golo_ime(self):
+        with tempfile.NamedTemporaryFile(suffix=".txt") as f:
+            drugi = _Drugi()
+            with mock.patch("core.gostitelj.v_flatpaku", return_value=True), \
+                    mock.patch("core.gostitelj.orodje", return_value="/app/host-bin/xdg-open"):
+                self._izvedi("files.open_locen", {"id": "d1"}, datoteke=_Datoteke(f.name), programi=_Programi(drugi))
+            self.assertEqual(drugi.zagnano, [["xdg-open", f.name]])
+
     def test_brez_locenega_zaslona_zavrne(self):
         with tempfile.NamedTemporaryFile(suffix=".txt") as f:
             d = _Datoteke(f.name)
