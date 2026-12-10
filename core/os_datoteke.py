@@ -12,12 +12,13 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.parse
 from collections import deque
 from typing import List, Optional
 
-from core import zasebni_webkit
+from core import os_knjiznica, zasebni_webkit
 from core.iskalni_kljuc import kljuc as kljuc_imena  # isti kljuc kot zapiski in medijska knjiznica
 
 NAJVEC_V_MAPI = 5000
@@ -79,13 +80,20 @@ def vrsta_datoteke(ime: str, je_mapa: bool = False) -> str:
     if je_mapa:
         return "mapa"
     mime = mimetypes.guess_type(ime)[0] or ""
+    # Predstavnostne koncnice so iste kot v knjiznici (mimetypes je od sistema do sistema drugacen); .ts je lahko koda.
+    konc = os.path.splitext(ime)[1].lower()
+    if konc in os_knjiznica.SLIKE:
+        return "slika"
+    if konc in os_knjiznica.GLASBA:
+        return "zvok"
+    if konc in os_knjiznica.VIDEO and konc != ".ts":
+        return "video"
     if mime.startswith("image/"):
         return "slika"
     if mime.startswith("video/"):
         return "video"
     if mime.startswith("audio/"):
         return "zvok"
-    konc = os.path.splitext(ime)[1].lower()
     if konc in (".zip", ".tar", ".gz", ".xz", ".bz2", ".7z", ".rar", ".zst", ".deb"):
         return "arhiv"
     if konc in (".appimage", ".sh", ".run", ".exe"):
@@ -106,7 +114,27 @@ def _element(pot: str, ime: str) -> Optional[dict]:
             "spremenjeno": st.st_mtime, "vrsta": vrsta_datoteke(ime, je_mapa)}
 
 
+#: Omrezni nosilec (gvfs) lahko ob nedosegljivem strezniku visi brez roka.
+ROK_OMREZNE_MAPE_S = 15.0
+
+
+def _na_omrezju(pot: str) -> bool:
+    return "/gvfs/" in pot + "/"
+
+
 def preglej(pot: str, skrite: bool = False) -> dict:
+    """Vsebina mape; mapa na omreznem nosilcu ima rok (napaka »ne_odziva«), da stran ne caka v nedogled."""
+    pot = os.path.abspath(os.path.expanduser(str(pot or "~")))
+    if not _na_omrezju(pot):
+        return _preglej(pot, skrite)
+    izid: list = []
+    nit = threading.Thread(target=lambda: izid.append(_preglej(pot, skrite)), name="safeer-omrezna-mapa", daemon=True)
+    nit.start()
+    nit.join(ROK_OMREZNE_MAPE_S)
+    return izid[0] if izid else {"pot": pot, "napaka": "ne_odziva", "elementi": []}
+
+
+def _preglej(pot: str, skrite: bool = False) -> dict:
     """Vsebina mape: mape najprej, nato datoteke; oboje po abecedi."""
     pot = os.path.abspath(os.path.expanduser(str(pot or "~")))
     if not os.path.isdir(pot):
@@ -475,6 +503,23 @@ def _koda_napake(e: OSError) -> str:
     return "napaka"
 
 
+def _isti_disk(a: str, b: str) -> bool:
+    return os.lstat(a).st_dev == os.stat(b).st_dev
+
+
+def _velikost_drevesa(pot: str) -> int:
+    if not os.path.isdir(pot) or os.path.islink(pot):
+        return os.lstat(pot).st_size
+    skupaj = 0
+    for koren, _mape, datoteke in os.walk(pot):
+        for ime in datoteke:
+            try:
+                skupaj += os.lstat(os.path.join(koren, ime)).st_size
+            except OSError:
+                pass
+    return skupaj
+
+
 def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
     """Kopira ali premakne datoteke in mape v mapo `cilj_mapa`. Obstojecega nikoli ne prepise (dobi ime »ime (2)«),
     mape ne kopira same vase, domace mape in korena se ne dotakne. Vrne {"ok", "narejeno": [poti], "napake": [...]}."""
@@ -506,6 +551,10 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
         nova = os.path.join(cilj, _prosto_ime(cilj, ime))
         try:
             if premakni:
+                # Premik na drug disk je kopija in izbris: brez prostora ga ne zacnemo, da ne ostane polovicen.
+                if not _isti_disk(vir, cilj) and _velikost_drevesa(vir) > shutil.disk_usage(cilj).free:
+                    napake.append({"pot": vir, "napaka": "ni_prostora"})
+                    continue
                 shutil.move(vir, nova)
             elif je_mapa:
                 shutil.copytree(vir, nova, symlinks=True)

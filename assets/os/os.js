@@ -6723,7 +6723,8 @@
     narisiPrazenKatalog(!!list.length || !kat.nalozen);
     // Stevilo vsebin je drobno ob naslovu (brez »Stran 1 od 3« - strani se nalagajo same).
     $("mediaPovzetek").textContent = izSeznama ? "" : !kat.nalozen ? t("katNalagam") :
-      list.length ? t("katZadetkov", { n: kat.skupaj != null ? kat.skupaj : list.length }) : "";
+      list.length ? t("katZadetkov", { n: kat.skupaj != null ? kat.skupaj : list.length }) +
+        (kat.krajevno && kat.krajevno.vseh ? " · " + t("katKrajevneRez", { n: kat.krajevno.prikazanih, vseh: kat.krajevno.vseh }) : "") : "";
     var zdruzi = !izSeznama && !kat.razvrsti && (kat.filter === "radio" || kat.filter === "video" || kat.filter === "glasba");
     if (zdruzi) {
       // Naslov skupine ima smisel, ko skupine res združujejo. Kjer ima skoraj vsak izvajalec eno samo skladbo, bi
@@ -8965,6 +8966,7 @@
       kat.page = Math.max(1, stran || 1);
       kat.skupaj_strani = (response && response.skupaj_strani) || 1;
       kat.skupaj = (response && typeof response.skupaj === "number") ? response.skupaj : null;
+      kat.krajevno = (response && response.krajevno) || null;
     }
     if (response && typeof response.zvrsti === "boolean") kat.zvrsti = response.zvrsti;
     // Filter Usenet: stanje zadnjega odgovora (tiha osvezitev ga posodobi - »Iscem« preide v »ni naslovov«).

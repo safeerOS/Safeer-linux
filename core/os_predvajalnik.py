@@ -56,6 +56,10 @@ NAPAKE = {
 }
 
 
+#: Tihe ponovne povezave videa z omrezja, ki se prekine med predvajanjem (radio ima svoje, ZIVO_ODMIKI_S).
+NAJVEC_OBNOVITEV = 3
+
+
 def vrsta_napake(napaka, uri: str = "") -> str:
     """GLib.Error iz GStreamerja -> ena od kod v NAPAKE."""
     domena, koda = str(getattr(napaka, "domain", "") or ""), int(getattr(napaka, "code", 0) or 0)
@@ -270,6 +274,10 @@ class Predvajalnik:
         #: False: trenutni tok ne sme slediti preusmeritvam (Skladba.preusmeritve; tok Webtor ali tok s kljucem).
         self._preusmeritve = True
         self._nalozeno = False
+        self._obnovitve = 0
+        self._obnavljam = False        # ponovna povezava videa caka: nadaljnje napake istega vira ne stejejo
+        #: uri -> (zamik zvoka, zamik podnapisov): do konca seje (pred prvim posnetkom prazen).
+        self._zamiki: dict = {}
         #: Klic, ko se posnetek ne odpre z nobeno razlicico (Medijski center ga oznaci kot nepredvajljivega).
         self.neuspeh = lambda _skladba: None
         #: (ms, f): zakasnjen klic v glavni niti (safeer_os: GLib.timeout_add); privzeto takoj.
@@ -350,12 +358,14 @@ class Predvajalnik:
         self._razlicica, self._glave, self._nalozeno = 0, tuple(s.glave or ()), False
         self._preusmeritve = s.preusmeritve is not False
         self._dekoder, self._stari_dekoderji = "", set()
+        self._obnovitve, self._obnavljam = 0, False
         self._nastavi_zivo(je_zivi_tok(s))
         self.element.set_property("uri", s.uri)
         self._pripravi_podnapise(self.vrsta[indeks])
-        # Zamik velja za en posnetek (kot v VLC); jezik zvoka izberemo, ko playbin pozna tokove (ASYNC_DONE).
-        self.nastavi_zamik("zvok", 0)
-        self.nastavi_zamik("podnapisi", 0)
+        # Zamik velja za en posnetek (kot v VLC) in se pri njem ohrani; jezik zvoka izberemo, ko playbin pozna tokove.
+        zvok, podnapisi = self._zamiki.get(s.uri, (0, 0))
+        for vrsta, ms in (("zvok", zvok), ("podnapisi", podnapisi)):
+            self.nastavi_zamik(vrsta, ms, zapomni=False)
         self._samodejni_zvok, self._obnovi_zvok = True, -1
         rezultat = self.element.set_state(self.gst.State.PAUSED if v_premoru else self.gst.State.PLAYING)
         if rezultat == self.gst.StateChangeReturn.FAILURE:
@@ -636,7 +646,7 @@ class Predvajalnik:
 
     # ------------------------------------------------------------------ zamik zvoka in podnapisov
 
-    def nastavi_zamik(self, vrsta: str, ms: int) -> int:
+    def nastavi_zamik(self, vrsta: str, ms: int, zapomni: bool = True) -> int:
         """vrsta "zvok" (pozitivno = zvok kasneje) ali "podnapisi" (pozitivno = podnapisi kasneje)."""
         if vrsta == "zvok":
             self.zamik_zvoka = _moznosti.premakni_zamik(ms, 0, _moznosti.MEJA_ZVOK_MS)
@@ -650,6 +660,8 @@ class Predvajalnik:
             self.element.set_property(lastnost, vrednost)
         except Exception as e:  # noqa: BLE001 - starejsi GStreamer brez lastnosti: zamik ostane 0
             print("[SafeerOS] zamik:", lastnost, e, flush=True)
+        if zapomni and self.trenutna is not None:
+            self._zamiki[self.trenutna.uri] = (self.zamik_zvoka, self.zamik_podnapisov)
         return self.zamik_zvoka if vrsta == "zvok" else self.zamik_podnapisov
 
     def nastavi_zakasnitev_izhoda(self, ms: int) -> int:
@@ -951,6 +963,8 @@ class Predvajalnik:
                 self.skok(cilj)
             self.poskusi_nadaljevati()
         elif sporocilo.type == self.gst.MessageType.ERROR:
+            if self._obnavljam:
+                return
             napaka, razhroscevanje = sporocilo.parse_error()
             import re
             dekoder = re.search(r"uridecodebin\d+", str(razhroscevanje or ""))
@@ -969,7 +983,33 @@ class Predvajalnik:
             if (koda == "tok" or (koda == "format" and uri.startswith(("http://", "https://")))) \
                     and self._naslednji_poskus(status_napake(razhroscevanje)):
                 return
+            if koda == "tok" and self._obnovi_povezavo():
+                return
             self._koncna_napaka(koda)
+
+    def _obnovi_povezavo(self) -> bool:
+        """Video, ki je ze tekel in se je prekinil: tiho znova odpremo isti naslov in skocimo na isto mesto."""
+        s = self.trenutna
+        if (not self._nalozeno or self._zivo or s is None or s.vrsta not in ("video", "medij")
+                or self.stanje != "predvaja" or self._obnovitve >= NAJVEC_OBNOVITEV):
+            return False
+        ok, pozicija = self.element.query_position(self.gst.Format.TIME)
+        self._obnovitve += 1
+        self._cakaj_zacetek = max(1, int(pozicija / self.gst.SECOND)) if ok else self._cakaj_zacetek
+        self._obnavljam = True
+        if self._dekoder:
+            self._stari_dekoderji.add(self._dekoder)
+        indeks = self.indeks
+
+        def zacni() -> bool:
+            if self.indeks == indeks and self.stanje == "predvaja":
+                self.element.set_state(self.gst.State.NULL)
+                self._obnavljam = False
+                if self.element.set_state(self.gst.State.PLAYING) == self.gst.StateChangeReturn.FAILURE:
+                    self._koncna_napaka("zacetek")
+            return False
+        self.zakasni(2000, zacni)
+        return True
 
     def _tiho_naprej(self, koda: str) -> None:
         """Napaka predvajanja brez sporocila uporabniku: sled v stderr, nato naslednja skladba v vrsti (radio:

@@ -5054,7 +5054,7 @@ class SafeerOS(Gtk.Application):
             # Iskalna lupa ob vsakem odprtju: vnos agenta samo, ce model odgovarja (kratek rok, predpomnilnik 60 s).
             "agentLupa": lambda: self._agent("lupa"),
             "napajanje": lambda: os_sistem.napajanje(str(a[0]) if a else ""),
-            "mapa": lambda: os_datoteke.preglej(str(a[0]) if a else "~"),
+            "mapa": lambda: os_datoteke.preglej(str(a[0]) if a else "~", len(a) > 1 and a[1] is True),
             # Iz indeksa v pomnilniku (takoj, po vsej globini); drugi parameter: koliko zadetkov (razdelek Datoteke vec).
             "isciDatoteke": lambda: os_iskalnik.isci(
                 str(a[0]) if a else "",
@@ -5828,20 +5828,19 @@ class SafeerOS(Gtk.Application):
                 if not e.exists() or not e.is_local():
                     continue
                 pot = GLib.filename_from_uri(e.get_uri())[0]
-                if os.path.isdir(pot):
-                    continue
+                mapa = os.path.isdir(pot)
                 cas = e.get_modified()          # GTK 3: int (time_t); novejsi: GLib.DateTime
                 cas = cas.to_unix() if hasattr(cas, "to_unix") else int(cas or 0)
                 try:
-                    velikost = os.path.getsize(pot)
+                    velikost = 0 if mapa else os.path.getsize(pot)
                 except OSError:
                     velikost = 0
                 izhod.append({"ime": e.get_display_name(), "pot": pot, "cas": cas, "spremenjeno": cas,
-                              "velikost": velikost, "vrsta": os_datoteke.vrsta_datoteke(pot), "mapa": False})
+                              "velikost": velikost, "vrsta": os_datoteke.vrsta_datoteke(pot, mapa), "mapa": mapa})
         except Exception as e:  # noqa: BLE001
             print("[SafeerOS] nedavne:", e)
         izhod.sort(key=lambda d: -d["cas"])
-        return izhod[:24]
+        return izhod[:50]
 
     def _nedavne_pozabi(self, pot: str) -> bool:
         """Ena datoteka iz seznama nedavnih (datoteka sama ostane)."""
@@ -7432,12 +7431,18 @@ class SafeerOS(Gtk.Application):
             self._dogodek("predvajalnik", podatki)
         return True
 
-    @staticmethod
-    def _pot_lokalnega_videa(uri: str) -> str:
+    def _pot_lokalnega_videa(self, uri: str) -> str:
+        """Pot datoteke, katere mesto hrani krajevna knjiznica: video in glasba iz knjiznice (dolg zvok)."""
         if not uri.startswith("file://"):
             return ""
         pot = Gio.File.new_for_uri(uri).get_path() or ""
-        return pot if os_knjiznica.vrsta_datoteke(Path(pot)) in ("filmi", "serije") else ""
+        vrsta = os_knjiznica.vrsta_datoteke(Path(pot))
+        if vrsta == "glasba":
+            # Skladbo, ki jo je sprozil katalog, vodi katalog (stevec predvajanj, »Nadaljuj«, njegovo nadaljevanje).
+            if self._katalog is not None and self._katalog.vnos_predvajanega(uri):
+                return ""
+            return pot if self._medijska_knjiznica().dobi(pot) else ""
+        return pot if vrsta in ("filmi", "serije") else ""
 
     def _shrani_medijski_napredek(self, podatki=None) -> None:
         servis = self._medijski_predvajalnik
@@ -7685,11 +7690,12 @@ class SafeerOS(Gtk.Application):
             return os_datoteke.odpri(pot)
         self._medijska_knjiznica().predvajano(pot)
         prikazi = vnos["vrsta"] != "glasba"
-        zacetek = vnos["pozicija"] if prikazi and vnos["pozicija"] >= 15 else 0
+        zacetek = vnos["pozicija"] if vnos["pozicija"] >= 15 else 0
         seznam, zacni = None, 0
         if vnos["vrsta"] == "glasba":
             album = self._medijska_knjiznica().skladbe_iz_mape(pot)
-            seznam = [os_predvajalnik.Skladba(GLib.filename_to_uri(s["pot"], None), s["ime"]) for s in album]
+            seznam = [os_predvajalnik.Skladba(GLib.filename_to_uri(s["pot"], None), s["ime"],
+                                              zacetek=zacetek if s.get("izbrana") else 0) for s in album]
             zacni = next((i for i, s in enumerate(album) if s.get("izbrana")), 0)
         if prikazi:
             # Video z datotekami podnapisov ob njem (ista mapa ali podmapa Subs), kot pri VLC.

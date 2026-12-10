@@ -47,6 +47,7 @@ from . import media_servers
 from . import tok_izbira
 from . import os_torrent, os_torrent_tok
 from . import knjiznica_kroga
+from . import os_knjiznica
 from . import watch_providers
 from . import uvoz_seznama
 from . import youtube_racun
@@ -67,6 +68,8 @@ VIDEO = {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".mpeg", ".mpg", ".ts"
 IMAGES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
 MEDIA_EXT = AUDIO | VIDEO | IMAGES
 MAX_FILES = 500
+#: Koncnice krajevnih datotek: isti nabor kot knjiznica in Datoteke (core/os_knjiznica.py).
+KRAJEVNE_KONCNICE = os_knjiznica.PODPRTE | {".m3u8"}
 #: ID posnetka YouTube (11 znakov).
 YOUTUBE_ID_VZOREC = re.compile(r"^[A-Za-z0-9_-]{11}$")
 MAX_SOURCE_ITEMS = 1500
@@ -654,6 +657,13 @@ def _items_from_json(data: Any, base: str, source_id: str, source_name: str,
 
 
 NA_STRAN = 24  # kartic na stran v Medijskem centru
+
+
+def _po_zvrsti(vnosi: list, zvrst: str) -> list:
+    """Vnosi z navedeno glasbeno zvrstjo (zakoniti_viri.GLASBENE_ZVRSTI)."""
+    ime_z, oznaka_j, oznaka_r = zakoniti_viri.GLASBENE_ZVRSTI[zvrst]
+    iskane = {x.casefold() for x in (ime_z, oznaka_j, oznaka_r, zvrst) if x}
+    return [item for item in vnosi if any(z in str(item.get("zanri") or "").casefold() for z in iskane)]
 
 class _MediaHTMLParser(HTMLParser):
     def __init__(self, base: str, source_id: str, source_name: str):
@@ -1569,6 +1579,9 @@ class MediaCenter:
         self._lock = threading.RLock()
         self._tokovi_odgovor = threading.local()   # .vsi: ali so ob zadnjem vprasanju po tokovih odgovorili vsi dodatki
         self._tmdb_cache: dict[str, tuple[float, dict]] = {}
+        #: pot -> ((mtime_ns, velikost), vnos): oznake in naslovnice beremo samo za nove ali spremenjene datoteke.
+        self._oznake_datotek: dict[str, tuple] = {}
+        self._krajevnih = 0
         self._predpomnilnika_pociscena = time.time()
         self._dynamic_items: dict[str, dict] = {}
         #: koren dodatka -> ali je zaseben (manifest behaviorHints.adult); velja do konca tega zagona.
@@ -5469,7 +5482,41 @@ class MediaCenter:
                 "rezultati": results}
 
     def _local_items(self) -> list[dict]:
-        items = []
+        """Krajevne datoteke, najnovejse prve, najvec MAX_FILES; koliko jih je v resnici, ostane v _krajevnih."""
+        custom = [Path(value) for value in self._load().get("lokalne_mape", []) if isinstance(value, str)]
+        najdene: dict[str, tuple[int, int, Path]] = {}
+        for root in dict.fromkeys(self.roots + custom):
+            if not root.is_dir():
+                continue
+            for base, dirs, files in os.walk(root):
+                dirs[:] = sorted(name for name in dirs if not name.startswith("."))
+                for filename in files:
+                    path = Path(base) / filename
+                    ext = path.suffix.lower()
+                    if ext not in KRAJEVNE_KONCNICE and ext != ".iso" and filename.upper() != "VIDEO_TS.IFO":
+                        continue
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    najdene[str(path)] = (st.st_mtime_ns, st.st_size, path)
+        items, staro, novo, vseh = [], self._oznake_datotek, {}, len(najdene)
+        for kljuc, (mtime, velikost, path) in sorted(najdene.items(), key=lambda v: (-v[1][0], v[0])):
+            if len(items) >= MAX_FILES:
+                break
+            prej = staro.get(kljuc)
+            item = prej[1] if prej and prej[0] == (mtime, velikost) else self._krajevni_vnos(path, mtime // 10 ** 9)
+            novo[kljuc] = ((mtime, velikost), item)
+            if item:
+                items.append(dict(item))
+            else:
+                vseh -= 1
+        # Zamenjava celega slovarja: katalog tece tudi v nitih v ozadju.
+        self._oznake_datotek = novo
+        self._krajevnih = vseh
+        return items
+
+    def _krajevni_vnos(self, path: Path, modified: int) -> Optional[dict]:
         def tag_value(tags, *keys):
             for key in keys:
                 value = tags.get(key) if tags else None
@@ -5481,72 +5528,57 @@ class MediaCenter:
                 if value:
                     return str(value)
             return ""
-        custom = [Path(value) for value in self._load().get("lokalne_mape", []) if isinstance(value, str)]
-        for root in dict.fromkeys(self.roots + custom):
-            if not root.is_dir():
-                continue
-            for base, dirs, files in os.walk(root):
-                dirs[:] = [name for name in dirs if not name.startswith(".")][:80]
-                for filename in files:
-                    path = Path(base) / filename
-                    if path.suffix.lower() == ".iso" or filename.upper() == "VIDEO_TS.IFO":
-                        # DVD brez zaščite (slika ISO z VIDEO_TS ali mapa diska) je film; predvaja LibVLC.
-                        dvd = _dvd_item(path)
-                        if dvd:
-                            items.append(dvd)
-                        if len(items) >= MAX_FILES:
-                            return items
-                        continue
-                    if path.suffix.lower() not in MEDIA_EXT:
-                        continue
-                    try:
-                        modified = int(path.stat().st_mtime)
-                    except OSError:
-                        continue
-                    ext = path.suffix.lower()
-                    kind = "glasba" if ext in AUDIO else "slika" if ext in IMAGES else "film"
-                    title, artist, album, year, image = path.stem, "", "", 0, ""
-                    if ext in AUDIO:
-                        try:
-                            import base64
-                            from mutagen import File as MutagenFile
-                            audio = MutagenFile(str(path), easy=True) or {}
-                            artist = tag_value(audio, "artist", "albumartist", "TPE1", "TPE2", "ARTIST")
-                            album = tag_value(audio, "album", "TALB", "ALBUM")
-                            title = tag_value(audio, "title", "TIT2", "TITLE") or path.stem
-                            date_tag = tag_value(audio, "date", "year", "TDRC", "TYER", "DATE")
-                            match = re.match(r"\d{4}", date_tag)
-                            year = int(match.group()) if match else 0
-                            raw = MutagenFile(str(path))
-                            pictures = getattr(raw, "pictures", None)
-                            cover = pictures[0].data if pictures else None
-                            cover_type = pictures[0].mime if pictures else "image/jpeg"
-                            if not cover and getattr(raw, "tags", None):
-                                apic = next((value for value in raw.tags.values()
-                                             if value.__class__.__name__ == "APIC"), None)
-                                if apic:
-                                    cover, cover_type = apic.data, apic.mime
-                                if not cover:
-                                    picture_data = raw.tags.get("metadata_block_picture")
-                                    if picture_data:
-                                        from mutagen.flac import Picture
-                                        picture = Picture(base64.b64decode(picture_data[0]))
-                                        cover, cover_type = picture.data, picture.mime
-                            if cover:
-                                if len(cover) <= 1500 * 1024:
-                                    image = "data:%s;base64,%s" % (cover_type or "image/jpeg", base64.b64encode(cover).decode("ascii"))
-                        except Exception:
-                            pass
-                    found = _item(title, path.as_uri(), base=path.as_uri(), source_id="lokalno",
-                                  source_name="Ta računalnik", kind=kind, artist=artist,
-                                  image=image, year=year, description=str(path))
-                    if found:
-                        found.update({"pot": str(path), "cas": modified, "mime": mimetypes.guess_type(str(path))[0] or "",
-                                      "album": album, "skupina": album or artist})
-                        items.append(found)
-                    if len(items) >= MAX_FILES:
-                        return items
-        return items
+        ext = path.suffix.lower()
+        if ext == ".iso" or path.name.upper() == "VIDEO_TS.IFO":
+            # DVD brez zascite (slika ISO z VIDEO_TS ali mapa diska) je film; predvaja LibVLC.
+            return _dvd_item(path)
+        kind = "glasba" if ext in os_knjiznica.GLASBA else "slika" if ext in os_knjiznica.SLIKE else "film"
+        title, artist, album, year, image, zvrst = path.stem, "", "", 0, "", ""
+        if kind == "glasba":
+            try:
+                import base64
+                from mutagen import File as MutagenFile
+                audio = MutagenFile(str(path), easy=True) or {}
+                artist = tag_value(audio, "artist", "albumartist", "TPE1", "TPE2", "ARTIST")
+                album = tag_value(audio, "album", "TALB", "ALBUM")
+                zvrst = tag_value(audio, "genre", "TCON", "GENRE")
+                title = tag_value(audio, "title", "TIT2", "TITLE") or path.stem
+                date_tag = tag_value(audio, "date", "year", "TDRC", "TYER", "DATE")
+                match = re.match(r"\d{4}", date_tag)
+                year = int(match.group()) if match else 0
+                raw = MutagenFile(str(path))
+                pictures = getattr(raw, "pictures", None)
+                cover = pictures[0].data if pictures else None
+                cover_type = pictures[0].mime if pictures else "image/jpeg"
+                if not cover and getattr(raw, "tags", None):
+                    apic = next((value for value in raw.tags.values()
+                                 if value.__class__.__name__ == "APIC"), None)
+                    if apic:
+                        cover, cover_type = apic.data, apic.mime
+                    if not cover:
+                        picture_data = raw.tags.get("metadata_block_picture")
+                        if picture_data:
+                            from mutagen.flac import Picture
+                            picture = Picture(base64.b64decode(picture_data[0]))
+                            cover, cover_type = picture.data, picture.mime
+                if cover:
+                    if len(cover) <= 1500 * 1024:
+                        image = "data:%s;base64,%s" % (cover_type or "image/jpeg", base64.b64encode(cover).decode("ascii"))
+            except Exception:
+                pass
+        found = _item(title, path.as_uri(), base=path.as_uri(), source_id="lokalno",
+                      source_name="Ta računalnik", kind=kind, artist=artist,
+                      image=image, year=year, description=str(path))
+        if found:
+            found.update({"pot": str(path), "cas": modified, "mime": mimetypes.guess_type(str(path))[0] or "",
+                          "album": album, "skupina": album or artist, "zanri": zvrst})
+        return found
+
+    def _rez_krajevnih(self) -> dict:
+        """Ko krajevnih datotek ne pokazemo vseh, stran to pove."""
+        if self._krajevnih <= MAX_FILES:
+            return {}
+        return {"prikazanih": MAX_FILES, "vseh": self._krajevnih}
 
     def add_local_root(self, value: str) -> dict:
         raw = _text(value, 1024)
@@ -5990,6 +6022,8 @@ class MediaCenter:
             # Samo ta naprava: brez omrezja in brez cakanja na spletne kataloge.
             page_num = max(1, int(page or 1))
             local = [item for item in self._local_items() if (kind in ("", "vse") or item.get("vrsta") == kind)]
+            if kind in ("glasba", "radio") and _text(genre, 20) in zakoniti_viri.GLASBENE_ZVRSTI:
+                local = _po_zvrsti(local, _text(genre, 20))
             needle = _text(query, 120).casefold()
             if needle:
                 local = [item for item in local if needle in " ".join(
@@ -5999,17 +6033,22 @@ class MediaCenter:
                 if shown.get("id"):
                     self._dynamic_items.setdefault(shown["id"], shown)
             return {"vnosi": merged, "viri": self.vidni_viri(), "skupaj": len(merged), "stran": 1,
-                    "skupaj_strani": 1, "mape": [str(path) for path in self.roots]}
+                    "skupaj_strani": 1, "mape": [str(path) for path in self.roots],
+                    "krajevno": self._rez_krajevnih()}
         if kind == self.ZASEBNO:
             return self._catalog_zasebno(query, page, razvrsti, izklopljeni)
         with self._lock:
             data = self._load()
         page_num = max(1, int(page or 1))
-        local = [item for item in self._local_items() if (kind in ("", "vse") or item.get("vrsta") == kind)] if page_num == 1 else []
-        remote = [_series_catalog_card(item) for item in self._vnosi_virov(data, kind)] if page_num == 1 else []
         glasbena = kind in ("glasba", "radio") and _text(genre, 20) in zakoniti_viri.GLASBENE_ZVRSTI
         embed_ids = {str(provider.get("id") or host) for provider, _parsed, host in self._embed_viri(data)}
         tmdb_izklopljen = bool(embed_ids) and embed_ids <= izklopljeni
+        # Ko strani deli TMDB, so krajevne samo na prvi; sicer strani reze spodnji seznam, zato morajo biti na vsaki.
+        vsaka_stran = page_num == 1 or tmdb_izklopljen or not embed_ids or kind not in ("", "vse", "film", "serija")
+        remote = [_series_catalog_card(item) for item in self._vnosi_virov(data, kind)] if vsaka_stran else []
+        local = []
+        if vsaka_stran:
+            local = [item for item in self._local_items() if (kind in ("", "vse") or item.get("vrsta") == kind)]
         # Javni katalogi imajo svoj 30-minutni cache in se napake posameznega API-ja
         # ne smejo prenesti v glavni katalog.
         configured_hosts = [str(source.get("url") or "") for source in data.get("viri", [])
@@ -6044,7 +6083,7 @@ class MediaCenter:
         lawful = list(izid(nit_javni, []) or [])
         if glasbena:
             # Pri zvrsti pokazemo samo zadetke te zvrsti, ne tudi krajevnih datotek in osebnih virov.
-            local, remote = [], []
+            local, remote = _po_zvrsti(local, _text(genre, 20)), []
         if drzava_radia and kind == "radio":
             # Izbrana drzava radia: samo postaje, za katere vemo, da so iz nje (osebni viri drzave ne povejo).
             local, remote = [], []
@@ -6067,9 +6106,7 @@ class MediaCenter:
             personal = []
         if glasbena:
             # Tudi na osebnih streznikih (Kodi, Funkwhale, DLNA ...) po zvrsti, ce jo vnos navaja.
-            ime_z, oznaka_j, oznaka_r = zakoniti_viri.GLASBENE_ZVRSTI[_text(genre, 20)]
-            iskane = {x.casefold() for x in (ime_z, oznaka_j, oznaka_r, _text(genre, 20)) if x}
-            personal = [item for item in personal if any(z in str(item.get("zanri") or "").casefold() for z in iskane)]
+            personal = _po_zvrsti(personal, _text(genre, 20))
         if kind not in ("", "vse"):
             personal = [item for item in personal if item.get("vrsta") == kind]
         # Vsak vnos mora imeti oznako vira, sicer ga uporabnik ne more zacasno izklopiti
@@ -6162,7 +6199,8 @@ class MediaCenter:
             "skupaj": len(merged),
             "stran": page_num,
             "skupaj_strani": total_pages,
-            "mape": [str(path) for path in self.roots]
+            "mape": [str(path) for path in self.roots],
+            "krajevno": self._rez_krajevnih()
         }
 
     def _catalog_zasebno(self, query: str, page: int, razvrsti: str, izklopljeni: set) -> dict:
