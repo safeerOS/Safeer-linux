@@ -225,7 +225,7 @@ def _varno_odpri_zvok(zahteva, timeout: float = 4.0):
     na http/https, gol urlopen pa je sledil preusmeritvi na http, zasebni naslov ali
     localhost. Zdaj samo https ali http na javnega gostitelja, vsaka preusmeritev posebej."""
     return odpri_varno(zahteva.full_url, glave=dict(zahteva.header_items()), timeout=timeout,
-                       dovoli_http=True, dovoli_domace=None)
+                       dovoli_http=True, dovoli_domace=None, zanka=False)     # naslov je iz kataloga
 
 
 def je_neposredni_zvok(url: str, odpri=None, cas: float = 4.0) -> bool:

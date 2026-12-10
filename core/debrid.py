@@ -26,7 +26,7 @@ from typing import Callable, Optional, Sequence
 from . import debrid_pravila as P
 from . import tok_izbira
 from . import usenet_pravila as U
-from .varen_naslov import je_domac, odpri_varno, odpri_z_zetonom
+from .varen_naslov import je_domac, je_zanka, odpri_varno, odpri_z_zetonom
 
 _log = logging.getLogger("safeer.debrid")
 
@@ -711,6 +711,7 @@ def usenet_nzb(povezava: str, rok: float = 30.0, indeksator: str = "") -> tuple:
         try:
             with odpri_varno(zahteva, timeout=rok, dovoli_http=True,     # http omeji U.dovoljen_skok / U.zadetki
                              dovoli_domace=bool(indeksator) and je_domac(indeksator),
+                             zanka=bool(indeksator) and je_zanka(indeksator),
                              dovoli_skok=U.dovoljen_skok) as o:
                 koda, telo, koncni = o.status, _beri_do(o, U.NAJVEC_NZB_BAJTOV + 1), o.geturl()
         except urllib.error.HTTPError as e:

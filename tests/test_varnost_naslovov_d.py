@@ -5,11 +5,13 @@ import os
 import socket
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from unittest import mock
 
 import pytest
 
-from core import debrid, plakati_predpomnilnik as pp, webtor, zakoniti_viri
+from core import debrid, plakati_predpomnilnik as pp, varen_naslov, webtor, zakoniti_viri
 from core.sporocila import chatwoot, slike
 
 JAVNI, DOMAC, GUA = "93.184.216.34", "192.168.1.5", "2606:2800:220:1:248:1893:25c8:1946"
@@ -190,3 +192,53 @@ def test_v8_plakat_domacega_streznika_dela(streznik, ime, naslovi):
 def test_v8_zanka_ostane_zavrnjena(streznik):
     pot, povezave = _plakat("http://zanka.example/a.png", {"zanka.example": [["127.0.0.1"]]}, set(), streznik)
     assert pot is None and povezave == []
+
+
+# ---------------------------------------------------------------- V4 zanka (127/8, ::1) tudi z dovoli_domace=True
+
+@pytest.mark.parametrize("cilj", ["127.0.0.1", "127.0.0.2", "[::1]", "[::ffff:127.0.0.1]", "[64:ff9b::7f00:1]", "localhost"])
+def test_v4_preusmeritev_iz_domacega_omrezja_na_zanko_zavrnjena(cilj):
+    zahteva = urllib.request.Request("http://%s/x" % DOMAC)
+    with pytest.raises(urllib.error.HTTPError):
+        varen_naslov.VarenSkok(dovoli_http=True, dovoli_domace=True).redirect_request(
+            zahteva, None, 302, "Found", {}, "http://%s:8000/y" % cilj)
+
+
+def test_v4_preusmeritev_znotraj_zanke_dela():
+    zahteva = urllib.request.Request("http://127.0.0.1:8096/x")
+    assert varen_naslov.VarenSkok(dovoli_http=True, dovoli_domace=True).redirect_request(
+        zahteva, None, 302, "Found", {}, "http://127.0.0.1:8096/y") is not None
+
+
+def _portal_z_ikono_na_zanki(portal_ip, streznik):
+    from core import ikone_strani
+    stran = b'<link rel="icon" href="http://127.0.0.1:%d/ikona.png">' % streznik.server_address[1]
+
+    class _Portal(_Streznik):
+        def do_GET(self):
+            if self.path != "/portal":
+                return super().do_GET()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(stran)))
+            self.end_headers()
+            self.wfile.write(stran)
+
+    streznik.RequestHandlerClass = _Portal
+    with omrezje({"portal.example": [[portal_ip]]}, {portal_ip, "portal.example", "127.0.0.1"}, streznik) as povezave:
+        ikone_strani.ikona_strani("http://portal.example/portal")
+    return povezave
+
+
+def test_v4_ikona_s_portala_v_domacem_omrezju_ne_na_zanko(streznik):
+    assert "127.0.0.1" not in _portal_z_ikono_na_zanki(DOMAC, streznik)
+
+
+def test_v4_ikona_s_portala_na_tem_racunalniku_dela(streznik):
+    assert "127.0.0.1" in _portal_z_ikono_na_zanki("127.0.0.1", streznik)
+
+
+def test_v4_nzb_domacega_indeksatorja_ne_na_zanko():
+    with omrezje({"hydra.local": [[DOMAC]]}) as povezave:
+        assert debrid.usenet_nzb("https://127.0.0.1:9/nzb", 3, "http://hydra.local")[0] is None
+    assert povezave == []
