@@ -177,7 +177,7 @@ def test_zunanji_doctype_brez_notranjega_dela_se_odstrani():
 
 @pytest.mark.parametrize("vhod", ["", "   ", "ni xml", "<html><script>x()</script></html>",
                                   '<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>',
-                                  '<x:svg xmlns:x="urn:zlo"/>', b"\\xff\\xfe<svg/>"])
+                                  '<x:svg xmlns:x="urn:zlo"/>', b"\xff\xfe<svg/>"])
 def test_neveljaven_vhod(vhod):
     with pytest.raises(NevarnaSvg):
         ocisti(vhod)

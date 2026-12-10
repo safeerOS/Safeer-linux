@@ -112,6 +112,9 @@ class VarenSkok(urllib.request.HTTPRedirectHandler):
         izid = super().redirect_request(req, fp, code, msg, headers, newurl)
         if izid is not None:
             izid._varen_pripeto = pripeto
+            # urllib glavo Authorization prenese na nov naslov: na drug gostitelj ne sme.
+            if urllib.parse.urlsplit(req.full_url).netloc != urllib.parse.urlsplit(newurl).netloc:
+                izid.remove_header("Authorization")
         return izid
 
 

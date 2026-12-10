@@ -127,3 +127,19 @@ def test_domac_portal_z_napako_strani_se_vedno_dobi_favicon():
     with mock.patch("socket.getaddrinfo", side_effect=_dns(ZASEBNI)), \
             mock.patch.object(urllib.request.OpenerDirector, "open", odpri):
         assert ikone_strani.ikona_strani("http://192.168.1.20/").startswith("data:image/png")
+
+
+def test_domaci_radio_je_se_vedno_neposredni_zvok():
+    from core import os_media
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(ZASEBNI)), \
+            mock.patch.object(urllib.request.OpenerDirector, "open",
+                              lambda self, z, *a, **k: _Odgovor(b"x", "audio/mpeg")):
+        assert os_media.je_neposredni_zvok("http://192.168.1.20:8000/tok")
+
+
+@pytest.mark.parametrize("cilj,ostane", [("https://api.example/b", True), ("https://tujec.example/b", False)])
+def test_zeton_ne_gre_s_preusmeritvijo_na_drug_gostitelj(cilj, ostane):
+    zahteva = urllib.request.Request("https://api.example/a", headers={"Authorization": "Bearer skrivno"})
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(JAVNI)):
+        nova = varen_naslov.VarenSkok().redirect_request(zahteva, None, 302, "Found", {}, cilj)
+    assert nova.has_header("Authorization") is ostane
