@@ -106,7 +106,7 @@ class Preusmeritev(unittest.TestCase):
     def test_nzb_na_tuj_http_zavrnjen(self):
         self._preusmeri("/getnzb", 302, self.b.osnova + "/nzb")
         self.b.odgovori["/nzb"] = (200, NZB, {})
-        nzb, napaka = debrid.usenet_nzb(self.a.osnova + "/getnzb?id=1&apikey=" + KLJUC_IX, rok=5)
+        nzb, napaka = debrid.usenet_nzb(self.a.osnova + "/getnzb?id=1&apikey=" + KLJUC_IX, rok=5, indeksator=self.a.osnova)
         self._b_nic()
         self.assertEqual((nzb, napaka), (None, U.NAPAKA_INDEKSATOR))
 
@@ -114,7 +114,7 @@ class Preusmeritev(unittest.TestCase):
         """Indeksator v domacem omrezju (NZBHydra, Prowlarr) sme preusmeriti na svoj naslov - NZB se prenese."""
         self._preusmeri("/getnzb", 302, self.a.osnova + "/nzb")
         self.a.odgovori["/nzb"] = (200, NZB, {})
-        nzb, napaka = debrid.usenet_nzb(self.a.osnova + "/getnzb?id=1&apikey=" + KLJUC_IX, rok=5)
+        nzb, napaka = debrid.usenet_nzb(self.a.osnova + "/getnzb?id=1&apikey=" + KLJUC_IX, rok=5, indeksator=self.a.osnova)
         self.assertEqual((napaka, nzb), ("", NZB.encode()))
         self._b_nic()
 

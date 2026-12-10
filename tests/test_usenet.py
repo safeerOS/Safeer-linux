@@ -185,7 +185,7 @@ class Shramba(unittest.TestCase):
         with mock.patch.object(debrid, "usenet_nzb", return_value=(b"<nzb/>", "")) as nzb, \
                 mock.patch.object(debrid, "torbox_usenet", return_value=debrid.Izid(url="https://cdn.example/f", ponudnik=P.TORBOX)) as tb:
             izid = d.usenet_tok(tokovi[0]["url"], "Film.1080p")
-        nzb.assert_called_once_with(z[0].povezava)
+        nzb.assert_called_once_with(z[0].povezava, indeksator="https://ix.example")
         self.assertEqual(tb.call_args[0][0], "t" * 32)
         self.assertEqual(izid.url, "https://cdn.example/f")
         # NZB od indeksatorja in povezava TorBoxa potrdita oba kljuca (stanje sledi uporabi).

@@ -103,3 +103,28 @@ def test_v2_domaci_chatwoot_po_http_dela(streznik):
     with omrezje({"chat.dom.example": [[DOMAC]]}, {DOMAC, "chat.dom.example"}, streznik):
         a.povezi()
     assert {k.lower(): v for k, v in streznik.zahteve[0][1].items()}.get("api_access_token") == "t", streznik.zahteve
+
+
+# ---------------------------------------------------------------- V1 debrid
+
+def test_v1_kljuc_po_http_ne_gre_na_javni_naslov():
+    with omrezje({"hydra.local": [[JAVNI]]}) as povezave:
+        debrid.indeksator_preveri("http://hydra.local", "k" * 32, rok=3)
+    assert povezave == []
+
+
+def test_v1_domaci_indeksator_po_http_dela(streznik):
+    with omrezje({"hydra.local": [[DOMAC]]}, {DOMAC, "hydra.local"}, streznik):
+        debrid.indeksator_preveri("http://hydra.local", "k" * 32, rok=3)
+    assert len(streznik.zahteve) == 1
+
+
+def test_v1_nzb_javnega_indeksatorja_ne_gre_v_domace_omrezje():
+    with omrezje({"ix.example": [[JAVNI]], "nzb.example": [[DOMAC]]}) as povezave:
+        assert debrid.usenet_nzb("https://nzb.example/get?apikey=k", 3, "https://ix.example")[0] is None
+    assert povezave == []
+
+
+def test_v1_nzb_domacega_indeksatorja_dela(streznik):
+    with omrezje({"hydra.local": [[DOMAC, GUA]]}, {DOMAC, GUA}, streznik):
+        assert debrid.usenet_nzb("http://hydra.local/nzb", 3, "http://hydra.local") == (NZB, "")
