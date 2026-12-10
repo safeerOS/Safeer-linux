@@ -4092,7 +4092,7 @@ class VdelaniSplet:
                         try:
                             if varuh_procesov.zazeni_program(cmd, zasebni_webkit.okolje_za_zunanje()):
                                 return
-                        except Exception:
+                        except Exception:  # noqa: BLE001, S110 - poskusimo naslednji odpiralnik
                             pass
                     # Privzeti program kot Gtk.UriLauncher, a brez nasih zasebnih poti v okolju
                     # (GI_TYPELIB_PATH, GST_PLUGIN_PATH, LD_LIBRARY_PATH - core/zasebni_webkit.py).
@@ -4384,7 +4384,7 @@ class VdelaniSplet:
                     try:
                         if varuh_procesov.zazeni_program(cmd, zasebni_webkit.okolje_za_zunanje()):
                             return
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110 - poskusimo naslednji odpiralnik
                         pass
                 self.Gio.AppInfo.launch_default_for_uri_async(self.Gio.File.new_for_path(pot).get_uri(),
                                                               self._kontekst_zunanjega(), None, None, None)

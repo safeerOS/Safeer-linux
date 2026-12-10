@@ -3457,7 +3457,7 @@ class SafeerOS(Gtk.Application):
                 pid = varuh_procesov.zazeni_program(ukaz, zasebni_webkit.okolje_za_zunanje())
                 if pid:
                     return True
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - poskusimo naslednji odpiralnik
                 pass
         try:
             return bool(Gio.AppInfo.launch_default_for_uri(url, zasebni_webkit.kontekst_za_zunanje(Gio)))
