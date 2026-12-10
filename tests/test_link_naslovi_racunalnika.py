@@ -27,8 +27,8 @@ def _poti(privzeta: str, **posebne):
 class VrstniRed(unittest.TestCase):
     def test_domaci_racunalnik_z_vsebniki(self):
         vmesniki = [("lo", "127.0.0.1", UP | ZANKA), ("enp1s0", "192.0.2.75", UP),
-                    ("br-61befd3fbbaf", "10.83.1.1", UP), ("docker0", "172.17.0.1", UP),
-                    ("veth6a3bf73", "169.254.3.4", UP), ("virbr0", "192.168.122.1", UP)]
+                    ("br-0123456789ab", "10.99.1.1", UP), ("docker0", "172.17.0.1", UP),
+                    ("veth0123abc", "169.254.3.4", UP), ("virbr0", "192.168.122.1", UP)]
         naslovi = link_zvok.lastni_naslovi(HUB_TU, lambda: vmesniki, _poti("192.0.2.75", **{"127_0_0_1": "127.0.0.1"}))
         self.assertEqual(naslovi, ["192.0.2.75"])
 

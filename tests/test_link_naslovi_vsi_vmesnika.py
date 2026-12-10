@@ -51,8 +51,8 @@ class Veriga(unittest.TestCase):
 
     def test_druge_druzine_in_zapisi_brez_naslova_se_preskocijo(self):
         v = _veriga(_Zapis("enp1s0", _Naslov(AF_INET6)), _Zapis("enp1s0", _Naslov(AF_PACKET)),
-                    _Zapis("tun0", None), _Zapis("wlp0s20f3", _Naslov(socket.AF_INET, "192.0.2.10")))
-        self.assertEqual(link_zvok._ifaddrs_v_seznam(v), [("wlp0s20f3", "192.0.2.10", UP)])
+                    _Zapis("tun0", None), _Zapis("wlp3s0", _Naslov(socket.AF_INET, "192.0.2.10")))
+        self.assertEqual(link_zvok._ifaddrs_v_seznam(v), [("wlp3s0", "192.0.2.10", UP)])
 
     def test_prazna_veriga(self):
         self.assertEqual(link_zvok._ifaddrs_v_seznam(None), [])
@@ -77,7 +77,7 @@ class Prava(unittest.TestCase):
 class DodatniNaslovPridePredNapravo(unittest.TestCase):
     def test_hosts_vsebuje_dodatni_naslov_kabla(self):
         vmesniki = [("lo", "127.0.0.1", UP | 0x8), ("enp1s0", "198.51.100.1", UP), ("enp1s0", "203.0.113.3", UP),
-                    ("wlp0s20f3", "192.0.2.10", UP)]
+                    ("wlp3s0", "192.0.2.10", UP)]
         naslovi = link_zvok.lastni_naslovi("", lambda: vmesniki, lambda c: "192.0.2.10")
         self.assertIn("203.0.113.3", naslovi)
         self.assertIn("198.51.100.1", naslovi)
@@ -93,7 +93,7 @@ class KabelBrezNosilca(unittest.TestCase):
         z_kabla = UP | (self.RUNNING if kabel_priklopljen else 0)
         return link_zvok._brez_nosilca([("lo", "127.0.0.1", UP | 0x8 | self.RUNNING),
                                         ("enp1s0", "203.0.113.3", z_kabla),
-                                        ("wlp0s20f3", "192.0.2.10", UP | self.RUNNING)])
+                                        ("wlp3s0", "192.0.2.10", UP | self.RUNNING)])
 
     def test_izvlecen_kabel_ni_med_naslovi(self):
         naslovi = link_zvok.lastni_naslovi("", lambda: self._vmesniki(False), lambda c: "192.0.2.10")
