@@ -18,7 +18,9 @@ command -v xvfb-run >/dev/null || { echo "pozeni-preizkuse: manjka xvfb-run (pak
 [ "$#" -gt 0 ] || set -- tests/
 cd "$koren"
 # Brez LD_LIBRARY_PATH kot v CI: knjiznice nase predpone najdejo druga drugo prek RUNPATH.
+# Vticnic zive seje (varuh) preizkusi ne smejo podedovati: OddaljenaLupina bi odklopila in zamenjala vticnico namizja.
 exec env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+  -u SAFEER_LUPINA_VTIC -u SAFEER_SCIT_VTIC -u SAFEER_ZAGANJALNIK \
   GI_TYPELIB_PATH="$W/girepository-1.0" GST_PLUGIN_PATH="$W/gstreamer-1.0" \
   PYTHONPATH="tests:build/vendor" QT_QUICK_BACKEND=software PYTHONDONTWRITEBYTECODE=1 \
   xvfb-run -a -s "-screen 0 1920x1080x24" python3 -m pytest -q -rs -p no:cacheprovider "$@"
