@@ -191,6 +191,14 @@ class PredvajalnikRazliciceTests(unittest.TestCase):
         self.p.zamenjaj_vrsto([Skladba("https://cdn.test/a.mp4", "Film", "video",
                                        nadomestni=(("https://cdn.test/b.mp4", ()),))])
         self.p._sporocilo(None, SimpleNamespace(type="async_done"))
+        from core.os_predvajalnik import NAJVEC_OBNOVITEV
+        self.element.query_position = lambda _format: (True, 0)
+        self.p.gst.Format = SimpleNamespace(TIME="time")
+        self.p.gst.SECOND = 1_000_000_000
+        for _ in range(NAJVEC_OBNOVITEV):
+            self._napaka(500)
+            # Isti tok se tiho poveze znova (A8), druge razlicice ne vzamemo.
+            self.assertEqual((self.p.stanje, self.p._razlicica), ("predvaja", 0))
         self._napaka(500)
         self.assertEqual((self.p.stanje, self.p.napaka), ("ustavljeno", ""))       # tiho, brez sporocila
         self.assertEqual(self.neuspeli, [])               # film je ze tekel: ni »nepredvajljiv«

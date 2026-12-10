@@ -6040,13 +6040,14 @@ class MediaCenter:
         with self._lock:
             data = self._load()
         page_num = max(1, int(page or 1))
-        remote = [_series_catalog_card(item) for item in self._vnosi_virov(data, kind)] if page_num == 1 else []
         glasbena = kind in ("glasba", "radio") and _text(genre, 20) in zakoniti_viri.GLASBENE_ZVRSTI
         embed_ids = {str(provider.get("id") or host) for provider, _parsed, host in self._embed_viri(data)}
         tmdb_izklopljen = bool(embed_ids) and embed_ids <= izklopljeni
         # Ko strani deli TMDB, so krajevne samo na prvi; sicer strani reze spodnji seznam, zato morajo biti na vsaki.
+        vsaka_stran = page_num == 1 or tmdb_izklopljen or not embed_ids or kind not in ("", "vse", "film", "serija")
+        remote = [_series_catalog_card(item) for item in self._vnosi_virov(data, kind)] if vsaka_stran else []
         local = []
-        if page_num == 1 or tmdb_izklopljen or not embed_ids or kind not in ("", "vse", "film", "serija"):
+        if vsaka_stran:
             local = [item for item in self._local_items() if (kind in ("", "vse") or item.get("vrsta") == kind)]
         # Javni katalogi imajo svoj 30-minutni cache in se napake posameznega API-ja
         # ne smejo prenesti v glavni katalog.

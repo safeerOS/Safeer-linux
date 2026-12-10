@@ -88,6 +88,17 @@ class Krajevne(unittest.TestCase):
             r = self.center.catalog("", "glasba", page=2)
         self.assertEqual(len(r["vnosi"]), 30 - os_media.NA_STRAN)
 
+    def test_lastni_viri_ne_zamaknejo_strani(self):
+        for i in range(30):
+            _datoteka(self.glasba, "s%02d.mp3" % i, cas=1_000_000 + i)
+        vir = [{"id": "r%d" % i, "naslov": "vir %02d" % i, "vrsta": "glasba", "url": "https://example.test/%d.mp3" % i}
+               for i in range(5)]
+        with mock.patch.object(self.center, "_personal_items", return_value=[]), \
+                mock.patch.object(self.center, "_vnosi_virov", return_value=vir), \
+                mock.patch.object(self.center._zakoniti_viri, "get", return_value=[]):
+            prva, druga = (self.center.catalog("", "glasba", page=n) for n in (1, 2))
+        self.assertEqual((prva["skupaj"], druga["skupaj"], len(druga["vnosi"])), (35, 35, 35 - os_media.NA_STRAN))
+
     def test_oznake_se_berejo_samo_ob_spremembi(self):
         p = _datoteka(self.glasba, "a.mp3", cas=1_000_000)
         self.center._local_items()

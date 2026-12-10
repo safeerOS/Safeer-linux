@@ -26,6 +26,18 @@ class Ponovno(unittest.TestCase):
         self._napaka()
         self.assertEqual(self.player.stanje, "ustavljeno")
 
+    def test_zaporedne_napake_istega_vira_so_en_poskus(self):
+        cakajoci = []
+        self.player.zakasni = lambda _ms, f: cakajoci.append(f)
+        self.player.dodaj("https://example.test/film.mp4", vrsta="video")
+        self.player._nalozeno = True
+        self._napaka()
+        self._napaka()
+        self.assertEqual((len(cakajoci), self.player._obnovitve, self.player.stanje), (1, 1, "predvaja"))
+        cakajoci[0]()
+        self._napaka()
+        self.assertEqual((len(cakajoci), self.player._obnovitve), (2, 2))
+
     def test_zamik_ostane_pri_posnetku(self):
         self.player.dodaj("https://example.test/a.mp4", vrsta="video")
         self.player.dodaj("https://example.test/b.mp4", vrsta="video")

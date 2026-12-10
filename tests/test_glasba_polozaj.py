@@ -39,11 +39,24 @@ class Polozaj(unittest.TestCase):
         from gi.repository import Gio
         os_ = mock.MagicMock()
         os_._medijska_knjiznica.return_value = self.kn
+        os_._katalog = None
         uri = Gio.File.new_for_path(self.pot).get_uri()
         self.assertEqual(safeer_os.SafeerOS._pot_lokalnega_videa(os_, uri), self.pot)
         self.kn.odstrani(self.pot)
         # Datoteka izven knjiznice: napredek hrani katalog (kot doslej).
         self.assertEqual(safeer_os.SafeerOS._pot_lokalnega_videa(os_, uri), "")
+
+    def test_skladbo_iz_kataloga_vodi_katalog(self):
+        from gi.repository import Gio
+        uri = Gio.File.new_for_path(self.pot).get_uri()
+        os_ = mock.MagicMock()
+        os_._medijska_knjiznica.return_value = self.kn
+        os_._pot_lokalnega_videa = lambda u: safeer_os.SafeerOS._pot_lokalnega_videa(os_, u)
+        os_._katalog.vnos_predvajanega.return_value = {"id": "x"}
+        os_._medijski_predvajalnik.trenutna.uri = uri
+        os_._medijski_predvajalnik.stanje = "predvaja"
+        safeer_os.SafeerOS._shrani_medijski_napredek(os_, {"pozicija": 700, "trajanje": 3000})
+        os_._katalog.shrani_napredek.assert_called_once_with(uri, 700, 3000)
 
 
 if __name__ == "__main__":

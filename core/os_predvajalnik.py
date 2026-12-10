@@ -275,6 +275,7 @@ class Predvajalnik:
         self._preusmeritve = True
         self._nalozeno = False
         self._obnovitve = 0
+        self._obnavljam = False        # ponovna povezava videa caka: nadaljnje napake istega vira ne stejejo
         #: uri -> (zamik zvoka, zamik podnapisov): do konca seje (pred prvim posnetkom prazen).
         self._zamiki: dict = {}
         #: Klic, ko se posnetek ne odpre z nobeno razlicico (Medijski center ga oznaci kot nepredvajljivega).
@@ -357,7 +358,7 @@ class Predvajalnik:
         self._razlicica, self._glave, self._nalozeno = 0, tuple(s.glave or ()), False
         self._preusmeritve = s.preusmeritve is not False
         self._dekoder, self._stari_dekoderji = "", set()
-        self._obnovitve = 0
+        self._obnovitve, self._obnavljam = 0, False
         self._nastavi_zivo(je_zivi_tok(s))
         self.element.set_property("uri", s.uri)
         self._pripravi_podnapise(self.vrsta[indeks])
@@ -962,6 +963,8 @@ class Predvajalnik:
                 self.skok(cilj)
             self.poskusi_nadaljevati()
         elif sporocilo.type == self.gst.MessageType.ERROR:
+            if self._obnavljam:
+                return
             napaka, razhroscevanje = sporocilo.parse_error()
             import re
             dekoder = re.search(r"uridecodebin\d+", str(razhroscevanje or ""))
@@ -993,11 +996,15 @@ class Predvajalnik:
         ok, pozicija = self.element.query_position(self.gst.Format.TIME)
         self._obnovitve += 1
         self._cakaj_zacetek = max(1, int(pozicija / self.gst.SECOND)) if ok else self._cakaj_zacetek
+        self._obnavljam = True
+        if self._dekoder:
+            self._stari_dekoderji.add(self._dekoder)
         indeks = self.indeks
 
         def zacni() -> bool:
             if self.indeks == indeks and self.stanje == "predvaja":
                 self.element.set_state(self.gst.State.NULL)
+                self._obnavljam = False
                 if self.element.set_state(self.gst.State.PLAYING) == self.gst.StateChangeReturn.FAILURE:
                     self._koncna_napaka("zacetek")
             return False

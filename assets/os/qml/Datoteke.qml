@@ -693,7 +693,7 @@ Steklo {
         p.slice(izDoma ? dom.length : 0).split("/").filter(Boolean).forEach(function (d) { pot_ += "/" + d; r.push({ ime: d, pot: pot_ }) })
         return r
     }
-    function vnesiPot() { if (vir.vrsta !== "lokalno") return; vnosPoti.text = vir.pot; vnosPoti.visible = true; vnosPoti.forceActiveFocus(); vnosPoti.selectAll() }
+    function vnesiPot() { if (vir.vrsta !== "lokalno" || !linux) return; vnosPoti.text = vir.pot; vnosPoti.visible = true; vnosPoti.forceActiveFocus(); vnosPoti.selectAll() }
     // Tipkanje v seznamu skoci na prvo ime s temi zacetnimi crkami.
     property string tipkano: ""
     Timer { id: pozabiTipkano; interval: 800; onTriggered: panel.tipkano = "" }
@@ -837,15 +837,16 @@ Steklo {
                            } else panel.odpri({ vrsta: "lokalno", pot: panel.stars })
                        } }
                 Text {
-                    visible: panel.vir.vrsta !== "lokalno"
+                    visible: panel.vir.vrsta !== "lokalno" || !panel.linux
                     Layout.fillWidth: true; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideLeft
                     text: panel.vir.vrsta === "naprava" ? [panel.imeNaprave].concat(panel.pot.map(function (x) { return x.ime })).join("  ›  ")
                         : panel.vir.vrsta === "lokalno" ? koren.kratkaPot(panel.vir.pot) : panel.vir.vrsta === "smeti" ? koren.t("smeti")
                         : panel.vir.vrsta === "najvecje" ? koren.t("najvecje") : panel.vir.vrsta === "priljubljeno" ? koren.t("priljubljeno")
                         : panel.vir.vrsta === "iskanje" ? koren.t("zadetkiZa", { niz: panel.vir.niz }) : koren.t("nedavno")
                 }
+                // Drobtinice in vnos poti: poti s »/« (Linux); Windows ima pot v zgornjem napisu.
                 Item {
-                    visible: panel.vir.vrsta === "lokalno"
+                    visible: panel.vir.vrsta === "lokalno" && panel.linux
                     Layout.fillWidth: true; implicitHeight: 24; clip: true
                     Row {
                         objectName: "drobtinice"
@@ -906,8 +907,8 @@ Steklo {
                         background: Item {}
                         onTextChanged: panel.filter = text
                         // Enter: iskanje po imenu po vsem racunalniku (indeks Safeer OS).
-                        ToolTip.visible: activeFocus && panel.naprava === ""; ToolTip.text: koren.t("isciPoDisku")
-                        onAccepted: if (panel.naprava === "" && text.trim().length > 1)
+                        ToolTip.visible: activeFocus && panel.linux && panel.naprava === ""; ToolTip.text: koren.t("isciPoDisku")
+                        onAccepted: if (panel.linux && panel.naprava === "" && text.trim().length > 1)
                                         panel.odpri({ vrsta: "iskanje", pot: "@iskanje", niz: text.trim() })
                     }
                 }

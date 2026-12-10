@@ -7438,6 +7438,9 @@ class SafeerOS(Gtk.Application):
         pot = Gio.File.new_for_uri(uri).get_path() or ""
         vrsta = os_knjiznica.vrsta_datoteke(Path(pot))
         if vrsta == "glasba":
+            # Skladbo, ki jo je sprozil katalog, vodi katalog (stevec predvajanj, »Nadaljuj«, njegovo nadaljevanje).
+            if self._katalog is not None and self._katalog.vnos_predvajanega(uri):
+                return ""
             return pot if self._medijska_knjiznica().dobi(pot) else ""
         return pot if vrsta in ("filmi", "serije") else ""
 
