@@ -7,6 +7,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import "../iskanje.js" as Iskanje
 
 Steklo {
     id: panel
@@ -70,11 +71,11 @@ Steklo {
         koren.klic("priljubljenoNastavi", [kljuc_, vrednost], function (p) { koren.nastaviPriljubljeno(p) })
     }
     function nastaviRazvrsti(v) { nastavi("programiRazvrsti", v); if (zastarelo && v !== "ime") nalozi() }
-    // Iskanje po imenu, splosnem imenu in kljucnih besedah programa (kot zgornja lupa): »AI« najde Claude.
+    // Iskanje po imenu, splosnem imenu, opisu in kljucnih besedah, brez sumnikov (kot zgornja lupa): »caj« najde »Čaj«.
     function ujema(p) {
         if (!niz) return true
-        var n = niz.toLowerCase()
-        return [p.ime, p.splosno].concat(p.kljucne || []).some(function (x) { return !!x && String(x).toLowerCase().indexOf(n) >= 0 })
+        var f = Iskanje.SafeerIskanje.brezNaglasa, n = f(niz)
+        return [p.ime, p.splosno, p.opis].concat(p.kljucne || []).some(function (x) { return !!x && f(x).indexOf(n) >= 0 })
     }
     // Iskanje gre cez VSE programe, ne samo izbrano kategorijo (testni PC 20. 10. 2026: v kategoriji Drugo »cl« ni
     // nasel Claude, ki je v Ustvarjanju - zgornja lupa pa ga je). Med iskanjem je zato oznacena kategorija Vse.

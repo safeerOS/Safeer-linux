@@ -281,6 +281,17 @@ class Priljubljeno(Osnova):
         self._js('datoteke.odpri({ vrsta: "priljubljeno", pot: "@priljubljeno" })')
         self.assertTrue(self._pocakaj(lambda: [e["ime"] for e in self._js("datoteke.prikazani")] == ["Projekti"]))
 
+    def test_iskanje_programov_brez_sumnikov_in_po_opisu(self):
+        self.odgovori["programiNamizja"] = [{"id": "caj.desktop", "ime": "Čajnik", "opis": "opomnik za odmor",
+                                             "skupina": "orodja"},
+                                            {"id": "gimp.desktop", "ime": "GIMP", "skupina": "ustvarjanje"}]
+        self._namizje()
+        self._js("programi.nalozi()")
+        self.assertTrue(self._pocakaj(lambda: len(self._js("programi.prikazani")) == 2))
+        for niz in ("caj", "odmor"):
+            self._js('programi.niz = "%s"' % niz)
+            self.assertEqual([p["id"] for p in self._js("programi.prikazani")], ["caj.desktop"], niz)
+
     def test_programi_priljubljeni_vrstni_red_kategorija_razvrsti_pogled(self):
         from PySide6.QtCore import Qt
         self._namizje()
