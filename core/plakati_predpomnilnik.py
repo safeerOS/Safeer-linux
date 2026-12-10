@@ -16,7 +16,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Optional
 
-from .varen_naslov import _je_lokalno_ime, odpri_varno
+from .varen_naslov import _je_lokalno_ime, _je_zanka, odpri_varno
 
 NAJVEC_BAJTOV = 3 * 1024 * 1024
 NAJVEC_DATOTEK = 2000
@@ -41,7 +41,7 @@ def _prepovedan_ip(naslov: str) -> bool:
     except ValueError:
         return True
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    return ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+    return _je_zanka(naslov) or ip.is_link_local or ip.is_multicast
 
 
 def _poscisti(m: Path) -> None:

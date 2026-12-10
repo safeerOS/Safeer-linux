@@ -242,3 +242,9 @@ def test_v4_nzb_domacega_indeksatorja_ne_na_zanko():
     with omrezje({"hydra.local": [[DOMAC]]}) as povezave:
         assert debrid.usenet_nzb("https://127.0.0.1:9/nzb", 3, "http://hydra.local")[0] is None
     assert povezave == []
+
+
+@pytest.mark.parametrize("zanka", ["64:ff9b::7f00:1", "::7f00:1"])
+def test_v4_plakat_ne_gre_na_vdelano_zanko(streznik, zanka):
+    _pot, povezave = _plakat("http://zanka.example/a.png", {"zanka.example": [[zanka]]}, {zanka}, streznik)
+    assert povezave == []
