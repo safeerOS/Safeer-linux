@@ -151,7 +151,7 @@ def _api(zeton: str) -> Callable[[str], dict]:
         with odpri_varno(osnova + pot, glave={
                 "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-artefakt"},
-                timeout=30) as odgovor:
+                timeout=30, dovoli_domace=None) as odgovor:  # osnovo doloci okolje CI (testi: krajevni API)
             return json.load(odgovor)
     return klic
 
