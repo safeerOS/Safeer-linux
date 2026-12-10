@@ -29,6 +29,12 @@ KLJUCI.update({"K%d" % i: j for i, j in enumerate(DRUGI)})
 ZDAJ = float(int(__import__("time").time()))  # zdaj: odprte prosnje se pocistijo po pravi uri
 
 
+def setUpModule():
+    # V polnem naboru mine med uvozom in tekom ure: ZDAJ mora biti iz casa teka, sicer prava ura prosnje pocisti.
+    global ZDAJ
+    ZDAJ = float(int(__import__("time").time()))
+
+
 class _Krog:
     def __init__(self, clani=()):
         import threading
