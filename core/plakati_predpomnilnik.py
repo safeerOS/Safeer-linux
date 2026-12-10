@@ -11,12 +11,12 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import os
-import socket
 import threading
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Optional
+
+from .varen_naslov import _je_lokalno_ime, _je_zanka, odpri_varno
 
 NAJVEC_BAJTOV = 3 * 1024 * 1024
 NAJVEC_DATOTEK = 2000
@@ -33,28 +33,15 @@ def mapa() -> Path:
     return Path(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")) / "safeer-os" / "plakati"
 
 
-def _dovoljen_naslov(gostitelj: str) -> bool:
-    """Brez povratne zanke in naslovov, ki jih uporabljajo storitve na tem racunalniku (127.x, ::1, link-local)."""
+def _prepovedan_ip(naslov: str) -> bool:
+    """Povratna zanka in naslovi storitev na tem racunalniku (127.x, ::1, link-local). Domace omrezje je dovoljeno:
+    plakate domacih strezanikov (Jellyfin, Plex ...) prenesemo od tam."""
     try:
-        naslovi = {i[4][0] for i in socket.getaddrinfo(gostitelj, None)}
-    except OSError:
-        return False
-    for n in naslovi:
-        try:
-            ip = ipaddress.ip_address(n.split("%")[0])
-        except ValueError:
-            return False
-        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
-            return False
-    return bool(naslovi)
-
-
-class _BrezPreusmeritve(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
-        u = urllib.parse.urlsplit(newurl)
-        if u.scheme not in ("http", "https") or not u.hostname or not _dovoljen_naslov(u.hostname):
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        ip = ipaddress.ip_address(naslov.split("%")[0])
+    except ValueError:
+        return True
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return _je_zanka(naslov) or ip.is_link_local or ip.is_multicast
 
 
 def _poscisti(m: Path) -> None:
@@ -80,12 +67,11 @@ def predpomni(url: str, cas: float = CAS_S) -> Optional[str]:
         obstojec = m / (ime + pripona)
         if obstojec.is_file():
             return str(obstojec)
-    if not _dovoljen_naslov(u.hostname):
-        return None
     try:
-        odpiralnik = urllib.request.build_opener(_BrezPreusmeritve)
-        zahteva = urllib.request.Request(str(url), headers={"User-Agent": "SafeerOS", "Accept": "image/*"})
-        with odpiralnik.open(zahteva, timeout=cas) as odziv:
+        # Naslov je pripet (brez druge razresitve). V domace omrezje sme samo, ce je ze zacetni naslov domac - javni
+        # streznik tja ne preusmeri. Krajevno ime (.local, .lan) ima lahko tudi javni IPv6.
+        with odpri_varno(str(url), glave={"User-Agent": "SafeerOS", "Accept": "image/*"}, timeout=cas, dovoli_http=True,
+                         dovoli_domace=True if _je_lokalno_ime(u.hostname) else None, zavrni=_prepovedan_ip) as odziv:
             vrsta = (odziv.headers.get_content_type() or "").lower()
             if vrsta not in _PRIPONE:
                 return None

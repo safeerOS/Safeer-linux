@@ -38,12 +38,12 @@ class _IkonePovezave(html.parser.HTMLParser):
         self.ikone.append((velikost or 16, a["href"]))
 
 
-def _prenesi(url: str, meja: int, cas: float = 6.0, domace=False, izid=None) -> Tuple[bytes, str]:
+def _prenesi(url: str, meja: int, cas: float = 6.0, domace=False, izid=None, zanka=True) -> Tuple[bytes, str]:
     # L1 (tudi L11): naslov ikone pride iz vsebine strani - brez file://, v domace omrezje samo, ce je domac ze portal.
     from core.varen_naslov import odpri_varno
     with odpri_varno(url, glave={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
                                   "Accept": "*/*"}, timeout=cas, dovoli_http=True, dovoli_domace=domace,
-                     domace_izid=izid) as odziv:
+                     domace_izid=izid, zanka=zanka) as odziv:
         vrsta = (odziv.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         return odziv.read(meja + 1)[:meja + 1], vrsta
 
@@ -54,12 +54,14 @@ def ikona_strani(url: str) -> str:
     Najprej najvecja ikona iz <link rel=icon/apple-touch-icon>, sicer /apple-touch-icon.png in /favicon.ico.
     Prazen niz, ce ikone ni (ploscica potem pokaze crko)."""
     import base64
+    from core.varen_naslov import je_zanka
     try:
         razcl = urllib.parse.urlsplit(url)
         if razcl.scheme not in ("http", "https") or not razcl.hostname:
             return ""
         koren = f"{razcl.scheme}://{razcl.netloc}"
         domace: list = []  # odlocitev iz prenosa portala, ki ga je izbral uporabnik
+        na_zanki = je_zanka(url)
         kandidati: List[str] = []
         try:
             vsebina, _ = _prenesi(url, 400_000, domace=None, izid=domace)
@@ -74,7 +76,7 @@ def ikona_strani(url: str) -> str:
             if not kandidat.startswith(("http://", "https://")):
                 continue
             try:
-                podatki, vrsta = _prenesi(kandidat, 300_000, domace=True in domace)
+                podatki, vrsta = _prenesi(kandidat, 300_000, domace=True in domace, zanka=na_zanki)
             except Exception:
                 continue
             if not podatki or len(podatki) > 300_000:

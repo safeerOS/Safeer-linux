@@ -8,13 +8,14 @@ from typing import Callable, Iterable, Optional, Sequence
 from urllib.parse import urlencode
 from urllib.request import Request
 
-from .adapter import Adapter, odpri_brez_preusmeritev, varen_streznik
+from .adapter import Adapter, varen_streznik
 from .model import Pogovor, Sporocilo
 from . import skrivnosti
-from ..varen_naslov import ZavrnjenNaslov, preveri_naslov
+from ..varen_naslov import ZavrnjenNaslov, odpri_z_zetonom, preveri_naslov
 
 #: Glava api_access_token bi ob preusmeritvi sla na nov naslov (pregled 14. 10. 2026): preusmeritev zavrnemo.
-urlopen = odpri_brez_preusmeritev
+#: Po http se povezava pripne na preverjen domac naslov (druga razresitev imena ne odnese zetona na splet).
+urlopen = odpri_z_zetonom
 
 
 def _dovoljen_streznik(url: str) -> bool:

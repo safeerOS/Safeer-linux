@@ -7,6 +7,7 @@ Pravila (enaka za zacetni naslov in za vsak skok preusmeritve; kot core/os_media
 - domace omrezje (``dovoli_domace=True``) velja samo, ce je zacetni naslov, ki ga je izbral uporabnik, sam domac
   (``dovoli_domace=None``): z javne strani ali preusmeritve nikoli v domace omrezje;
 - preusmeritev s ``https`` na ``http`` je zavrnjena;
+- na zanko (ta racunalnik) vodi samo naslov, ki ga je uporabnik sam nastavil tja, in preusmeritev z zanke;
 - ``gostitelji`` (npr. Twitch) omeji gostitelje na seznam, tudi za vsak skok.
 """
 from __future__ import annotations
@@ -61,6 +62,18 @@ def _povezavni_v4(naslov: str) -> bool:
     return v4 is not None and v4.is_link_local
 
 
+def _je_zanka(naslov: str) -> bool:
+    """Ta racunalnik: 127.0.0.0/8, ::1, 0.0.0.0 in ::, tudi vdelano v IPv6; imeni localhost in *.localhost."""
+    n = str(naslov or "").lower().rstrip(".")
+    if n == "localhost" or n.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(n.split("%", 1)[0])
+    except ValueError:
+        return False
+    return any(a is not None and (a.is_loopback or a.is_unspecified) for a in (ip, _vdelan_v4(ip)))
+
+
 def _je_lokalno_ime(gostitelj: str) -> bool:
     g = (gostitelj or "").lower()
     return g == "localhost" or g.endswith(_LOKALNE_KONCNICE)
@@ -87,7 +100,8 @@ def _prek_posrednika(shema: str, gostitelj: str) -> bool:
     return bool(urllib.request.getproxies().get(shema)) and not urllib.request.proxy_bypass(gostitelj)
 
 
-def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostitelji=None) -> tuple:
+def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostitelji=None, zavrni=None,
+             samo_domaci: bool = False, zanka: bool = True) -> tuple:
     """(gostitelj, vrata, naslovi) dovoljenega naslova; naslovi so natanko tisti, ki so bili preverjeni."""
     try:
         deli = urllib.parse.urlsplit(str(url or "").strip())
@@ -113,8 +127,16 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostite
         if not posrednik:
             raise
         naslovi = []
+    if samo_domaci and naslovi and _je_lokalno_ime(gostitelj):  # .local z javnim IPv6: pripnemo samo domace naslove
+        naslovi = [n for n in naslovi if _ni_javen(n)]
+        if not naslovi:
+            raise ZavrnjenNaslov(f"krajevno ime {gostitelj} nima domacega naslova")
     if any(_povezavni_v4(n) for n in naslovi):
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v povezavno-lokalni naslov")
+    if not zanka and any(_je_zanka(n) for n in (gostitelj, *naslovi)):
+        raise ZavrnjenNaslov(f"gostitelj {gostitelj} je ta racunalnik")
+    if zavrni is not None and any(zavrni(n) for n in naslovi):
+        raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v prepovedan naslov")
     domac = bool(naslovi) and all(_ni_javen(n) for n in naslovi)
     if dovoli_domace is None:  # zacetni naslov uporabnika: odloci ista razresitev, ki se pripne
         dovoli_domace = domac
@@ -131,18 +153,46 @@ def preveri_naslov(url: str, *, dovoli_http: bool = False, dovoli_domace: bool =
     return str(url).strip()
 
 
+def je_zanka(url: str) -> bool:
+    """Ali je uporabnik sam vpisal ta racunalnik (localhost, 127.x, ::1) - samo tedaj smejo na zanko tudi naslovi iz
+    njegovih podatkov. Brez DNS: druga razresitev bi bila vrata za DNS rebinding."""
+    try:
+        return _je_zanka(urllib.parse.urlsplit(url).hostname or "")
+    except ValueError:
+        return False
+
+
+def je_domac(url: str) -> bool:
+    """Ali je naslov, ki ga je vpisal uporabnik, v domacem omrezju (vsi naslovi ne-javni ali krajevno ime)."""
+    try:
+        lokalno = _je_lokalno_ime(urllib.parse.urlsplit(url).hostname or "")  # .local ima lahko tudi javni IPv6
+        naslovi = _preveri(url, True, True if lokalno else None)[2]
+    except ValueError:  # tudi ZavrnjenNaslov
+        return False
+    return lokalno or (bool(naslovi) and all(_ni_javen(n) for n in naslovi))
+
+
 class VarenSkok(urllib.request.HTTPRedirectHandler):
     """Preusmeritev: vsak skok posebej; cilj se preveri in pripne tu, da se povezava ne razresi znova."""
 
-    def __init__(self, *, dovoli_http: bool = False, dovoli_domace: bool = False, gostitelji=None):
+    def __init__(self, *, dovoli_http: bool = False, dovoli_domace: bool = False, gostitelji=None, dovoli_skok=None,
+                 zavrni=None):
         super().__init__()
+        self._dovoli_skok = dovoli_skok
+        self._zavrni = zavrni
         self._dovoli_http = dovoli_http
         self._dovoli_domace = dovoli_domace
         self._gostitelji = gostitelji
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if self._dovoli_skok is not None and not self._dovoli_skok(req.full_url, newurl):
+            return None  # urllib: HTTPError s kodo 3xx
+        # Na zanko sme preusmeriti samo skok, ki je ze na zanki (V4).
+        prej = getattr(req, "_varen_pripeto", None)
+        s_zanke = any(_je_zanka(n) for n in (urllib.parse.urlsplit(req.full_url).hostname or "", *(prej[2] if prej else ())))
         try:
-            pripeto = _preveri(newurl, self._dovoli_http, self._dovoli_domace, self._gostitelji)
+            pripeto = _preveri(newurl, self._dovoli_http, self._dovoli_domace, self._gostitelji, self._zavrni,
+                               zanka=s_zanke)
         except ZavrnjenNaslov as napaka:
             raise urllib.error.HTTPError(req.full_url, code, f"preusmeritev zavrnjena: {napaka}",
                                          headers, fp) from napaka
@@ -198,19 +248,36 @@ class _PripetHttps(urllib.request.HTTPSHandler):
                             context=self._context)
 
 
-def odpri_varno(url: str, *, glave: Optional[dict] = None, timeout: float = 30, dovoli_http: bool = False,
-                dovoli_domace: Optional[bool] = False, domace_izid: Optional[list] = None, gostitelji=None):
+def odpri_varno(url, *, glave: Optional[dict] = None, timeout: float = 30, dovoli_http: bool = False,
+                dovoli_domace: Optional[bool] = False, domace_izid: Optional[list] = None, gostitelji=None,
+                dovoli_skok=None, zavrni=None, samo_domaci: bool = False, zanka: bool = True):
     """Odpre naslov po preverbi in s preverbo vsake preusmeritve (kontekstni upravitelj, kot urlopen).
 
-    ``dovoli_domace=None``: naslov je izbral uporabnik; domace omrezje je dovoljeno, ce so vsi njegovi pripeti
-    naslovi domaci. Odlocitev se doda v ``domace_izid`` se pred povezavo (velja tudi ob napaki strani)."""
-    pripeto = _preveri(url, dovoli_http, dovoli_domace, gostitelji)
+    ``url`` je niz ali pripravljena ``urllib.request.Request`` (metoda, telo, glave). ``dovoli_domace=None``: naslov je
+    izbral uporabnik; domace omrezje je dovoljeno, ce so vsi njegovi pripeti naslovi domaci. Odlocitev se doda v
+    ``domace_izid`` se pred povezavo (velja tudi ob napaki strani). ``dovoli_skok(od, do)``: dodatno pravilo
+    preusmeritve; ``zavrni(naslov_ip)``: naslovi, ki so prepovedani tudi v domacem omrezju. ``zanka=False``: naslov iz
+    tujih podatkov, ko uporabnikov nastavljeni naslov ni na tem racunalniku."""
+    zahteva = url if isinstance(url, urllib.request.Request) else urllib.request.Request(url, headers=dict(glave or {}))
+    pripeto = _preveri(zahteva.full_url, dovoli_http, dovoli_domace, gostitelji, zavrni, samo_domaci, zanka)
     if dovoli_domace is None:
         dovoli_domace = bool(pripeto[2]) and all(_ni_javen(n) for n in pripeto[2])
     if domace_izid is not None:
         domace_izid.append(dovoli_domace)
-    zahteva = urllib.request.Request(url, headers=dict(glave or {}))
     zahteva._varen_pripeto = pripeto
     odpiralec = urllib.request.build_opener(
-        VarenSkok(dovoli_http=dovoli_http, dovoli_domace=dovoli_domace, gostitelji=gostitelji), _PripetHttp(), _PripetHttps())
+        VarenSkok(dovoli_http=dovoli_http, dovoli_domace=dovoli_domace, gostitelji=gostitelji, dovoli_skok=dovoli_skok,
+                  zavrni=zavrni), _PripetHttp(), _PripetHttps())
     return odpiralec.open(zahteva, timeout=timeout)
+
+
+def odpri_z_zetonom(zahteva: urllib.request.Request, timeout: float):
+    """Zahteva z zetonom ali kljucem: brez preusmeritev. Po http (cistopis) samo v domace omrezje in na pripet naslov;
+    https varuje potrdilo."""
+    brez_skoka = lambda _od, _do: False  # noqa: E731
+    if zahteva.type != "http":
+        return urllib.request.build_opener(VarenSkok(dovoli_skok=brez_skoka)).open(zahteva, timeout=timeout)
+    try:
+        return odpri_varno(zahteva, timeout=timeout, dovoli_domace=None, dovoli_skok=brez_skoka, samo_domaci=True)
+    except ZavrnjenNaslov as napaka:
+        raise urllib.error.URLError(str(napaka)) from napaka

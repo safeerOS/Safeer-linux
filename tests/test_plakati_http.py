@@ -48,26 +48,26 @@ class TestPlakati(unittest.TestCase):
         self.assertIsNone(pp.predpomni(self.url + "/ok.png"))
 
     def test_prenese_slike_in_jih_predpomni(self):
-        orig = pp._dovoljen_naslov
-        pp._dovoljen_naslov = lambda g: True
+        orig = pp._prepovedan_ip
+        pp._prepovedan_ip = lambda n: False
         try:
             pot = pp.predpomni(self.url + "/ok.png")
             self.assertTrue(pot and pot.endswith(".png") and Path(pot).read_bytes() == PNG)
             self.s.shutdown()                         # drugi klic gre iz predpomnilnika
             self.assertEqual(pp.predpomni(self.url + "/ok.png"), pot)
         finally:
-            pp._dovoljen_naslov = orig
+            pp._prepovedan_ip = orig
 
     def test_ni_slika_ali_prevelika(self):
-        orig = pp._dovoljen_naslov
-        pp._dovoljen_naslov = lambda g: True
+        orig = pp._prepovedan_ip
+        pp._prepovedan_ip = lambda n: False
         try:
             self.assertIsNone(pp.predpomni(self.url + "/html"))
             self.assertIsNone(pp.predpomni(self.url + "/velika"))
             self.assertIsNone(pp.predpomni("file:///etc/passwd"))
             self.assertIsNone(pp.predpomni("ftp://x/y.png"))
         finally:
-            pp._dovoljen_naslov = orig
+            pp._prepovedan_ip = orig
 
 
 class TestVezava(unittest.TestCase):
