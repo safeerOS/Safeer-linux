@@ -130,6 +130,12 @@ def test_v1_nzb_domacega_indeksatorja_dela(streznik):
         assert debrid.usenet_nzb("http://hydra.local/nzb", 3, "http://hydra.local") == (NZB, "")
 
 
+def test_v1_local_z_javnim_ipv6_gre_samo_na_domaci_naslov(streznik):
+    with omrezje({"hydra.local": [[DOMAC, GUA]]}, {DOMAC, GUA, "hydra.local"}, streznik) as povezave:
+        debrid.indeksator_preveri("http://hydra.local", "k" * 32, rok=3)
+    assert povezave == [DOMAC] and len(streznik.zahteve) == 1
+
+
 # ---------------------------------------------------------------- V7 zakoniti viri
 
 def test_v7_tok_in_stran_postaje_ne_v_domace_omrezje():

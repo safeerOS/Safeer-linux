@@ -602,6 +602,9 @@ class StanjeKljuca(unittest.TestCase):
                 def open(self, *_a, **_k):
                     raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(telo))
             return lambda *_a: O()
+        dns = mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))])  # brez DNS
+        dns.start()
+        self.addCleanup(dns.stop)
         povezava = "https://nzbfinder.ws/getnzb?id=1&apikey=" + KLJUC_IX
         with mock.patch.object(debrid.urllib.request, "build_opener", odpiralnik("https://cdn.primer.test/nzb/1?sig=x")):
             self.assertEqual(debrid.usenet_nzb(povezava), (None, U.NAPAKA_INDEKSATOR))
