@@ -2501,7 +2501,7 @@ class Zaslon:
                     portal, sirina, visina, fps,
                     ukaz_ffmpeg("", sirina, visina, sirina, visina, fps, str(k["bitrate"]), vaapi, self.ffmpeg,
                                 int(k["qp"]), kodek=self._kodek, gop=gop, vhod=vhod, **z_robom, **nv))
-                self._strojno = bool(vaapi or nv)
+                self._strojno = bool(vaapi)
 
                 def sestavi(kodek, raven, _portal=portal):
                     return portal_zaslon.ukaz_zajema(
@@ -2539,7 +2539,9 @@ class Zaslon:
                 ukaz = ukaz_ffmpeg(display, sirina, visina, izvor[0], izvor[1], int(k["fps"]),
                                    str(k["bitrate"]), vaapi, self.ffmpeg, int(k["qp"]),
                                    kodek=self._kodek, gop=gop, gpu=gpu, **kaz, **na_monitor, **z_robom, **nv)
-                self._strojno = bool(vaapi or nv)
+                self._strojno = bool(vaapi)
+                if nv:
+                    self._zakasnitev_slike = None      # NVENC: zakasnitev ni izmerjena (brez ziga slike)
 
                 def sestavi(kodek, raven):
                     return ukaz_ffmpeg(display, sirina, visina, izvor[0], izvor[1], int(raven["fps"]),
