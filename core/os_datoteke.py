@@ -17,7 +17,7 @@ import urllib.parse
 from collections import deque
 from typing import List, Optional
 
-from core import zasebni_webkit
+from core import os_knjiznica, zasebni_webkit
 from core.iskalni_kljuc import kljuc as kljuc_imena  # isti kljuc kot zapiski in medijska knjiznica
 
 NAJVEC_V_MAPI = 5000
@@ -79,13 +79,20 @@ def vrsta_datoteke(ime: str, je_mapa: bool = False) -> str:
     if je_mapa:
         return "mapa"
     mime = mimetypes.guess_type(ime)[0] or ""
+    # Predstavnostne koncnice so iste kot v knjiznici (mimetypes je od sistema do sistema drugacen); .ts je lahko koda.
+    konc = os.path.splitext(ime)[1].lower()
+    if konc in os_knjiznica.SLIKE:
+        return "slika"
+    if konc in os_knjiznica.GLASBA:
+        return "zvok"
+    if konc in os_knjiznica.VIDEO and konc != ".ts":
+        return "video"
     if mime.startswith("image/"):
         return "slika"
     if mime.startswith("video/"):
         return "video"
     if mime.startswith("audio/"):
         return "zvok"
-    konc = os.path.splitext(ime)[1].lower()
     if konc in (".zip", ".tar", ".gz", ".xz", ".bz2", ".7z", ".rar", ".zst", ".deb"):
         return "arhiv"
     if konc in (".appimage", ".sh", ".run", ".exe"):
