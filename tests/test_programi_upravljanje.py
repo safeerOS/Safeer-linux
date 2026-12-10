@@ -51,6 +51,14 @@ class EnVirPripetih(Osnova):
         self.assertEqual(self.pripeti(), [], "preneseni se ne sme vrniti")
 
 
+class BrezDiska(Osnova):
+    def test_seznam_ne_preverja_priljubljenih_datotek(self):
+        """Priljubljena datoteka je lahko na odklopljenem omreznem disku: seznam programov je ne sme cakati."""
+        self.pril.preklopi("program", "ta:a.desktop", True)
+        with mock.patch.object(self.pril, "stanje", side_effect=AssertionError("stanje() bere datoteke")):
+            self.assertEqual(self.pripeti(), ["a.desktop"])
+
+
 class Predpomnilnik(Osnova):
     def test_vnos_se_prebere_enkrat_in_znova_po_spremembi(self):
         with mock.patch.object(os_programi, "preberi_vnos", wraps=os_programi.preberi_vnos) as beri:

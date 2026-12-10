@@ -293,6 +293,11 @@ class Priljubljeno:
                 "nastavitve": nastavitve, "preseljeno": z["preseljeno"], "rod": self._rod,
                 "kategorijeProgramov": list(KATEGORIJE), "izSkupine": dict(IZ_SKUPINE)}
 
+    def programi(self) -> List[str]:
+        """Samo kljuci priljubljenih programov - brez dostopa do priljubljenih datotek (stanje jih preveri vse)."""
+        with self._zaklenjeno():
+            return self._beri()["programi"]
+
     def preklopi(self, vrsta: str, podatek: Any, vkljuci: Optional[bool] = None) -> dict:
         """vrsta "datoteka": podatek {pot, ime, mapa} ali pot; "datoteke": seznam takih (izbira vec datotek - ena
         sprememba, en dogodek; vkljuci None = dodaj vse, ce niso ze vse, sicer odstrani vse); "program": kljuc

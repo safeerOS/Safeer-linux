@@ -250,7 +250,7 @@ class Programi:
             shramba.preklopi("program", "ta:" + str(oznaka), True)
         if stari:
             self.shramba.set("pripeti", [])
-        return [k[3:] for k in shramba.stanje()["programi"] if k.startswith("ta:")]
+        return [k[3:] for k in shramba.programi() if k.startswith("ta:")]
 
     def seznam(self, ikone=None) -> List[dict]:
         """Seznam za stran: id, ime, opis, skupina, ikona (file:// ali ''), uporaba, pripet."""
