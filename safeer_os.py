@@ -5828,20 +5828,19 @@ class SafeerOS(Gtk.Application):
                 if not e.exists() or not e.is_local():
                     continue
                 pot = GLib.filename_from_uri(e.get_uri())[0]
-                if os.path.isdir(pot):
-                    continue
+                mapa = os.path.isdir(pot)
                 cas = e.get_modified()          # GTK 3: int (time_t); novejsi: GLib.DateTime
                 cas = cas.to_unix() if hasattr(cas, "to_unix") else int(cas or 0)
                 try:
-                    velikost = os.path.getsize(pot)
+                    velikost = 0 if mapa else os.path.getsize(pot)
                 except OSError:
                     velikost = 0
                 izhod.append({"ime": e.get_display_name(), "pot": pot, "cas": cas, "spremenjeno": cas,
-                              "velikost": velikost, "vrsta": os_datoteke.vrsta_datoteke(pot), "mapa": False})
+                              "velikost": velikost, "vrsta": os_datoteke.vrsta_datoteke(pot, mapa), "mapa": mapa})
         except Exception as e:  # noqa: BLE001
             print("[SafeerOS] nedavne:", e)
         izhod.sort(key=lambda d: -d["cas"])
-        return izhod[:24]
+        return izhod[:50]
 
     def _nedavne_pozabi(self, pot: str) -> bool:
         """Ena datoteka iz seznama nedavnih (datoteka sama ostane)."""

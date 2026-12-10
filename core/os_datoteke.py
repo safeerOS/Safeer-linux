@@ -503,6 +503,23 @@ def _koda_napake(e: OSError) -> str:
     return "napaka"
 
 
+def _isti_disk(a: str, b: str) -> bool:
+    return os.lstat(a).st_dev == os.stat(b).st_dev
+
+
+def _velikost_drevesa(pot: str) -> int:
+    if not os.path.isdir(pot) or os.path.islink(pot):
+        return os.lstat(pot).st_size
+    skupaj = 0
+    for koren, _mape, datoteke in os.walk(pot):
+        for ime in datoteke:
+            try:
+                skupaj += os.lstat(os.path.join(koren, ime)).st_size
+            except OSError:
+                pass
+    return skupaj
+
+
 def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
     """Kopira ali premakne datoteke in mape v mapo `cilj_mapa`. Obstojecega nikoli ne prepise (dobi ime »ime (2)«),
     mape ne kopira same vase, domace mape in korena se ne dotakne. Vrne {"ok", "narejeno": [poti], "napake": [...]}."""
@@ -534,6 +551,10 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
         nova = os.path.join(cilj, _prosto_ime(cilj, ime))
         try:
             if premakni:
+                # Premik na drug disk je kopija in izbris: brez prostora ga ne zacnemo, da ne ostane polovicen.
+                if not _isti_disk(vir, cilj) and _velikost_drevesa(vir) > shutil.disk_usage(cilj).free:
+                    napake.append({"pot": vir, "napaka": "ni_prostora"})
+                    continue
                 shutil.move(vir, nova)
             elif je_mapa:
                 shutil.copytree(vir, nova, symlinks=True)
