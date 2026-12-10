@@ -145,3 +145,34 @@ def test_v7_javna_postaja_gre_na_preverjeni_naslov():
     with omrezje({"radio.example": [[JAVNI]]}) as povezave:
         viri._glava_toka("https://radio.example/stream")
     assert povezave == [JAVNI]
+
+
+# ---------------------------------------------------------------- V8 plakati
+
+def _plakat(url, imena, na_streznik, streznik):
+    with tempfile.TemporaryDirectory() as m, mock.patch.dict(os.environ, {"SAFEER_PLAKATI_MAPA": m}):
+        with omrezje(imena, na_streznik, streznik) as povezave:
+            return pp.predpomni(url), povezave
+
+
+def test_v8_dns_rebinding_ne_pride_do_zanke(streznik):
+    pot, povezave = _plakat("http://slike.example/a.png", {"slike.example": [[JAVNI], ["127.0.0.1"]]},
+                            {JAVNI, "slike.example"}, streznik)
+    assert povezave == [JAVNI]
+
+
+def test_v8_javni_streznik_ne_preusmeri_v_domace_omrezje(streznik):
+    pot, povezave = _plakat("http://slike.example/skok", {"slike.example": [[JAVNI]]},
+                            {JAVNI, "slike.example", DOMAC}, streznik)
+    assert pot is None and DOMAC not in povezave
+
+
+@pytest.mark.parametrize("ime,naslovi", [(DOMAC, None), ("nas.local", [[DOMAC, GUA]])])
+def test_v8_plakat_domacega_streznika_dela(streznik, ime, naslovi):
+    pot, _ = _plakat("http://%s/a.png" % ime, {ime: naslovi} if naslovi else {}, {DOMAC, ime, GUA}, streznik)
+    assert pot
+
+
+def test_v8_zanka_ostane_zavrnjena(streznik):
+    pot, povezave = _plakat("http://zanka.example/a.png", {"zanka.example": [["127.0.0.1"]]}, set(), streznik)
+    assert pot is None and povezave == []
