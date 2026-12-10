@@ -1,9 +1,9 @@
 """Programi in datoteke z druge naprave samo na locenem zaslonu (lastnik, 13. 10. 2026): uporabnik za racunalnikom,
 iz katerega crpamo, tega ne opazi. Brez locenega zaslona racunalnik zavrne - nikoli ne odpre na svojem zaslonu."""
 import os
-import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from core import link_daljinec, link_dostop
 
@@ -51,9 +51,11 @@ class Nevidno(unittest.TestCase):
     def test_datoteka_na_locenem_zaslonu(self):
         with tempfile.NamedTemporaryFile(suffix=".txt") as f:
             d, drugi = _Datoteke(f.name), _Drugi()
-            r = self._izvedi("files.open_locen", {"id": "d1"}, datoteke=d, programi=_Programi(drugi))
+            # CI vsebnik nima xdg-utils: pot odpiralnika poda preizkus.
+            with mock.patch("core.gostitelj.orodje", return_value="/usr/bin/xdg-open"):
+                r = self._izvedi("files.open_locen", {"id": "d1"}, datoteke=d, programi=_Programi(drugi))
             self.assertTrue(r["ok"])
-            self.assertEqual(drugi.zagnano, [[shutil.which("xdg-open"), f.name]])
+            self.assertEqual(drugi.zagnano, [["/usr/bin/xdg-open", f.name]])
             self.assertEqual(d.odprto, [])          # nikoli na zaslonu uporabnika
 
     def test_brez_locenega_zaslona_zavrne(self):

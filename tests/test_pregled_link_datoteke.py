@@ -304,7 +304,8 @@ class OdpiranjeNaDaljavo(unittest.TestCase):
         r = self._odpri("zagon.desktop", "files.open_locen", _Programi(drugi))
         self.assertEqual((r["ok"], r.get("code")), (False, "nevarna_datoteka"))
         self.assertEqual(drugi.zagnano, [])
-        self.assertTrue(self._odpri("film.mp4", "files.open_locen", _Programi(drugi))["ok"])
+        with mock.patch("core.gostitelj.orodje", return_value="/usr/bin/xdg-open"):  # CI vsebnik nima xdg-utils
+            self.assertTrue(self._odpri("film.mp4", "files.open_locen", _Programi(drugi))["ok"])
         self.assertEqual(len(drugi.zagnano), 1)
 
     def test_preimenovanje_ne_naredi_programa(self):
