@@ -39,7 +39,7 @@ class PredpomnilnikSeCisti(unittest.TestCase):
             c._server_cache["jf1:"] = (star, [{"knjiznica": True}])
             c._server_cache["jf1:svezo"] = (time.time(), [])
             c._predpomnilnika_pociscena = 0.0
-            with mock.patch.object(os_media.urllib.request, "urlopen", return_value=_Odgovor()):
+            with mock.patch.object(os_media, "odpri_varno", return_value=_Odgovor()):
                 c._tmdb("/trending/movie/week")
             self.assertEqual(len(c._tmdb_cache), 1)
             self.assertEqual(set(c._server_cache), {"jf1:", "jf1:svezo"})
