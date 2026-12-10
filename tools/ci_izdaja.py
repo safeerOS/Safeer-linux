@@ -29,9 +29,14 @@ import re
 import shutil
 import sys
 import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+
+KOREN = Path(__file__).resolve().parent.parent
+if str(KOREN) not in sys.path:
+    sys.path.insert(0, str(KOREN))
+
+from core.varen_naslov import odpri_varno  # noqa: E402
 
 DELOVNI_TOK = ".github/workflows/linux-packages.yml"
 #: Posli, ki morajo biti v izvornem teku uspesni (prej needs poslov release/beta-izdaja) - izdaja ne nastane, ce na primer
@@ -213,10 +218,11 @@ def _api(zeton: str) -> Callable[[str], dict]:
     osnova = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
     def klic(pot: str) -> dict:
-        zahteva = urllib.request.Request(osnova + pot, headers={
-            "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-izdaja"})
-        with urllib.request.urlopen(zahteva, timeout=30) as odgovor:     # noqa: S310 - samo GitHub API iz okolja CI
+        # L1, naloga 2: kot ci_artefakt - osnova iz GITHUB_API_URL; zdaj skozi skupni preverjevalnik.
+        with odpri_varno(osnova + pot, glave={
+                "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-izdaja"},
+                timeout=30) as odgovor:
             return json.load(odgovor)
     return klic
 

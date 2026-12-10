@@ -19,12 +19,17 @@ import os
 import subprocess
 import sys
 import urllib.parse
-import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Callable, Dict, Iterable, List, Optional
+
+KOREN = Path(__file__).resolve().parent.parent
+if str(KOREN) not in sys.path:
+    sys.path.insert(0, str(KOREN))
+
+from core.varen_naslov import odpri_varno  # noqa: E402
 
 DELOVNI_TOK = "linux-packages.yml"
 DOLG_POSEL_MIN = 45
@@ -155,10 +160,12 @@ def api_gh(pot: str) -> dict:
 
 def api_iz_zetona(zeton: str) -> Callable[[str], dict]:
     def klic(pot: str) -> dict:
-        zahteva = urllib.request.Request("https://api.github.com" + pot, headers={
-            "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-porocilo"})
-        with urllib.request.urlopen(zahteva, timeout=60) as o:     # noqa: S310 - samo api.github.com
+        # L1, naloga 2: fiksen https://api.github.com, a gol urlopen je sledil preusmeritvi
+        # (zeton Bearer bi sel z njo). Zdaj skozi skupni preverjevalnik.
+        with odpri_varno("https://api.github.com" + pot, glave={
+                "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-porocilo"},
+                timeout=60) as o:
             return json.load(o)
     return klic
 

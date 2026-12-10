@@ -12,10 +12,10 @@ import json
 import os
 import re
 import urllib.parse
-import urllib.request
 from typing import Callable, Iterable, List, Optional, Tuple
 
 from core import podnapisi as _pn
+from core.varen_naslov import odpri_varno
 
 NASLOV = "https://opensubtitles-v3.strem.io"
 CAKAJ_S = 15
@@ -114,8 +114,10 @@ def skupine(rezultati: List[dict]) -> List[Tuple[str, List[dict]]]:
 
 
 def _odpri(url: str):
-    zahteva = urllib.request.Request(url, headers={"User-Agent": "SafeerOS", "Accept": "application/json, */*"})
-    return urllib.request.urlopen(zahteva, timeout=CAKAJ_S)  # noqa: S310 - samo https (preverjeno zgoraj)
+    # L1, naloga 2: fiksen https://opensubtitles-v3.strem.io; gol urlopen je sledil
+    # preusmeritvi na zasebni naslov, zdaj jo preveri odpri_varno.
+    return odpri_varno(url, glave={"User-Agent": "SafeerOS", "Accept": "application/json, */*"},
+                       timeout=CAKAJ_S)
 
 
 def poisci(ident: str, jeziki: Iterable[str] = (), odpri: Callable = _odpri) -> List[dict]:

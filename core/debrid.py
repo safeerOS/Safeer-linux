@@ -26,6 +26,7 @@ from typing import Callable, Optional, Sequence
 from . import debrid_pravila as P
 from . import tok_izbira
 from . import usenet_pravila as U
+from .varen_naslov import odpri_varno
 
 _log = logging.getLogger("safeer.debrid")
 
@@ -552,8 +553,10 @@ def izmeri(ponudnik: str, url: str) -> Optional[P.Meritev]:
     """Ping (cas do odgovora) in hitrost (do MERITEV_BAJTOV ali MERITEV_S, Range). Naslova ne zapisemo (vsebuje zeton)."""
     zacetek = time.monotonic()
     try:
-        zahteva = urllib.request.Request(url, headers={"Range": "bytes=0-%d" % (P.MERITEV_BAJTOV - 1), "User-Agent": "SafeerOS/1.0"})
-        with urllib.request.urlopen(zahteva, timeout=4) as o:
+        # L1, naloga 2: zacetni naslov je https (preveri tok()), gol urlopen pa je sledil
+        # preusmeritvi na zasebni naslov. Zdaj skozi skupni preverjevalnik.
+        with odpri_varno(url, glave={"Range": "bytes=0-%d" % (P.MERITEV_BAJTOV - 1), "User-Agent": "SafeerOS/1.0"},
+                         timeout=4) as o:
             if not 200 <= o.status < 300:
                 return None
             odziv = time.monotonic()

@@ -37,9 +37,15 @@ import re
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable, NamedTuple, Optional
+
+KOREN = Path(__file__).resolve().parent.parent
+if str(KOREN) not in sys.path:
+    sys.path.insert(0, str(KOREN))
+
+from core.varen_naslov import odpri_varno  # noqa: E402
 
 GLAVNA = "main"
 DELOVNI_TOK = ".github/workflows/linux-packages.yml"
@@ -140,10 +146,12 @@ def _api(zeton: str) -> Callable[[str], dict]:
     osnova = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
     def klic(pot: str) -> dict:
-        zahteva = urllib.request.Request(osnova + pot, headers={
-            "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-artefakt"})
-        with urllib.request.urlopen(zahteva, timeout=30) as odgovor:     # noqa: S310 - samo GitHub API iz okolja CI
+        # L1, naloga 2: osnova iz GITHUB_API_URL (navadno https://api.github.com) brez preverbe
+        # sheme/gostitelja; zeton Bearer bi sel s preusmeritvijo. Zdaj skozi skupni preverjevalnik.
+        with odpri_varno(osnova + pot, glave={
+                "Authorization": "Bearer " + zeton, "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "safeer-ci-artefakt"},
+                timeout=30) as odgovor:
             return json.load(odgovor)
     return klic
 

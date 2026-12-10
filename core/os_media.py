@@ -36,6 +36,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from . import zakoniti_viri
 from . import varen_xml
+from .varen_naslov import odpri_varno
 from . import izvirni_jezik
 from . import debrid
 from . import debrid_pravila
@@ -220,7 +221,15 @@ _VDELANI_PREDVAJALNIKI = ("w.soundcloud.com", "bandcamp.com")
 _ZVOCNE_VRSTE = ("audio/", "application/ogg", "application/x-ogg")
 
 
-def je_neposredni_zvok(url: str, odpri=urllib.request.urlopen, cas: float = 4.0) -> bool:
+def _varno_odpri_zvok(zahteva, timeout: float = 4.0):
+    """Privzeti odpiralec za je_neposredni_zvok (L1, naloga 2): zacetna shema je ze omejena
+    na http/https, gol urlopen pa je sledil preusmeritvi na http, zasebni naslov ali
+    localhost. Zdaj samo https ali http na javnega gostitelja, vsaka preusmeritev posebej."""
+    return odpri_varno(zahteva.full_url, glave=dict(zahteva.header_items()), timeout=timeout,
+                       dovoli_http=True)
+
+
+def je_neposredni_zvok(url: str, odpri=None, cas: float = 4.0) -> bool:
     """Ali je http(s) naslov res zvočni tok (Jamendo, Icecast radio), ne spletna stran ali vdelava.
 
     Končnica .mp3/.ogg ... zadostuje. Brez nje vprašamo strežnik le za glavo (Range 0-0, telo se
@@ -236,6 +245,7 @@ def je_neposredni_zvok(url: str, odpri=urllib.request.urlopen, cas: float = 4.0)
         return False
     if Path(pot).suffix in AUDIO:
         return True
+    odpri = odpri or _varno_odpri_zvok
     try:
         zahteva = urllib.request.Request(url, headers={"User-Agent": "SafeerOS/1.0", "Range": "bytes=0-0",
                                                        "Icy-MetaData": "0"})
@@ -5616,9 +5626,11 @@ class MediaCenter:
             self._tmdb_cache[url] = (float(na_disku["cas"]), na_disku["podatki"])
             if time.time() - float(na_disku["cas"]) < 2 * 60 * 60:
                 return na_disku["podatki"]
-        request = urllib.request.Request(url, headers={"User-Agent": "SafeerOS/1.0", "Accept": "application/json"})
+        # L1, naloga 2: fiksen https://api.themoviedb.org/3, kljuc v poizvedbi; gol urlopen
+        # je sledil preusmeritvi na zasebni naslov. Zdaj skozi skupni preverjevalnik.
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:
+            with odpri_varno(url, glave={"User-Agent": "SafeerOS/1.0", "Accept": "application/json"},
+                             timeout=10) as response:
                 payload = response.read(MAX_DOWNLOAD)
             data = json.loads(payload.decode("utf-8"))
         except (OSError, ValueError):
@@ -5647,10 +5659,11 @@ class MediaCenter:
         if cached and time.time() - cached[0] < 7 * 24 * 60 * 60:
             return cached[1]
         query = urllib.parse.urlencode({"api_key": TMDB_API_KEY, "language": locale})
-        request = urllib.request.Request(TMDB_API + "/watch/providers/regions?" + query,
-                                         headers={"User-Agent": "SafeerOS/1.0", "Accept": "application/json"})
+        # L1, naloga 2: kot _tmdb - fiksen https, preusmeritev zdaj preveri odpri_varno.
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:
+            with odpri_varno(TMDB_API + "/watch/providers/regions?" + query,
+                             glave={"User-Agent": "SafeerOS/1.0", "Accept": "application/json"},
+                             timeout=10) as response:
                 data = json.loads(response.read(MAX_DOWNLOAD).decode("utf-8"))
             rows = data.get("results", []) if isinstance(data, dict) else []
             regions = [{"code": str(row.get("iso_3166_1") or "").upper(),
