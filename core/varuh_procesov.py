@@ -240,27 +240,39 @@ BESEDILA = {
     "sl": {"os": "Safeer OS se je večkrat zapored ustavil",
            "os_opis": "Namizje ostane. Na namizju izberite »Zaženi znova« ali se znova prijavite.",
            "lupina": "Namizje Safeer se je večkrat zapored ustavilo",
-           "lupina_opis": "Safeer OS teče naprej. Namizje se vrne ob naslednji prijavi."},
+           "lupina_opis": "Safeer OS teče naprej. Namizje se vrne ob naslednji prijavi.",
+           "program": "Program »%s« se ni zagnal",
+           "program_opis": "Takoj po zagonu se je končal z napako."},
     "en": {"os": "Safeer OS stopped several times in a row",
            "os_opis": "The desktop stays. Choose “Start again” on the desktop or sign in again.",
            "lupina": "The Safeer desktop stopped several times in a row",
-           "lupina_opis": "Safeer OS keeps running. The desktop comes back at your next sign-in."},
+           "lupina_opis": "Safeer OS keeps running. The desktop comes back at your next sign-in.",
+           "program": "“%s” did not start",
+           "program_opis": "It stopped with an error right after starting."},
     "de": {"os": "Safeer OS wurde mehrmals hintereinander beendet",
            "os_opis": "Der Desktop bleibt. Wählen Sie auf dem Desktop „Erneut starten“ oder melden Sie sich neu an.",
            "lupina": "Der Safeer-Desktop wurde mehrmals hintereinander beendet",
-           "lupina_opis": "Safeer OS läuft weiter. Der Desktop kommt bei der nächsten Anmeldung zurück."},
+           "lupina_opis": "Safeer OS läuft weiter. Der Desktop kommt bei der nächsten Anmeldung zurück.",
+           "program": "Das Programm „%s“ wurde nicht gestartet",
+           "program_opis": "Es wurde direkt nach dem Start mit einem Fehler beendet."},
     "es": {"os": "Safeer OS se ha detenido varias veces seguidas",
            "os_opis": "El escritorio sigue. Elige «Iniciar de nuevo» en el escritorio o vuelve a iniciar sesión.",
            "lupina": "El escritorio de Safeer se ha detenido varias veces seguidas",
-           "lupina_opis": "Safeer OS sigue en marcha. El escritorio vuelve en el próximo inicio de sesión."},
+           "lupina_opis": "Safeer OS sigue en marcha. El escritorio vuelve en el próximo inicio de sesión.",
+           "program": "El programa «%s» no se ha iniciado",
+           "program_opis": "Se ha cerrado con un error justo después de iniciarse."},
     "fr": {"os": "Safeer OS s'est arrêté plusieurs fois de suite",
            "os_opis": "Le bureau reste. Choisissez « Redémarrer » sur le bureau ou reconnectez-vous.",
            "lupina": "Le bureau Safeer s'est arrêté plusieurs fois de suite",
-           "lupina_opis": "Safeer OS continue de fonctionner. Le bureau revient à la prochaine connexion."},
+           "lupina_opis": "Safeer OS continue de fonctionner. Le bureau revient à la prochaine connexion.",
+           "program": "Le programme « %s » n'a pas démarré",
+           "program_opis": "Il s'est arrêté avec une erreur juste après son lancement."},
     "it": {"os": "Safeer OS si è fermato più volte di seguito",
            "os_opis": "Il desktop resta. Scegli «Avvia di nuovo» sul desktop o accedi di nuovo.",
            "lupina": "Il desktop di Safeer si è fermato più volte di seguito",
-           "lupina_opis": "Safeer OS continua a funzionare. Il desktop torna al prossimo accesso."},
+           "lupina_opis": "Safeer OS continua a funzionare. Il desktop torna al prossimo accesso.",
+           "program": "Il programma «%s» non si è avviato",
+           "program_opis": "Si è chiuso con un errore subito dopo l'avvio."},
 }
 
 
@@ -684,9 +696,14 @@ class Varuh:
                 return {"ok": False, "napaka": "program ni najden: %s" % ukaz[0]}
             ukaz = [pot] + ukaz[1:]
 
+        # Zagon programa iz menija (gio launch, gtk-launch): isti ukaz, le z nadzornikom, ki opazi takojsnje sesutje.
+        zagon = ukaz
+        if os.path.basename(ukaz[0]) == "gtk-launch" or [os.path.basename(ukaz[0])] + ukaz[1:2] == ["gio", "launch"]:
+            zagon = [sys.executable, "-I", "-S", os.path.abspath(__file__), "--zagon"] + ukaz
+
         try:
             proc = subprocess.Popen(
-                ukaz,
+                zagon,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -946,6 +963,83 @@ def obvesti_uporabnika(naslov: str, besedilo: str) -> bool:
         return False
 
 
+# ---------------------------------------------------------------------------------------------- sesutje ob zagonu
+#: Program, ki se v tem casu konca s sesutjem ali kodo napake, se ni zagnal.
+ROK_ZAGONA_S = 10
+
+
+def je_sesutje(koda: int) -> bool:
+    """Koda 0 (program z enim primerkom, zaganjalnik) in konec po zelji uporabnika (HUP, INT, KILL, TERM - tudi kot
+    128+signal iz ovoja, npr. flatpak run) niso sesutje."""
+    if koda < 0:
+        return -koda in (signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE, signal.SIGSYS,
+                        signal.SIGTRAP)
+    return koda != 0 and koda - 128 not in (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM)
+
+
+def sporoci_sesutje(vnos: str, koda: int) -> None:
+    """Zapis v dnevnik in obvestilo namizja. [vnos] je pot ali ime datoteke .desktop."""
+    import configparser
+    j = jezik()
+    ime = os.path.basename(vnos).removesuffix(".desktop")
+    try:
+        c = configparser.ConfigParser(interpolation=None, strict=False)
+        c.read(vnos, encoding="utf-8")
+        e = c["Desktop Entry"]
+        ime = e.get("name[%s]" % j) or e.get("name") or ime
+    except (OSError, KeyError, ValueError, configparser.Error):
+        pass
+    _dnevnik("program se ni zagnal: %s (koda %d)" % (os.path.basename(vnos), koda))
+    obvesti_uporabnika(BESEDILA[j]["program"] % ime, BESEDILA[j]["program_opis"])
+
+
+def nadzoruj_zagon(ukaz: list) -> int:
+    """Lasten kratkozivi proces: `gio launch` zazene program in takoj konca, zato njegova koda o programu ne pove nic.
+    Kot »subreaper« program po koncu gio podedujemo in pocakamo na njegovo kodo najvec ROK_ZAGONA_S; nato koncamo
+    (program tece naprej). Vnosi z DBusActivatable nimajo otroka - teh ne vidimo."""
+    import ctypes
+    ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)          # PR_SET_CHILD_SUBREAPER
+    rok = time.monotonic() + ROK_ZAGONA_S
+    vnos = ukaz[2] if os.path.basename(ukaz[0]) == "gio" else ukaz[1]
+    _, status = os.waitpid(os.posix_spawn(ukaz[0], ukaz, os.environ), 0)
+    koda = os.waitstatus_to_exitcode(status)
+    if koda == 0:
+        with open("/proc/self/task/%d/children" % os.getpid()) as d:
+            otroci = [int(x) for x in d.read().split()]
+        if not otroci:
+            return 0
+        program = min(otroci)          # zagnan pred svojimi potomci (njihovi PID so visji)
+        koncan = 0
+        while not koncan and time.monotonic() < rok:
+            koncan, status = os.waitpid(program, os.WNOHANG)
+            if not koncan:
+                time.sleep(0.1)
+        if not koncan:
+            return 0
+        koda = os.waitstatus_to_exitcode(status)
+    if je_sesutje(koda):
+        sporoci_sesutje(vnos, koda)
+    return 0
+
+
+def zazeni_z_nadzorom(info, vnos: str, datoteke: list, kontekst, GLib) -> bool:
+    """Kot info.launch(datoteke, kontekst), a s PID programa (pot brez varuha, v procesu Safeer OS z glavno zanko)."""
+    import threading
+    zacetek = time.monotonic()
+
+    def konec(_pid, status):
+        koda = os.waitstatus_to_exitcode(status)
+        if time.monotonic() - zacetek <= ROK_ZAGONA_S and je_sesutje(koda):
+            threading.Thread(target=sporoci_sesutje, args=(vnos, koda), daemon=True).start()   # gdbus ne v glavni niti
+
+    def zagnan(_info, pid, *_a):
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, konec)
+
+    uri = [GLib.filename_to_uri(os.path.abspath(str(d)), None) for d in datoteke]
+    return bool(info.launch_uris_as_manager(
+        uri, kontekst, GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.DO_NOT_REAP_CHILD, None, None, zagnan, None))
+
+
 # ---------------------------------------------------------------------------------------------- zagon
 def lupina_mogoca(koren: str) -> bool:
     """Lupina v svojem procesu: X11 (na Waylandu --delovna nima namizja pod okni - le storitve, core/seja_prikaza.py),
@@ -1119,6 +1213,8 @@ def _pid_varuha(mapa: str) -> int:
 
 def main(argumenti: list | None = None) -> int:
     argumenti = list(sys.argv[1:] if argumenti is None else argumenti)
+    if argumenti[:1] == ["--zagon"]:
+        return nadzoruj_zagon(argumenti[1:])
     koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     python = sys.executable or "/usr/bin/python3"
     mapa = mapa_izvajanja()
