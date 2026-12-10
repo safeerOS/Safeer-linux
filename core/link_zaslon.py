@@ -573,6 +573,19 @@ def izhod_za_napravo(naprava: str) -> str:
     return _PODALJSAN.get("izhod", "") if naprava and _PODALJSAN.get("naprava") == _kljuc_naprave(naprava) else ""
 
 
+def _monitorji() -> list:
+    """Monitorji X11 (RandR) za izbiro v gledalcu; prazno, ce jih ni mogoce prebrati."""
+    from core import x11
+    try:
+        p = x11.Povezava()
+    except OSError:
+        return []
+    try:
+        return p.monitorji()
+    finally:
+        p.zapri()
+
+
 def _deljeni_monitor(izhod: str = "") -> Optional[dict]:
     """X11 z vec monitorji (RandR): primarni monitor v pikah X - deli se ta, ne vsi stisnjeni v eno sliko. En monitor
     ali brez RandR: None (ves zaslon, kot prej). `izhod`: ime monitorja (podaljsani zaslon); ce ga ni, primarni."""
@@ -2269,7 +2282,7 @@ class Zaslon:
 
     def zacni(self, id_naprave: str, kakovost: str = PRIVZETA_KAKOVOST, cilj: str = "",
               prek_huba: bool = False, pogled: Optional[dict] = None, zmoznosti=None, kodeki=None,
-              omrezje: str = "", jedro: str = "", najvecja=None, rob: int = 0) -> dict:
+              omrezje: str = "", jedro: str = "", najvecja=None, rob: int = 0, monitor: str = "") -> dict:
         """Pripravi sejo: odpre TLS vrata in caka televizor. Zajem se zacne sele, ko se ta javi.
 
         `pogled`: povrsina naprave, ki gleda (`view` iz `screen.start`). Loceni zaslon dobi njeno obliko in
@@ -2312,12 +2325,16 @@ class Zaslon:
             # programi so zaprti). Prej je dobil namizje racunalnika - tega ni zahteval in tam
             # je lahko karkoli zasebnega. Zdaj pove, da programa ni vec.
             raise ProgramaNi("Program na racunalniku ni vec odprt")
-        self.ustavi()
+        # Gledalec druge naprave naj izve, da je ogled prevzet (in ne poskusa sam znova - dva bi si sejo jemala).
+        with self._kljucavnica:
+            prevzem = bool(self._povezan and self._kljuc_seje and self._kljuc_seje != kljuc_naprave)
+        self.ustavi(obvestilo={"konec": "prevzeto"} if prevzem else None)
         na_drugem = self._na_drugem(cilj)
         merilo = 1.0
         kodek_x11 = vaapi_x11 = None
         odmik = (0, 0)
         kms = None
+        izbira_monitorja: dict = {}
         self._izhod_zajema = ""
         if na_drugem:
             rob = 0
@@ -2338,8 +2355,15 @@ class Zaslon:
         else:
             # Vec monitorjev: delimo primarni monitor (prej ves koren, oba zaslona stisnjena v eno sliko - drobno
             # besedilo neberljivo). En monitor ali brez RandR: kot prej, ves zaslon.
-            self._izhod_zajema = izhod_za_napravo(id_naprave)
+            # Gledalec sme izbrati monitor (X11); ime velja samo, ce ga ima ta racunalnik.
+            monitorji = _monitorji()
+            izbran = monitor if any(m.get("ime") == monitor for m in monitorji) else ""
+            self._izhod_zajema = izbran or izhod_za_napravo(id_naprave)
             monitor = _deljeni_monitor(self._izhod_zajema) if self._izhod_zajema else _deljeni_monitor()
+            if len(monitorji) > 1 and monitor:
+                izbira_monitorja = {"monitors": [{"name": m.get("ime"), "w": m.get("sirina"), "h": m.get("visina")}
+                                                 for m in monitorji],
+                                    "monitor": monitor.get("ime")}
             if monitor and monitor["sirina"] and monitor["visina"]:
                 izvor = (monitor["sirina"], monitor["visina"])
                 odmik = (monitor["x"], monitor["y"])
@@ -2528,7 +2552,7 @@ class Zaslon:
                 # `scale_max`: do kod sme uporabnik vsebino povecati, da programi se ostanejo celi.
                 "scale": merilo, "scale_max": najvecje_merilo(izvor) if na_drugem else 1.0,
                 # Uporabljeni rob: TV, ki ga dobi, svojega pogleda ne pomanjsa vec. Brez roba kljuca ni (starejsi TV).
-                **({"rob": rob} if rob else {})}
+                **({"rob": rob} if rob else {}), **izbira_monitorja}
 
     def _odpri_portal(self):
         """Seja portala za deljenje namizja na Waylandu. Napaka -> RuntimeError z besedilom za gledalca."""

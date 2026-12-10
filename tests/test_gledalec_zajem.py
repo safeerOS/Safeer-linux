@@ -43,7 +43,7 @@ class Besedilo(unittest.TestCase):
         self.assertEqual(link_gledalec.sporocilo_konca("sl", "zajem", "Zaslon zdaj gleda tablica."),
                          "Zaslon zdaj gleda tablica.")
         self.assertIn("ožjem krogu", link_gledalec.sporocilo_konca("sl", "dostop"))
-        self.assertEqual(link_gledalec.sporocilo_konca("sl", "prevzeto"), "prevzeto")
+        self.assertEqual(link_gledalec.sporocilo_konca("sl", "neznano"), "neznano")
         self.assertEqual(link_gledalec.sporocilo_konca("sl", None), "")
 
 

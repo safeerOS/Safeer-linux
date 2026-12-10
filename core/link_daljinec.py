@@ -761,6 +761,10 @@ def _zmoznosti_zaslona(parametri: dict) -> dict:
     najvecja = parametri.get("maxsize")
     if isinstance(najvecja, dict):
         dodatno["najvecja"] = dict(najvecja)
+    # "monitor": ime izhoda, ki ga gledalec hoce (iz "monitors" prejsnjega odgovora); preveri ga link_zaslon.
+    monitor = parametri.get("monitor")
+    if isinstance(monitor, str) and 0 < len(monitor) <= 32:
+        dodatno["monitor"] = monitor
     # "rob": okvir slike v promilih (ZaslonRob na TV; lastnik 25. 11. 2026: TV obreze video ravnino). Samo celo
     # stevilo 1..80 (bool ne); sicer kljuca ni in klic zacni je enak kot doslej.
     rob = parametri.get("rob")
