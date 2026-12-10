@@ -2511,9 +2511,12 @@
   function narisiOkna(okna) {
     {
       okna = okna || [];
-      $("blokOkna").hidden = okna.length === 0;
+      // Wayland seznama oken odjemalcu ne da (core/os_okna.py): povemo, namesto da blok tiho izgine.
+      var wayland = !!(S.zacetek && S.zacetek.wayland);
+      $("blokOkna").hidden = okna.length === 0 && !wayland;
       var vrsta = $("okna");
       vrsta.innerHTML = "";
+      if (!okna.length && wayland) vrsta.appendChild(el("div", "programi-obvestilo", t("oknaWayland")));
       okna.slice(0, 12).forEach(function (o) {
         var b = el("button", "okno");
         b.appendChild(slikaAliCrka(o.ikona, o.program || o.ime));
@@ -11013,6 +11016,7 @@ function narisiKatViri() {
     if (vrsta === "medijskaKnjiznica") naloziMedije();
     // Program namescen ali odstranjen (Safeer OS spremlja mape z zaganjalniki): seznam preberemo znova.
     if (vrsta === "programi") nalozPrograme();
+    if (vrsta === "priljubljeno") nalozPrograme();       // pripeti na domacem so priljubljeni iz plosce
     // Prikazana mapa ali seznam nedavnih se je spremenil zunaj Safeer OS; nosilec priklopljen ali odklopljen.
     if (vrsta === "datoteke" && podatki) datotekeSpremenjene(podatki.pot);
     if (vrsta === "nosilci" && S.razdelek === "datoteke") narisiMape();

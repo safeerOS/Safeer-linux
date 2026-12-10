@@ -178,9 +178,9 @@ class Programi(unittest.TestCase):
     def test_pripenjanje_se_shrani(self):
         self.p.pripni("firefox.desktop", True)
         self.p.pripni("ne-obstaja.desktop", True)
-        self.assertEqual(os_programi.Shramba(self.shramba.pot).get("pripeti"), ["firefox.desktop"])
+        self.assertEqual(self.p.pripeti(), ["firefox.desktop"])
         self.p.pripni("firefox.desktop", False)
-        self.assertEqual(os_programi.Shramba(self.shramba.pot).get("pripeti"), [])
+        self.assertEqual(self.p.pripeti(), [])
 
 
 class Sistem(unittest.TestCase):

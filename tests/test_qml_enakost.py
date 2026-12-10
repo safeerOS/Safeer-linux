@@ -91,7 +91,7 @@ class Pokritost(unittest.TestCase):
                   "govorUstavi", "govorPreklici", "govorPrekliciNamestitev", "odpriVBrskalniku", "iskanjeSplet", "splet",
                   "dockRazvrsti", "nastavitveDocka", "igreOblak", "igreOblakNamesti", "ponudnikiProgramov", "ponudnikPodrobnosti",
                   "ponudnikNamesti", "ponudnikOdpri", "viriProgramov", "virPodrobnosti", "dodajVir", "githubIsci", "githubIzdaje",
-                  "githubShrani", "githubStanje", "povezava", "videzCinnamonNastavi", "sistemskeNastavitve", "privzetiBrskalnik",
+                  "githubShrani", "githubStanje", "githubPreklici", "povezava", "videzCinnamonNastavi", "sistemskeNastavitve", "privzetiBrskalnik",
                   "preimenujDatoteko"):
             self.assertIn(m, qml, m)
 
@@ -478,6 +478,39 @@ class NamizjeQml(unittest.TestCase):
         self.assertTrue(self._pocakaj(lambda: bool(self._js("ponudniki.potrditve['bazaar']", pp))))
         self._js("ponudniki.namesti(ponudniki.vsi[0])", pp)
         self.assertTrue(self._klicano("ponudnikNamesti", ["bazaar"]))
+        # GitHub: drugi klik na isto datoteko med prenosom ga preklice.
+        self.odgovori["githubShrani"] = {"ok": True, "id": "g1"}
+        self.odgovori["githubStanje"] = {"ok": True, "stanje": "prenasam", "prebrano": 1, "skupaj": 10}
+        shrani = 'github.shrani({url: "u1", ime: "a.deb", sha256: ""})'
+        self._js(shrani, pp)
+        self.assertTrue(self._pocakaj(lambda: self._js('github.shranjevanje["u1"] && github.shranjevanje["u1"].id === "g1"', pp)))
+        self._js(shrani, pp)
+        self.assertTrue(self._klicano("githubPreklici", ["g1"]))
+        # Preneseni paket s preverjenim SHA-256 dobi »Namesti …«, nepreverjeni ne.
+        self._js('github.repo = "a/b"; github.sistem = "vse"; github.izdaje = [{ime: "v1", datum: "", datoteke: ['
+                 '{ime: "b.deb", url: "u2", mb: 1, prenosi: 1, sistem: "linux"}]}]', pp)
+        for preverjeno in (False, True):
+            self.odgovori["githubStanje"] = {"ok": True, "stanje": "koncano", "pot": "/tmp/b.deb", "ime": "b.deb",
+                                             "preverjeno": preverjeno}
+            self._js('github.nastaviShr("u2", null); github.shrani({url: "u2", ime: "b.deb", sha256: ""})', pp)
+            self.assertTrue(self._pocakaj(lambda: self._js(
+                '!!(github.shranjevanje["u2"] && github.shranjevanje["u2"].pot)', pp)))
+            self.assertEqual(bool(self._js('github.shranjevanje["u2"].namesti', pp)), preverjeno)
+        self.assertTrue(self._pocakaj(lambda: bool(self._gumbi("Namesti …"))))
+        self._js("klik()", self._gumbi("Namesti …")[0])
+        self.assertTrue(self._klicano("odpriDatoteko", ["/tmp/b.deb"]))
+
+    def _gumbi(self, besedilo):
+        vrh = self._obj("zavihekPonudniki")
+        while vrh.parentItem() is not None:
+            vrh = vrh.parentItem()
+        najdeni, vrsta = [], [vrh]
+        while vrsta:
+            o = vrsta.pop()
+            vrsta.extend(o.childItems())
+            if o.property("besedilo") == besedilo:
+                najdeni.append(o)
+        return najdeni
 
     # ------------------------------------------------------------------ iskanje
     def test_iskanje_zapiski_mediji_prikazi_na(self):
