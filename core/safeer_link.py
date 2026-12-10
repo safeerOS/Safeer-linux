@@ -21,6 +21,7 @@ import os
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Tuple
 
 import gi
@@ -1443,11 +1444,15 @@ class SafeerLink:
                 # Nova koda, preden stara potece - uporabnik nikoli ne skenira mrtve kode.
                 self._v_ozadju(self._zacni_qr)
                 return
-            zeton, razlog = link_hub.stanje_qr(naslov, prijava, self._id())
+            # Vsa sredisca hkrati: vpis kode caka na dokaz le nekaj sekund, nedosegljivo ga ne sme zamuditi.
+            vse = [(naslov, prijava)] + list(dodatne)
+            with ThreadPoolExecutor(max_workers=len(vse)) as bazen:
+                izidi = list(bazen.map(lambda x: link_hub.stanje_qr(x[0], x[1], self._id()), vse))
+            zeton, razlog = izidi[0]
             if not zeton:
-                for n2, p2 in list(dodatne):
-                    z2, r2 = link_hub.stanje_qr(n2, p2, self._id())
-                    if z2:
+                for (n2, p2), (z2, r2) in zip(vse[1:], izidi[1:]):
+                    # Brez dokaza kode velja le sredisce, na katero kaze QR (tja gre skrivnost iz QR).
+                    if z2 and p2["izziv"].preverjeno:
                         # Dovoljeno pri drugem Hubu: ta postane nas (zeton in odtis sta njegova).
                         naslov, prijava, zeton, razlog = n2, p2, z2, ""
                         break

@@ -421,6 +421,8 @@ class Hub:
         self._qr_prijave: Dict[str, dict] = {}     # qr_id -> prijava s QR kodo na napravi
         #: Casi neuspelih vnosov kode naprave (»Vpiši kodo z druge naprave«): omejitev ugibanja 6 stevk.
         self._qr_koda_napake: list = []
+        #: Koliko casa vpis kode caka, da jo naprava dokaze (naprava vprasa za stanje vsaki 1,5-2 s).
+        self.cakanje_kode_s = 5.0
         #: "ip:vrata", kot ga naprava potrebuje v QR kodi (nastavi HubStreznik).
         self.naslov_za_qr = ""
         self._zetoni: Dict[str, tuple] = {}        # zeton -> (device_id, ime, cas)
@@ -852,14 +854,21 @@ class Hub:
 
     # ------------------------------------------------------------------ prijava s QR kodo (naprava pokaže QR)
     def zacni_qr(self, device_id: str, ime: str, platform: str, secret_sha256: str, poll_secret: str,
-                 code_sha256: str = "") -> tuple:
+                 pake_pb: str = "") -> tuple:
         import re
+        from core import spake2
         if not re.match(r"^[0-9a-f]{64}$", (secret_sha256 or "").lower()) or len(poll_secret or "") < 16:
             return None, "neveljavno"
         if self._id_ze_v_krogu(device_id):
             return None, "id_zaseden"
-        # Neobvezno: SHA-256 6-mestne kode, ki jo naprava pokaze poleg QR (glej _qr_po_kodi).
-        code_sha256 = (code_sha256 or "").lower() if re.match(r"^[0-9a-f]{64}$", (code_sha256 or "").lower()) else ""
+        # Neobvezno: prvo sporocilo SPAKE2 za 6-mestno kodo, ki jo naprava pokaze poleg QR (glej _qr_po_kodi).
+        pb = None
+        if pake_pb:
+            try:
+                pb = bytes.fromhex(pake_pb[:200])
+                spake2.dekodiraj(pb)
+            except ValueError:
+                return None, "neveljavno"
         with self._zaklep:
             self._pocisti_qr()
             for k in [k for k, p in self._qr_prijave.items() if p["device_id"] == device_id]:
@@ -872,7 +881,11 @@ class Hub:
                 "name": (ime or device_id).strip()[:NAJVEC_IMENA],
                 "platform": (platform or "windows").strip()[:16],
                 "secret_sha256": secret_sha256.lower(),
-                "code_sha256": code_sha256,
+                "pb": pb,
+                "spake": None,
+                "ca": b"",
+                "cakanje": None,
+                "dokazal": False,
                 "poll_secret": poll_secret,
                 "nastala": self.ura(),
                 "token": None,
@@ -881,66 +894,103 @@ class Hub:
             }
         return qr_id, None
 
-    def _qr_po_kodi(self, qr_id: str, skrivnost: str) -> tuple:
-        """Prijava s QR kodo, ki jo je clan Linka izbral z vpisom 6-mestne kode te naprave (brez qr_id): naprava,
-        ki se prijavlja, pokaze 6-mestno kodo poleg svoje QR kode (code_sha256 ob qr/start). Klicati pod
-        zaklepom; vrne (qr_id, napaka, polje s SHA-256 za primerjavo). Neuspeli vnosi so omejeni
-        (NAJVEC_KODA_NAPAK na minuto), da 6 stevk ni mogoce ugibati."""
+    def _qr_po_kodi(self, koda: str) -> tuple:
+        """Clan Linka je vpisal 6-mestno kodo naprave, ki se prijavlja. Koda ne gre po omrezju, niti zgoscena
+        (iz zgostitve 6 stevk se izracuna): vsaka cakajoca prijava s kodo dobi izziv SPAKE2 (pa, ca; vezan na odtis
+        nasega potrdila), ki ga prevzame z /cast/pair/qr/status. Prava je tista, ki v `cakanje_kode_s` vrne veljaven
+        cB. Kot TV (HubUsmerjevalnik.qrPoKodi). Neuspeli vpisi so omejeni na NAJVEC_KODA_NAPAK na minuto.
+        Vrne (qr_id, prijava, napaka). Klice se BREZ kljucavnice: sicer naprava med cakanjem ne bi mogla odgovoriti."""
+        from core.spake2 import Spake2
+        koda = (koda or "").strip()
+        cakanje = threading.Event()
+        with self._zaklep:
+            self._pocisti_qr()
+            # En vpis naenkrat: drugi bi prepisal izziv prvemu in obsel mejo ugibanja.
+            if any(p["cakanje"] for p in self._qr_prijave.values()):
+                return "", None, "prevec_poskusov"
+            if not re.fullmatch(r"[0-9]{6}", koda):
+                return "", None, "qr_ne_obstaja"
+            zdaj = self.ura()
+            self._qr_koda_napake = [c for c in self._qr_koda_napake if c > zdaj - 60]
+            if len(self._qr_koda_napake) >= NAJVEC_KODA_NAPAK:
+                return "", None, "prevec_poskusov"
+            izzvane = [(k, p) for k, p in self._qr_prijave.items() if p["pb"] and not p["token"]]
+            if not izzvane:
+                self._qr_koda_napake.append(zdaj)
+                return "", None, "qr_ne_obstaja"
+            for _k, p in izzvane:
+                s = Spake2.streznik(koda, IDENTITETA_HUBA, p["device_id"], self.odtis.encode("utf-8"),
+                                    p["device_id"].encode("utf-8"))
+                p["ca"] = s.zakljuci(p["pb"])[1]
+                p.update(spake=s, cakanje=cakanje, dokazal=False)
+        najdena = None
+        try:
+            cakanje.wait(self.cakanje_kode_s)
+        finally:
+            with self._zaklep:
+                for k, p in izzvane:
+                    if p["dokazal"] and self._qr_prijave.get(k) is p:
+                        najdena = (k, p)
+                    p.update(spake=None, ca=b"", cakanje=None, dokazal=False)
+                if najdena is None:
+                    self._qr_koda_napake.append(self.ura())
+        if najdena is None:
+            return "", None, "qr_ne_obstaja"
+        return najdena[0], najdena[1], None
+
+    def qr_izziv(self, qr_id: str, device_id: str, poll_secret: str, cb: str) -> Optional[tuple]:
+        """Naprava s kodo: `cb` (hex, ce ga poslje) potrdi tekoci izziv; sicer vrne (pa, ca), dokler izziv caka."""
+        with self._zaklep:
+            p = self._qr_prijave.get((qr_id or "").strip())
+            if not p or p["device_id"] != device_id or not link_hub_deljenje.varno_enako(p["poll_secret"], poll_secret):
+                return None
+            s = p["spake"]
+            if s is None:
+                return None
+            if cb:
+                p["spake"] = None       # en cB na izziv
+                try:
+                    p["dokazal"] = s.preveri(bytes.fromhex(cb))
+                except ValueError:
+                    pass
+                if p["dokazal"]:
+                    p["cakanje"].set()
+                return None
+            return s.sporocilo(), p["ca"]
+
+    def _qr_po_skrivnosti(self, qr_id: str, skrivnost: str) -> tuple:
+        """(qr_id, prijava, napaka) za skrivnost iz QR. Klice se pod kljucavnico."""
         import hashlib
         import hmac
         qr_id = (qr_id or "").strip()
-        if qr_id:
-            return qr_id, None, "secret_sha256"
-        koda = (skrivnost or "").strip()
-        if len(koda) != 6 or not koda.isdigit():
-            return "", "qr_ne_obstaja", ""
-        zdaj = self.ura()
-        self._qr_koda_napake = [c for c in self._qr_koda_napake if c > zdaj - 60]
-        if len(self._qr_koda_napake) >= NAJVEC_KODA_NAPAK:
-            return "", "prevec_poskusov", ""
-        odtis = hashlib.sha256(koda.encode("utf-8")).hexdigest()
-        for k, p in self._qr_prijave.items():
-            if p.get("code_sha256") and hmac.compare_digest(p["code_sha256"], odtis):
-                return k, None, "code_sha256"
-        self._qr_koda_napake.append(zdaj)
-        return "", "qr_ne_obstaja", ""
+        p = self._qr_prijave.get(qr_id)
+        if not p:
+            return qr_id, None, "qr_ne_obstaja"
+        if not hmac.compare_digest(hashlib.sha256((skrivnost or "").encode("utf-8")).hexdigest(), p["secret_sha256"]):
+            p["poskusov"] += 1
+            if p["poskusov"] >= NAJVEC_POSKUSOV:
+                self._qr_prijave.pop(qr_id, None)
+                return qr_id, None, "prevec_poskusov"
+            return qr_id, None, "qr_ne_obstaja"
+        return qr_id, p, None
 
     def qr_podatki(self, qr_id: str, skrivnost: str) -> tuple:
-        import hashlib
-        import hmac
+        # Brez qr_id je skrivnost 6-mestna koda.
+        po_kodi = None if (qr_id or "").strip() else self._qr_po_kodi(skrivnost)
         with self._zaklep:
             self._pocisti_qr()
-            qr_id, napaka, polje = self._qr_po_kodi(qr_id, skrivnost)
-            if napaka:
-                return None, napaka
-            p = self._qr_prijave.get((qr_id or "").strip())
+            qr_id, p, napaka = po_kodi or self._qr_po_skrivnosti(qr_id, skrivnost)
             if not p:
-                return None, "qr_ne_obstaja"
-            if not hmac.compare_digest(hashlib.sha256((skrivnost or "").encode("utf-8")).hexdigest(), p[polje]):
-                p["poskusov"] += 1
-                if p["poskusov"] >= NAJVEC_POSKUSOV:
-                    self._qr_prijave.pop(qr_id, None)
-                    return None, "prevec_poskusov"
-                return None, "qr_ne_obstaja"
+                return None, napaka
             return {"device_id": p["device_id"], "name": p["name"], "platform": p["platform"]}, None
 
     def odobri_qr(self, qr_id: str, skrivnost: str, odobril_device_id: str) -> tuple:
-        import hashlib
-        import hmac
+        po_kodi = None if (qr_id or "").strip() else self._qr_po_kodi(skrivnost)
         with self._zaklep:
             self._pocisti_qr()
-            qr_id, napaka, polje = self._qr_po_kodi(qr_id, skrivnost)
-            if napaka:
-                return None, napaka
-            p = self._qr_prijave.get((qr_id or "").strip())
+            qr_id, p, napaka = po_kodi or self._qr_po_skrivnosti(qr_id, skrivnost)
             if not p:
-                return None, "qr_ne_obstaja"
-            if not hmac.compare_digest(hashlib.sha256((skrivnost or "").encode("utf-8")).hexdigest(), p[polje]):
-                p["poskusov"] += 1
-                if p["poskusov"] >= NAJVEC_POSKUSOV:
-                    self._qr_prijave.pop(qr_id, None)
-                    return None, "prevec_poskusov"
-                return None, "qr_ne_obstaja"
+                return None, napaka
             if p["device_id"] == odobril_device_id:
                 return None, "ista_naprava"
             if not p["token"] and self._id_ze_v_krogu(p["device_id"]):
@@ -3276,7 +3326,7 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
                                               str(telo.get("platform") or ""),
                                               str(telo.get("secret_sha256") or ""),
                                               str(telo.get("poll_secret") or ""),
-                                              str(telo.get("code_sha256") or ""))
+                                              str(telo.get("pake_pb") or ""))
             if not qr_id:
                 if napaka == "id_zaseden":
                     self._sovrazno("seznanitev")      # kot uspesen zacetek: preverjanje clanstva ni brezplacno
@@ -3332,6 +3382,11 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
                 self._napaka(404, "Koda ne obstaja več.", "qr_ne_obstaja")
                 return
             izid = {"approved": bool(zeton)}
+            if stanje == "caka":
+                izziv = self._hub.qr_izziv(str(telo.get("qr_id") or ""), str(telo.get("device_id") or ""),
+                                           str(telo.get("poll_secret") or ""), str(telo.get("pake_cb") or "")[:128])
+                if izziv:
+                    izid["pake_pa"], izid["pake_ca"] = izziv[0].hex(), izziv[1].hex()
             if zeton:
                 izid["token"] = zeton
                 izid["hub_id"] = IDENTITETA_HUBA
