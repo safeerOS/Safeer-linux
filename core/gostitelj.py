@@ -39,7 +39,8 @@ def orodje(ime: str) -> Optional[str]:
         ovoj = os.path.join(root_ukaz.OVOJI_FLATPAK, ime)
         if os.path.isfile(ovoj) and os.access(ovoj, os.X_OK):
             return ovoj
-    return shutil.which(ime)
+    pot = shutil.which(ime)
+    return os.path.abspath(pot) if pot else None  # PATH ima lahko relativne mape (».«)
 
 
 def v_flatpaku() -> bool:

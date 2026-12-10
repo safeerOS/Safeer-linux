@@ -31,6 +31,7 @@ XML_NS = "http://www.w3.org/XML/1998/namespace"
 
 NAJVEC_VHOD = 5_000_000
 NAJVEC_IZHOD = 200_000
+NAJVEC_GLOBINA = 100
 
 DOVOLJENI_ELEMENTI = frozenset("""
 svg g path rect circle ellipse line polyline polygon defs symbol use switch title desc style
@@ -139,6 +140,17 @@ def _razresi_doctype(besedilo: str) -> str:
     return telo
 
 
+def _pregloboko(koren) -> bool:
+    """Brez rekurzije: _ocisti_element in ET.tostring sta rekurzivna in bi globoko gnezdenje podrlo."""
+    sklad = [(koren, 1)]
+    while sklad:
+        el, globina = sklad.pop()
+        if globina > NAJVEC_GLOBINA:
+            return True
+        sklad.extend((otrok, globina + 1) for otrok in el)
+    return False
+
+
 def _ocisti_element(star, nov_stars, je_koren=False):
     ns, ime = _lokalno(star.tag) if isinstance(star.tag, str) else ("x", "")
     if ns not in ("", SVG_NS) or ime not in DOVOLJENI_ELEMENTI:
@@ -212,6 +224,8 @@ def ocisti(svg) -> str:
     ns, ime = _lokalno(koren.tag)
     if ime != "svg" or ns not in ("", SVG_NS):
         raise NevarnaSvg("koren")
+    if _pregloboko(koren):
+        raise NevarnaSvg("globina")
     ociscen = _ocisti_element(koren, None, je_koren=True)
     if ociscen is None:
         raise NevarnaSvg("koren")

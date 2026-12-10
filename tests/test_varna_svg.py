@@ -271,3 +271,8 @@ def test_url_s_presledkom_v_style_ne_ostane():
     # Pregled naloge 45: »url (« s presledkom je element <style> prej obdrzal (zunanji vir).
     assert "zunaj" not in varna_svg.ocisti_css("rect { fill: url (http://zunaj.example/x.png) }")
     assert varna_svg.ocisti_css("rect { fill: url (#g) }").count("#g") == 1
+
+
+def test_pregloboko_gnezdenje_je_nevarna_svg_ne_recursionerror():
+    with pytest.raises(NevarnaSvg):
+        ocisti(S % ("<g>" * 1000 + "</g>" * 1000))

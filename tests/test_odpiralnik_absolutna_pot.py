@@ -74,6 +74,13 @@ class TestOrodje(NadzorovanPath):
         self.assertIsNone(gostitelj.orodje("pod/mapa"))
         self.assertIsNone(gostitelj.orodje(""))
 
+    def test_relativen_path_da_absolutno_pot(self):
+        stara = os.getcwd()
+        os.chdir(self.nadzor)
+        self.addCleanup(os.chdir, stara)
+        with mock.patch.dict(os.environ, {"PATH": "."}):
+            self.assertEqual(gostitelj.orodje("gio"), os.path.join(os.getcwd(), "gio"))
+
     def test_v_flatpaku_ovoj_na_gostitelju(self):
         gost = os.path.join(self.mapa, "host-bin")
         os.mkdir(gost)

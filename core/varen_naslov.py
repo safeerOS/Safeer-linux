@@ -27,14 +27,38 @@ class ZavrnjenNaslov(ValueError):
 _LOKALNE_KONCNICE = (".local", ".lan", ".home.arpa")
 
 
+#: Predponi, kjer so zadnji 32 biti naslov IPv4: NAT64 in opuscena oblika ::a.b.c.d.
+_VDELANI_V4 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96"))
+
+
+def _vdelan_v4(ip):
+    """IPv4, ki ga naslov je ali ga nosi v sebi (::ffff:, 6to4, Teredo, NAT64); None, ce ga nima."""
+    if ip.version == 4:
+        return ip
+    v4 = ip.ipv4_mapped or ip.sixtofour or (ip.teredo or (None, None))[1]
+    if v4 is None and int(ip) > 1 and any(ip in m for m in _VDELANI_V4):
+        v4 = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return v4
+
+
 def _ni_javen(naslov: str) -> bool:
-    """Naslov, ki ni javen (zasebni, zanka, povezavno-lokalni, CGNAT, rezervirani ...); ::ffff:a.b.c.d kot IPv4."""
+    """Naslov, ki ni javen (zasebni, zanka, povezavno-lokalni, CGNAT, vecvrstni ...), tudi ce je IPv4 vdelan v IPv6."""
     try:
         ip = ipaddress.ip_address(naslov.split("%", 1)[0])
     except ValueError:
         return True
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    return not ip.is_global
+    v4 = _vdelan_v4(ip)
+    return not ip.is_global or ip.is_multicast or (v4 is not None and (not v4.is_global or v4.is_multicast))
+
+
+def _povezavni_v4(naslov: str) -> bool:
+    """169.254.0.0/16 (tudi metapodatki oblaka) - ne velja niti za domace omrezje. fe80:: ostane (naprave .local)."""
+    try:
+        v4 = _vdelan_v4(ipaddress.ip_address(naslov.split("%", 1)[0]))
+    except ValueError:
+        return False
+    return v4 is not None and v4.is_link_local
 
 
 def _je_lokalno_ime(gostitelj: str) -> bool:
@@ -89,6 +113,8 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostite
         if not posrednik:
             raise
         naslovi = []
+    if any(_povezavni_v4(n) for n in naslovi):
+        raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v povezavno-lokalni naslov")
     domac = bool(naslovi) and all(_ni_javen(n) for n in naslovi)
     if dovoli_domace is None:  # zacetni naslov uporabnika: odloci ista razresitev, ki se pripne
         dovoli_domace = domac

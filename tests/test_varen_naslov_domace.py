@@ -200,3 +200,31 @@ def test_posrednik_ne_odpre_domacega_naslova():
             mock.patch("urllib.request.proxy_bypass", return_value=False):
         with pytest.raises(varen_naslov.ZavrnjenNaslov):
             varen_naslov.preveri_naslov("https://192.168.1.1/")
+
+
+@pytest.mark.parametrize("naslov", ["::10.0.0.1", "64:ff9b::192.168.1.1", "64:ff9b::127.0.0.1", "::7f00:1",
+                                    "2002:c0a8:0101::1", "224.0.0.1", "ff02::1"])
+def test_vdelan_zasebni_ali_vecvrstni_naslov_ni_javen(naslov):
+    with mock.patch.object(varen_naslov, "_naslovi", return_value=[naslov]):
+        with pytest.raises(varen_naslov.ZavrnjenNaslov):
+            varen_naslov.preveri_naslov("https://zlo.example/")
+
+
+def test_nat64_javnega_naslova_ostane_dovoljen():
+    with mock.patch.object(varen_naslov, "_naslovi", return_value=["64:ff9b::93.184.216.34"]):
+        assert varen_naslov.preveri_naslov("https://javen.example/")
+
+
+@pytest.mark.parametrize("naslov", ["169.254.169.254", "::ffff:169.254.169.254", "64:ff9b::169.254.169.254"])
+@pytest.mark.parametrize("domace", [True, None])
+def test_povezavni_lokalni_ipv4_zavrnjen_tudi_doma(naslov, domace):
+    with mock.patch.object(varen_naslov, "_naslovi", return_value=[naslov]):
+        with pytest.raises(varen_naslov.ZavrnjenNaslov):
+            varen_naslov.preveri_naslov("https://doma.lan/", dovoli_domace=domace)
+
+
+def test_preusmeritev_iz_doma_na_povezavni_lokalni_ipv4_zavrnjena():
+    zahteva = urllib.request.Request("http://192.168.1.20/")
+    with pytest.raises(urllib.error.HTTPError):
+        varen_naslov.VarenSkok(dovoli_domace=True).redirect_request(
+            zahteva, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/")
