@@ -2,8 +2,7 @@
 zlonamerna preusmeritev na zasebni naslov pa se ustavi.
 
 Testi ne potrebujejo omrezja: javni gostitelj se ponaredi z mockom socket.getaddrinfo, krajevni
-streznik za preizkus preusmeritve tece na 127.0.0.1 (dovoljen samo z http_lokalno=True, kot pri
-Chatwootu - streznik, ki ga je izrecno nastavil uporabnik).
+streznik tece na 127.0.0.1 (dovoljen samo z dovoli_domace=True). Vedenje klicateljev: test_varen_naslov_domace.py.
 """
 import http.server
 from pathlib import Path
@@ -43,7 +42,7 @@ class PreveriNaslovTest(unittest.TestCase):
     def test_http_localhost_brez_dovoljenja_zavrnjen_z_dovoljenjem_dovoljen(self):
         with self.assertRaises(ZavrnjenNaslov):
             preveri_naslov("http://localhost:8080/api", dovoli_http=True)
-        self.assertEqual(preveri_naslov("http://localhost:8080/api", http_lokalno=True),
+        self.assertEqual(preveri_naslov("http://localhost:8080/api", dovoli_domace=True),
                          "http://localhost:8080/api")
 
     def test_poverilnice_v_naslovu_zavrnjene(self):
@@ -81,11 +80,7 @@ class PreveriNaslovTest(unittest.TestCase):
 
 class _PreusmeritevHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/zacetek":
-            self.send_response(302)
-            self.send_header("Location", "http://169.254.169.254/ukradeno")
-            self.end_headers()
-        elif self.path == "/ok":
+        if self.path == "/ok":
             telo = b"deluje"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
@@ -113,40 +108,12 @@ class PreusmeritevTest(unittest.TestCase):
         cls.streznik.shutdown()
         cls.streznik.server_close()
 
-    def test_preusmeritev_na_zasebni_naslov_zavrnjena(self):
-        # Zacetni naslov je krajevni (http_lokalno=True, kot Chatwoot), cilj preusmeritve pa je
-        # link-local 169.254.169.254 - ta skok se mora ustaviti, ne slediti.
-        with self.assertRaises(Exception):
-            odpri_varno(f"http://127.0.0.1:{self.vrata}/zacetek", http_lokalno=True, timeout=10)
-
     def test_krajevni_naslov_z_dovoljenjem_deluje(self):
-        with odpri_varno(f"http://127.0.0.1:{self.vrata}/ok", http_lokalno=True, timeout=10) as odgovor:
+        with odpri_varno(f"http://127.0.0.1:{self.vrata}/ok", dovoli_domace=True, timeout=10) as odgovor:
             self.assertEqual(odgovor.read(), b"deluje")
 
 
-class KlicateljiTest(unittest.TestCase):
-    def test_kanali_preverba_uporablja_varen_naslov(self):
-        besedilo = Path("tools/kanali_preverba.py").read_text(encoding="utf-8")
-        self.assertIn("varen_naslov", besedilo)
-        self.assertNotIn("urllib.request.urlopen", besedilo)
-
-    def test_chatwoot_api_preverja_naslov(self):
-        besedilo = Path("core/sporocila/chatwoot.py").read_text(encoding="utf-8")
-        self.assertIn("varen_naslov", besedilo)
-        self.assertIn("preveri_naslov", besedilo)
-
-    def test_ikone_strani_uporabljajo_varen_naslov(self):
-        besedilo = Path("core/ikone_strani.py").read_text(encoding="utf-8")
-        self.assertIn("varen_naslov", besedilo)
-        self.assertNotIn("urllib.request.urlopen", besedilo)
-
-    def test_chatwoot_zavrne_file_in_zasebni_http(self):
-        from core.sporocila.chatwoot import ChatwootAdapter
-        for url in ("file:///etc/passwd", "http://192.168.1.1/chatwoot", "http://169.254.169.254/"):
-            adapter = ChatwootAdapter("cw", url, 1, "zeton")
-            with self.assertRaises(ZavrnjenNaslov, msg=url):
-                adapter._api("/conversations?status=all&page=1")
-
+class TovorTest(unittest.TestCase):
     def test_nov_modul_v_tovorih(self):
         for skripta in ("packaging/install_os_payload.sh", "packaging/install_control_payload.sh"):
             self.assertIn("varen_naslov", Path(skripta).read_text(encoding="utf-8"), skripta)

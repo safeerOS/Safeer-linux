@@ -38,12 +38,11 @@ class _IkonePovezave(html.parser.HTMLParser):
         self.ikone.append((velikost or 16, a["href"]))
 
 
-def _prenesi(url: str, meja: int, cas: float = 6.0) -> Tuple[bytes, str]:
-    # L1 (tudi L11): naslov strani in ikone pride iz vsebine strani - samo https ali http na
-    # javnega gostitelja, brez file:// in brez zasebnih naslovov; vsaka preusmeritev posebej.
+def _prenesi(url: str, meja: int, cas: float = 6.0, domace: bool = False) -> Tuple[bytes, str]:
+    # L1 (tudi L11): naslov ikone pride iz vsebine strani - brez file://, v domace omrezje samo, ce je domac ze portal.
     from core.varen_naslov import odpri_varno
     with odpri_varno(url, glave={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                                  "Accept": "*/*"}, timeout=cas, dovoli_http=True) as odziv:
+                                  "Accept": "*/*"}, timeout=cas, dovoli_http=True, dovoli_domace=domace) as odziv:
         vrsta = (odziv.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         return odziv.read(meja + 1)[:meja + 1], vrsta
 
@@ -59,9 +58,11 @@ def ikona_strani(url: str) -> str:
         if razcl.scheme not in ("http", "https") or not razcl.hostname:
             return ""
         koren = f"{razcl.scheme}://{razcl.netloc}"
+        from core.varen_naslov import je_domac
+        domace = je_domac(url)  # portal je izbral uporabnik
         kandidati: List[str] = []
         try:
-            vsebina, _ = _prenesi(url, 400_000)
+            vsebina, _ = _prenesi(url, 400_000, domace=domace)
             iskalnik = _IkonePovezave()
             iskalnik.feed(vsebina.decode("utf-8", "ignore"))
             for _, href in sorted(iskalnik.ikone, key=lambda x: -x[0]):
@@ -73,7 +74,7 @@ def ikona_strani(url: str) -> str:
             if not kandidat.startswith(("http://", "https://")):
                 continue
             try:
-                podatki, vrsta = _prenesi(kandidat, 300_000)
+                podatki, vrsta = _prenesi(kandidat, 300_000, domace=domace)
             except Exception:
                 continue
             if not podatki or len(podatki) > 300_000:

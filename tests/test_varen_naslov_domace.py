@@ -1,0 +1,102 @@
+"""Pregled popravka L1: preverjen naslov je tisti, na katerega se povezemo; domace omrezje velja po pravilu aplikacije
+(core/os_media.py PreverjenSkok): zacetni naslov, ki ga je izbral uporabnik, je lahko domac, z javne strani ne."""
+import socket
+import urllib.error
+import urllib.request
+from unittest import mock
+
+import pytest
+
+from core import ikone_strani, varen_naslov
+from core.sporocila.chatwoot import ChatwootAdapter
+
+JAVNI, ZASEBNI = "93.184.216.34", "192.168.1.20"
+
+
+def _dns(*naslovi_po_klicih):
+    klici = list(naslovi_po_klicih)
+
+    def odgovor(gostitelj, vrata, *a, **k):
+        try:
+            socket.inet_aton(gostitelj)
+            n = gostitelj
+        except OSError:
+            n = klici.pop(0) if len(klici) > 1 else klici[0]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (n, vrata))]
+    return odgovor
+
+
+def test_pripet_je_preverjen_naslov_dns_rebinding():
+    videno = []
+
+    def odpri(self, zahteva, *a, **k):
+        videno.append(zahteva._varen_pripeto[2])
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(JAVNI, ZASEBNI)), \
+            mock.patch.object(urllib.request.OpenerDirector, "open", odpri):
+        varen_naslov.odpri_varno("https://zlo.example/x")
+    assert videno == [[JAVNI]]
+
+
+def test_preusmeritev_na_zaseben_naslov_zavrnjena_s_sporocilom():
+    zahteva = urllib.request.Request("http://javna.example/a")
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(JAVNI)):
+        with pytest.raises(urllib.error.HTTPError, match="zavrnjena"):
+            varen_naslov.VarenSkok(dovoli_http=True).redirect_request(
+                zahteva, None, 302, "Found", {}, "http://169.254.169.254/ukradeno")
+
+
+class _Odgovor:
+    def __init__(self, telo, vrsta):
+        self.telo, self.headers = telo, {"Content-Type": vrsta}
+
+    def read(self, n):
+        return self.telo[:n]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _ikona(stran, href, naslov_strani):
+    odprti = []
+
+    def odpri(self, zahteva, *a, **k):
+        odprti.append(zahteva.full_url)
+        if zahteva.full_url == stran:
+            return _Odgovor(('<link rel="icon" href="%s">' % href).encode(), "text/html")
+        return _Odgovor(b"\x89PNG", "image/png")
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(naslov_strani)), \
+            mock.patch.object(urllib.request.OpenerDirector, "open", odpri):
+        return ikone_strani.ikona_strani(stran), odprti
+
+
+@pytest.mark.parametrize("stran,naslov", [("http://192.168.1.20/", ZASEBNI), ("http://nas.local/", ZASEBNI),
+                                          ("https://nas.example/", ZASEBNI)])
+def test_domaci_portal_dobi_ikono(stran, naslov):
+    ikona, _ = _ikona(stran, "/ikona.png", naslov)
+    assert ikona.startswith("data:image/png")
+
+
+def test_javna_stran_ne_dobi_ikone_iz_domacega_omrezja():
+    _, odprti = _ikona("https://javna.example/", "http://192.168.1.1/skrivno.png", JAVNI)
+    assert "https://javna.example/" in odprti
+    assert not any("192.168" in u for u in odprti)
+
+
+@pytest.mark.parametrize("url", ["https://chatwoot.lan", "https://192.168.1.20", "https://localhost:3000",
+                                 "http://localhost:3000", "https://chatwoot.example.test"])
+def test_chatwoot_dovoljeni_naslovi(url):
+    with mock.patch("core.sporocila.chatwoot.urlopen", return_value=_Odgovor(b"{}", "application/json")) as u, \
+            mock.patch.object(_Odgovor, "read", lambda self, n=-1: self.telo):
+        ChatwootAdapter("cw", url, 1, "zeton")._api("/x")
+    assert u.called
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "http://192.168.1.1", "http://chatwoot.example.test"])
+def test_chatwoot_zeton_ne_gre_v_cistopisu(url):
+    with mock.patch("core.sporocila.chatwoot.urlopen") as u:
+        with pytest.raises(ValueError):
+            ChatwootAdapter("cw", url, 1, "zeton")._api("/x")
+    assert not u.called

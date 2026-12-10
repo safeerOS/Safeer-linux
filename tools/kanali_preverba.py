@@ -26,14 +26,13 @@ if str(KOREN) not in sys.path:
     sys.path.insert(0, str(KOREN))
 
 from core import kanali_iptv, os_media  # noqa: E402
-from core.varen_naslov import odpri_varno  # noqa: E402
+from core.varen_naslov import je_domac, odpri_varno  # noqa: E402
 
 
 def _prenesi(url: str) -> tuple:
-    # L1: naslov seznama pride iz uporabnikovih nastavitev - samo https ali http na javnega
-    # gostitelja, brez file:// in brez zasebnih naslovov; vsaka preusmeritev se preveri posebej.
+    # L1: brez file://; seznam, ki ga je uporabnik nastavil v domacem omrezju, dela, z javnega pa ne vanj.
     zahteva_glave = {"User-Agent": kanali_iptv.PRIVZETI_ODJEMALEC, "Accept": "*/*"}
-    with odpri_varno(url, glave=zahteva_glave, timeout=30, dovoli_http=True) as odgovor:
+    with odpri_varno(url, glave=zahteva_glave, timeout=30, dovoli_http=True, dovoli_domace=je_domac(url)) as odgovor:
         return odgovor.read(os_media.MAX_DOWNLOAD + 1), odgovor.headers.get_content_type(), odgovor.geturl()
 
 
