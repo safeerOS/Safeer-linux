@@ -5096,6 +5096,7 @@ class SafeerOS(Gtk.Application):
             "githubIzdaje": lambda: os_github_programi.izdaje(str(a[0]) if a else ""),
             "githubShrani": lambda: os_github_programi.prenosi().zacni(*[str(x) for x in (list(a) + ["", "", "", ""])[:4]]),
             "githubStanje": lambda: os_github_programi.prenosi().stanje(str(a[0]) if a else ""),
+            "githubPreklici": lambda: os_github_programi.prenosi().preklici(str(a[0]) if a else ""),
             "prilepiDatoteke": lambda: os_datoteke.prilepi(a[0] if a and isinstance(a[0], list) else [], str(a[1]) if len(a) > 1 else "",
                                                            bool(a[2]) if len(a) > 2 else False),
             "spusceneDatoteke": self._spuscene_datoteke,

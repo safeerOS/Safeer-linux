@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from core import os_github_programi as g
@@ -128,6 +129,37 @@ class Pravila(unittest.TestCase):
                     break
                 time.sleep(0.02)
             self.assertEqual(p.stanje(r["id"])["koda"], "naslov")
+            self.assertEqual(os.listdir(t), [])
+
+    def _koncaj(self, p, id_):
+        for _ in range(200):
+            if p.stanje(id_)["stanje"] != "prenasam":
+                break
+            time.sleep(0.02)
+        return p.stanje(id_)
+
+    def test_prenos_se_da_preklicati(self):
+        import threading
+        spusti = threading.Event()
+
+        class Pocasen(Odgovor):
+            def read(self, n=-1):
+                spusti.wait(2)
+                return super().read(1)
+        with tempfile.TemporaryDirectory() as t:
+            p = g.Prenosi(odpri=lambda z, timeout: Pocasen(b"x" * 100))
+            r = p.zacni("https://github.com/a/b/x.deb", "x.deb", t)
+            self.assertTrue(p.preklici(r["id"])["ok"])
+            spusti.set()
+            self.assertEqual(self._koncaj(p, r["id"])["koda"], "preklicano")
+            self.assertEqual(os.listdir(t), [])
+
+    def test_premalo_prostora_ustavi_pred_prenosom(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = g.Prenosi(odpri=lambda z, timeout: Odgovor(b"x", glave={"Content-Length": "4000"}))
+            with mock.patch.object(g.shutil, "disk_usage", return_value=mock.Mock(free=3000)):
+                r = p.zacni("https://github.com/a/b/x.deb", "x.deb", t)
+                self.assertEqual(self._koncaj(p, r["id"])["koda"], "prostor")
             self.assertEqual(os.listdir(t), [])
 
 

@@ -5,11 +5,13 @@ je dovoljen le z github.com / *.githubusercontent.com prek https, v izbrano mapo
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import platform
 import re
+import shutil
 import threading
 import time
 import urllib.error
@@ -224,6 +226,14 @@ class Prenosi:
             d = self._dela.get(str(id_ or ""))
             return {"ok": True, **d} if d else {"ok": False, "koda": "ni_prenosa"}
 
+    def preklici(self, id_: str) -> dict:
+        with self._zaklep:
+            d = self._dela.get(str(id_ or ""))
+            if not d or d["stanje"] != "prenasam":
+                return {"ok": False, "koda": "ni_prenosa"}
+            d["preklic"] = True
+        return {"ok": True}
+
     def _teci(self, delo: dict, url: str) -> None:
         zacasna = ""
         try:
@@ -234,12 +244,17 @@ class Prenosi:
                 delo["skupaj"] = int(o.headers.get("Content-Length") or 0) if getattr(o, "headers", None) else 0
                 if delo["skupaj"] > NAJVEC_MB * 1048576:
                     raise ValueError("prevelika")
+                # Brez prostora ne zacnemo; 100 MB rezerve, da prenos ne napolni diska do konca.
+                if delo["skupaj"] and shutil.disk_usage(delo["mapa"]).free < delo["skupaj"] + (100 << 20):
+                    raise ValueError("prostor")
                 cilj = ciljna_pot(delo["mapa"], delo["ime"])
                 zacasna = cilj + ".safeer-delno"
                 h = hashlib.sha256()
                 with open(zacasna, "wb") as f:
                     while True:
                         kos = o.read(1 << 16)
+                        if delo.get("preklic"):
+                            raise ValueError("preklicano")
                         if not kos:
                             break
                         f.write(kos)
@@ -254,9 +269,11 @@ class Prenosi:
             zacasna = ""
             delo.update(stanje="koncano", pot=cilj, ime=os.path.basename(cilj), preverjeno=bool(delo["sha256"]))
         except Exception as e:  # noqa: BLE001 - prenos ne sme podreti Safeer OS
-            e = str(e)
+            e = "prostor" if getattr(e, "errno", None) == errno.ENOSPC else str(e)
+            if delo.get("preklic"):
+                e = "preklicano"
             delo.update(stanje="napaka", koda="prevelika" if "prevelika" in e else "naslov" if "preusmeritev" in e
-                        else "kontrolna" if "kontrolna" in e else "omrezje")
+                        else "kontrolna" if "kontrolna" in e else e if e in ("prostor", "preklicano") else "omrezje")
         finally:
             if zacasna:
                 try:

@@ -2305,27 +2305,36 @@
             iz.datoteke.forEach(function (d) {
               var vrsta = vrsticaZ(d.ime, stevilo(d.mb) + " MB · " + t("ppGhPrenosov", { n: d.prenosi })
                 + (d.nas ? " · " + t("ppGhZaTa") : d.linux ? " · Linux" : "") + (d.sha256 ? " · SHA-256" : ""));
-              var g = gumb(t("ppGhShrani"), true), shranjenaPot = "";
+              var g = gumb(t("ppGhShrani"), true), shranjenaPot = "", prenosId = "";
+              function spodletel(koda) {
+                prenosId = ""; g.disabled = false; g.textContent = t(koda === "preklicano" ? "ppGhShrani" : "ppGhPoskusiZnova");
+                if (koda !== "preklicano") obvesti(t(koda === "kontrolna" ? "ppGhKontrolna" : koda === "prostor" ? "ppGhNiProstora" : koda === "mapa" ? "ppGhNiMape" : "ppGhNapaka"));
+              }
               g.addEventListener("click", function () {
                 if (shranjenaPot) { klic("pokaziVMapi", [shranjenaPot]); return; }
+                if (prenosId) { klic("githubPreklici", [prenosId]); return; }
                 g.disabled = true; g.textContent = t("ppGhShranjujem");
                 klic("githubShrani", [d.url, d.ime, privzetaMapa(), d.sha256 || ""]).then(function (z) {
-                  if (!z || !z.ok) { g.disabled = false; g.textContent = t("ppGhShrani"); obvesti(t(z && z.koda === "mapa" ? "ppGhNiMape" : "ppGhNapaka")); return; }
+                  if (!z || !z.ok) { spodletel(z && z.koda); return; }
+                  prenosId = z.id; g.disabled = false;
                   (function spremljaj() {
                     klic("githubStanje", [z.id]).then(function (s) {
-                      if (!s || !s.ok || s.stanje === "napaka") {
-                        g.disabled = false; g.textContent = t("ppGhShrani");
-                        obvesti(t(s && s.koda === "kontrolna" ? "ppGhKontrolna" : "ppGhNapaka")); return;
-                      }
+                      if (!s || !s.ok || s.stanje === "napaka") { spodletel(s && s.koda); return; }
                       if (s.stanje === "koncano") {
-                        g.disabled = false; g.textContent = t("pokaziVMapi"); shranjenaPot = s.pot;
+                        prenosId = ""; g.disabled = false; g.textContent = t("pokaziVMapi"); shranjenaPot = s.pot;
+                        // Naslednji korak samo za pakete s preverjenim SHA-256: odpre se sistemski upravitelj paketov.
+                        if (s.preverjeno && /\.(deb|flatpak|flatpakref)$/i.test(s.pot)) {
+                          var gn = gumb(t("ppGhNamesti"));
+                          gn.addEventListener("click", function () { klic("odpriDatoteko", [s.pot]); });
+                          vrsta.appendChild(gn);
+                        }
                         obvesti(t(s.preverjeno ? "ppGhShranjenoPreverjeno" : "ppGhShranjeno", { ime: s.ime })); return;
                       }
-                      g.textContent = s.skupaj ? Math.round(100 * s.prebrano / s.skupaj) + " %" : stevilo(Math.round(s.prebrano / 104857.6) / 10) + " MB";
+                      g.textContent = (s.skupaj ? Math.round(100 * s.prebrano / s.skupaj) + " %" : stevilo(Math.round(s.prebrano / 104857.6) / 10) + " MB") + " · " + t("preklici");
                       casovnik = setTimeout(spremljaj, 500);
-                    }).catch(function () { g.disabled = false; g.textContent = t("ppGhShrani"); });
+                    }).catch(function () { spodletel(""); });
                   })();
-                }).catch(function () { g.disabled = false; g.textContent = t("ppGhShrani"); });
+                }).catch(function () { spodletel(""); });
               });
               vrsta.appendChild(g); rezultati.appendChild(vrsta);
             });

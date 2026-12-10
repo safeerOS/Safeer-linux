@@ -91,7 +91,7 @@ class Pokritost(unittest.TestCase):
                   "govorUstavi", "govorPreklici", "govorPrekliciNamestitev", "odpriVBrskalniku", "iskanjeSplet", "splet",
                   "dockRazvrsti", "nastavitveDocka", "igreOblak", "igreOblakNamesti", "ponudnikiProgramov", "ponudnikPodrobnosti",
                   "ponudnikNamesti", "ponudnikOdpri", "viriProgramov", "virPodrobnosti", "dodajVir", "githubIsci", "githubIzdaje",
-                  "githubShrani", "githubStanje", "povezava", "videzCinnamonNastavi", "sistemskeNastavitve", "privzetiBrskalnik",
+                  "githubShrani", "githubStanje", "githubPreklici", "povezava", "videzCinnamonNastavi", "sistemskeNastavitve", "privzetiBrskalnik",
                   "preimenujDatoteko"):
             self.assertIn(m, qml, m)
 
@@ -478,6 +478,14 @@ class NamizjeQml(unittest.TestCase):
         self.assertTrue(self._pocakaj(lambda: bool(self._js("ponudniki.potrditve['bazaar']", pp))))
         self._js("ponudniki.namesti(ponudniki.vsi[0])", pp)
         self.assertTrue(self._klicano("ponudnikNamesti", ["bazaar"]))
+        # GitHub: drugi klik na isto datoteko med prenosom ga preklice.
+        self.odgovori["githubShrani"] = {"ok": True, "id": "g1"}
+        self.odgovori["githubStanje"] = {"ok": True, "stanje": "prenasam", "prebrano": 1, "skupaj": 10}
+        shrani = 'github.shrani({url: "u1", ime: "a.deb", sha256: ""})'
+        self._js(shrani, pp)
+        self.assertTrue(self._pocakaj(lambda: self._js('github.shranjevanje["u1"] && github.shranjevanje["u1"].id === "g1"', pp)))
+        self._js(shrani, pp)
+        self.assertTrue(self._klicano("githubPreklici", ["g1"]))
 
     # ------------------------------------------------------------------ iskanje
     def test_iskanje_zapiski_mediji_prikazi_na(self):

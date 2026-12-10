@@ -37,6 +37,8 @@ Okno {
         property string opis: ""
         property string gumb: ""
         property bool gumbOmogocen: true
+        property string gumb2: ""
+        signal klik2()
         // Potrditev: {seznam: [nizi], vrstice: [nizi], potrdi: besedilo} ali null
         property var potrditev: null
         signal klik()
@@ -51,6 +53,7 @@ Okno {
                 Text { visible: vr.opis !== ""; text: vr.opis; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
             }
             Gumb { visible: vr.gumb !== ""; besedilo: vr.gumb; enabled: vr.gumbOmogocen; onKlik: vr.klik() }
+            Gumb { visible: vr.gumb2 !== ""; besedilo: vr.gumb2; onKlik: vr.klik2() }
         }
         Rectangle {
             visible: !!vr.potrditev
@@ -298,14 +301,22 @@ Okno {
                         })
                         return v
                     }
+                    function spodletel(url, koda) {
+                        nastaviShr(url, koda === "preklicano" ? null : { besedilo: koren.t("ppGhPoskusiZnova"), dela: false })
+                        if (koda !== "preklicano")
+                            koren.obvesti(koren.t(koda === "kontrolna" ? "ppGhKontrolna" : koda === "prostor" ? "ppGhNiProstora"
+                                                  : koda === "mapa" ? "ppGhNiMape" : "ppGhNapaka"))
+                    }
                     function shrani(d) {
                         var s = shranjevanje[d.url]
                         if (s && s.pot) { koren.klic("pokaziVMapi", [s.pot]); return }
+                        if (s && s.dela) { if (s.id) koren.klic("githubPreklici", [s.id]); return }
                         nastaviShr(d.url, { besedilo: koren.t("ppGhShranjujem"), dela: true })
                         koren.klic("githubShrani", [d.url, d.ime, okno.mapa, d.sha256 || ""], function (z) {
-                            if (!z || !z.ok) { github.nastaviShr(d.url, null); koren.obvesti(koren.t(z && z.koda === "mapa" ? "ppGhNiMape" : "ppGhNapaka")); return }
+                            if (!z || !z.ok) { github.spodletel(d.url, z && z.koda); return }
+                            github.nastaviShr(d.url, { besedilo: koren.t("preklici"), dela: true, id: z.id })
                             ghSpremljaj.dodaj(z.id, d.url)
-                        }, function () { github.nastaviShr(d.url, null) })
+                        }, function () { github.spodletel(d.url, "") })
                     }
                     Text { text: koren.t("ppGhUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
                     RowLayout {
@@ -373,8 +384,11 @@ Okno {
                                     opis: okno.stevilo(d.mb) + " MB · " + koren.t("ppGhPrenosov", { n: d.prenosi })
                                           + (d.nas ? " · " + koren.t("ppGhZaTa") : d.linux ? " · Linux" : "") + (d.sha256 ? " · SHA-256" : "")
                                     gumb: s ? (s.pot ? koren.t("pokaziVMapi") : s.besedilo) : koren.t("ppGhShrani")
-                                    gumbOmogocen: !s || !s.dela
+                                    gumbOmogocen: !s || !s.dela || !!s.id
+                                    // Naslednji korak samo za pakete s preverjenim SHA-256: sistemski upravitelj paketov.
+                                    gumb2: s && s.namesti ? koren.t("ppGhNamesti") : ""
                                     onKlik: github.shrani(d)
+                                    onKlik2: koren.klic("odpriDatoteko", [s.pot])
                                 }
                             }
                         }
@@ -390,15 +404,14 @@ Okno {
                             koren.klic("githubStanje", [id], function (s) {
                                 if (!(id in ghSpremljaj.dela)) return
                                 if (!s || !s.ok || s.stanje === "napaka") {
-                                    ghSpremljaj.koncaj(id); github.nastaviShr(url, null)
-                                    koren.obvesti(koren.t(s && s.koda === "kontrolna" ? "ppGhKontrolna" : "ppGhNapaka")); return
+                                    ghSpremljaj.koncaj(id); github.spodletel(url, s && s.koda); return
                                 }
                                 if (s.stanje === "koncano") {
-                                    ghSpremljaj.koncaj(id); github.nastaviShr(url, { pot: s.pot, dela: false })
+                                    ghSpremljaj.koncaj(id); github.nastaviShr(url, { pot: s.pot, dela: false, namesti: s.preverjeno && /\.(deb|flatpak|flatpakref)$/i.test(s.pot) })
                                     koren.obvesti(koren.t(s.preverjeno ? "ppGhShranjenoPreverjeno" : "ppGhShranjeno", { ime: s.ime })); return
                                 }
-                                github.nastaviShr(url, { dela: true, besedilo: s.skupaj ? Math.round(100 * s.prebrano / s.skupaj) + " %"
-                                                                                         : okno.stevilo(Math.round(s.prebrano / 104857.6) / 10) + " MB" })
+                                github.nastaviShr(url, { dela: true, id: id, besedilo: koren.t("preklici") + " · " + (s.skupaj ? Math.round(100 * s.prebrano / s.skupaj) + " %"
+                                                                                         : okno.stevilo(Math.round(s.prebrano / 104857.6) / 10) + " MB") })
                             })
                         })
                     }
