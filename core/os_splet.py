@@ -4056,12 +4056,20 @@ class VdelaniSplet:
 
         def odpri():
             try:
-                from core import gostitelj as _gost
+                from core import gostitelj as _gost, root_ukaz
                 if os.environ.get("FLATPAK_ID") and _gost.sme_na_gostitelja():
                     # Safeer OS v Flatpaku: program racunalnika neposredno (portal bi vprasal se enkrat, katerega).
-                    from core import os_dock
-                    subprocess.Popen(os_dock._gostitelj(["gio", "open", uri]), stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                    # Odpiralnik je ovoj na gostitelju (/app/host-bin/gio), ki sam poklice flatpak-spawn --host;
+                    # brez ovoja kot doslej prek flatpak-spawn --host (gostitelj `gio` razresi po svojem PATH).
+                    odpiralnik = _gost.orodje("gio")
+                    if odpiralnik and odpiralnik.startswith(root_ukaz.OVOJI_FLATPAK + "/"):
+                        subprocess.Popen([odpiralnik, "open", "--", uri], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                         start_new_session=True)
+                    else:
+                        from core import os_dock
+                        subprocess.Popen(os_dock._gostitelj(["gio", "open", "--", uri]), stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                 elif os.environ.get("FLATPAK_ID"):
                     # Safeer Browser v Flatpaku gre prek portala OpenURI (izbiro programa pokaze sistem). Napaka
                     # portala (ni programa) se pokaze kot »program ni najden«.
@@ -4069,15 +4077,23 @@ class VdelaniSplet:
                         self._okno_za_dialog(), None,
                         lambda vir, izid: self._zunanji_program_izid(vir, izid, gostitelj, shema, portal), None)
                 else:
-                    # .deb in AppImage: najprej prek varuha za oom_score_adj=0
+                    # .deb in AppImage: najprej prek varuha za oom_score_adj=0. Odpiralnik se razresi v
+                    # absolutno pot po PATH (v Flatpaku ovoj na gostitelju): gole ime bi varuh iskal po
+                    # svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
                     from core import varuh_procesov, zasebni_webkit
-                    for cmd in (["gio", "open", uri], ["xdg-open", uri]):
-                        if shutil.which(cmd[0]) is not None:
-                            try:
-                                if varuh_procesov.zazeni_program(cmd, zasebni_webkit.okolje_za_zunanje()):
-                                    return
-                            except Exception:
-                                pass
+                    ukazi = []
+                    odpiralnik = _gost.orodje("gio")
+                    if odpiralnik:
+                        ukazi.append([odpiralnik, "open", "--", uri])
+                    odpiralnik = _gost.orodje("xdg-open")
+                    if odpiralnik:
+                        ukazi.append([odpiralnik, uri])
+                    for cmd in ukazi:
+                        try:
+                            if varuh_procesov.zazeni_program(cmd, zasebni_webkit.okolje_za_zunanje()):
+                                return
+                        except Exception:
+                            pass
                     # Privzeti program kot Gtk.UriLauncher, a brez nasih zasebnih poti v okolju
                     # (GI_TYPELIB_PATH, GST_PLUGIN_PATH, LD_LIBRARY_PATH - core/zasebni_webkit.py).
                     vir = SimpleNamespace(launch_finish=self.Gio.AppInfo.launch_default_for_uri_finish)
@@ -4354,14 +4370,22 @@ class VdelaniSplet:
             if os.environ.get("FLATPAK_ID"):
                 self.Gtk.FileLauncher.new(self.Gio.File.new_for_path(pot)).launch(self._okno_za_dialog(), None, None, None)
             else:
-                from core import varuh_procesov, zasebni_webkit
-                for cmd in (["gio", "open", pot], ["xdg-open", pot]):
-                    if shutil.which(cmd[0]) is not None:
-                        try:
-                            if varuh_procesov.zazeni_program(cmd, zasebni_webkit.okolje_za_zunanje()):
-                                return
-                        except Exception:
-                            pass
+                from core import gostitelj as _gost, varuh_procesov, zasebni_webkit
+                # Odpiralnik se razresi v absolutno pot po PATH (v Flatpaku ovoj na gostitelju): gole
+                # ime bi varuh iskal po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
+                ukazi = []
+                odpiralnik = _gost.orodje("gio")
+                if odpiralnik:
+                    ukazi.append([odpiralnik, "open", "--", pot])
+                odpiralnik = _gost.orodje("xdg-open")
+                if odpiralnik:
+                    ukazi.append([odpiralnik, pot])
+                for cmd in ukazi:
+                    try:
+                        if varuh_procesov.zazeni_program(cmd, zasebni_webkit.okolje_za_zunanje()):
+                            return
+                    except Exception:
+                        pass
                 self.Gio.AppInfo.launch_default_for_uri_async(self.Gio.File.new_for_path(pot).get_uri(),
                                                               self._kontekst_zunanjega(), None, None, None)
         except Exception as napaka:  # noqa: BLE001

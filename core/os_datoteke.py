@@ -228,10 +228,17 @@ def odpri(pot: str) -> bool:
     pot = os.path.abspath(os.path.expanduser(str(pot or "")))
     if not os.path.exists(pot):
         return False
-    from core import varuh_procesov
-    for ukaz in (["gio", "open", pot], ["xdg-open", pot]):
-        if shutil.which(ukaz[0]) is None:
-            continue
+    # Odpiralnik se razresi v absolutno pot po PATH (core/gostitelj.orodje; v Flatpaku ovoj na gostitelju):
+    # gole ime bi varuh/Popen iskala po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
+    from core import gostitelj as _gost, varuh_procesov
+    ukazi = []
+    odpiralnik = _gost.orodje("gio")
+    if odpiralnik:
+        ukazi.append([odpiralnik, "open", "--", pot])
+    odpiralnik = _gost.orodje("xdg-open")
+    if odpiralnik:
+        ukazi.append([odpiralnik, pot])
+    for ukaz in ukazi:
         try:
             pid = varuh_procesov.zazeni_program(ukaz, zasebni_webkit.okolje_za_zunanje())
             if pid:
@@ -241,9 +248,7 @@ def odpri(pot: str) -> bool:
     # V procesu (Gio), brez skripte xdg-open in procesa gio (meritev v commitu 19. 10. 2026); ukaza sta rezerva.
     if zasebni_webkit.odpri_privzeto(pot):
         return True
-    for ukaz in (["xdg-open", pot], ["gio", "open", pot]):
-        if shutil.which(ukaz[0]) is None:
-            continue
+    for ukaz in reversed(ukazi):
         try:
             # Privzeti program dobi sistemsko okolje, brez nasih zasebnih poti (core/zasebni_webkit.py).
             subprocess.Popen(ukaz, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,

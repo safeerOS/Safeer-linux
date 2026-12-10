@@ -672,6 +672,18 @@ class Varuh:
             if k.startswith("SAFEER_") and k != "SAFEER_DEBUG":
                 cisto.pop(k, None)
 
+        if os.sep not in ukaz[0]:
+            # Golega imena ne predamo Popenu: razresimo ga po PATH okolja, ki ga bo dobil otrok
+            # (uporabnikov PATH brez nasih zasebnih poti), in zazenemo razreseno absolutno pot.
+            # Nerazresljivega zavrnemo - prej bi Popen iskal po PATH varuha in ob napaki vrnil isto,
+            # a klicatelj z drugim PATH bi lahko dolocil, kaj se zazene. Popolne zavrnitve golega imena
+            # ni: varuh zaganja tudi druge programe klicateljev (npr. gio launch, gtk-launch), ki bi
+            # se sicer zlomili (naloga 5: samo odpiralniki gredo prek core/gostitelj.orodje()).
+            pot = shutil.which(ukaz[0], path=cisto.get("PATH"))
+            if pot is None:
+                return {"ok": False, "napaka": "program ni najden: %s" % ukaz[0]}
+            ukaz = [pot] + ukaz[1:]
+
         try:
             proc = subprocess.Popen(
                 ukaz,

@@ -3027,8 +3027,15 @@ class SafeerControl(_OSNOVA):
         try:
             Gio.AppInfo.launch_default_for_uri(cist, zasebni_webkit.kontekst_za_zunanje(Gio))
         except Exception:
+            # Rezerva: odpiralnik se razresi v absolutno pot po PATH (v Flatpaku ovoj na gostitelju):
+            # gole ime bi Popen iskal po svojem PATH. xdg-open locila `--` ne podpira.
+            from core import gostitelj as _gost
+            odpiralnik = _gost.orodje("xdg-open")
+            if odpiralnik is None:
+                print("[SafeerControl] Naslova ni bilo mogoče odpreti: ni xdg-open")
+                return
             try:
-                subprocess.Popen(["xdg-open", cist], env=zasebni_webkit.okolje_za_zunanje())
+                subprocess.Popen([odpiralnik, cist], env=zasebni_webkit.okolje_za_zunanje())
             except Exception as e:  # noqa: BLE001
                 print(f"[SafeerControl] Naslova ni bilo mogoče odpreti: {e}")
 

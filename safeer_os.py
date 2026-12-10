@@ -3442,15 +3442,23 @@ class SafeerOS(Gtk.Application):
             return False
         url = niz if niz.startswith(("http://", "https://")) else \
             _iskalnik() + GLib.uri_escape_string(niz, None, False)
-        from core import varuh_procesov
-        for ukaz in (["gio", "open", url], ["xdg-open", url]):
-            if shutil.which(ukaz[0]) is not None:
-                try:
-                    pid = varuh_procesov.zazeni_program(ukaz, zasebni_webkit.okolje_za_zunanje())
-                    if pid:
-                        return True
-                except Exception:
-                    pass
+        # Odpiralnik se razresi v absolutno pot po PATH (v Flatpaku ovoj na gostitelju): gole ime bi
+        # varuh iskal po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
+        from core import gostitelj as _gost, varuh_procesov
+        ukazi = []
+        odpiralnik = _gost.orodje("gio")
+        if odpiralnik:
+            ukazi.append([odpiralnik, "open", "--", url])
+        odpiralnik = _gost.orodje("xdg-open")
+        if odpiralnik:
+            ukazi.append([odpiralnik, url])
+        for ukaz in ukazi:
+            try:
+                pid = varuh_procesov.zazeni_program(ukaz, zasebni_webkit.okolje_za_zunanje())
+                if pid:
+                    return True
+            except Exception:
+                pass
         try:
             return bool(Gio.AppInfo.launch_default_for_uri(url, zasebni_webkit.kontekst_za_zunanje(Gio)))
         except Exception as e:  # noqa: BLE001

@@ -19,7 +19,6 @@ import math
 import mimetypes
 import os
 import re
-import shutil
 import socket
 import subprocess
 import threading
@@ -6988,20 +6987,31 @@ def odpri(pot: str) -> bool:
     path = Path(str(pot)).expanduser()
     if not path.is_file() or path.suffix.lower() not in MEDIA_EXT:
         return False
+    # Odpiralnik se razresi v absolutno pot po PATH (core/gostitelj.orodje; v Flatpaku ovoj na gostitelju):
+    # gole ime bi varuh/Popen iskala po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
+    pot = str(path.resolve())
     try:
-        from core import varuh_procesov, zasebni_webkit      # sistemski predvajalnik brez nasih zasebnih poti v okolju
-        for ukaz in (["gio", "open", str(path)], ["xdg-open", str(path)]):
-            if shutil.which(ukaz[0]) is None:
-                continue
+        from core import gostitelj as _gost, varuh_procesov, zasebni_webkit  # sistemski predvajalnik brez nasih zasebnih poti v okolju
+        ukazi = []
+        odpiralnik = _gost.orodje("gio")
+        if odpiralnik:
+            ukazi.append([odpiralnik, "open", "--", pot])
+        odpiralnik = _gost.orodje("xdg-open")
+        if odpiralnik:
+            ukazi.append([odpiralnik, pot])
+        zadnji = ukazi[-1] if ukazi else None
+        for ukaz in ukazi:
             try:
                 pid = varuh_procesov.zazeni_program(ukaz, zasebni_webkit.okolje_za_zunanje())
                 if pid:
                     return True
             except Exception:
                 pass
-        if zasebni_webkit.odpri_privzeto(str(path)):      # v procesu (Gio), xdg-open je rezerva
+        if zasebni_webkit.odpri_privzeto(pot):      # v procesu (Gio), xdg-open je rezerva
             return True
-        subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL,
+        if zadnji is None:
+            return False
+        subprocess.Popen(zadnji, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True, env=zasebni_webkit.okolje_za_zunanje())
         return True
     except OSError:
@@ -7009,9 +7019,13 @@ def odpri(pot: str) -> bool:
 
 
 def _playerctl(*args: str) -> str:
+    from core import gostitelj as _gost
+    pot = _gost.orodje("playerctl")
+    if pot is None:
+        return ""
     try:
         # Svojega predvajalnika (core/os_mpris.py) tu ne beremo: to je pogled na DRUGE predvajalnike v sistemu.
-        result = subprocess.run(["playerctl", "--ignore-player=safeer", *args], capture_output=True, text=True,
+        result = subprocess.run([pot, "--ignore-player=safeer", *args], capture_output=True, text=True,
                                 timeout=1.5, check=False)
         return result.stdout.strip() if result.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):

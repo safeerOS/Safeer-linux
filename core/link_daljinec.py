@@ -338,13 +338,17 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 # racunalnikom tega ne opazi (lastnik, 13. 10. 2026). Brez locenega zaslona je ne odpremo.
                 drugi = getattr(programi, "drugi", None) if programi is not None else None
                 pot = datoteke.pot(str(parametri.get("id", "") or ""))
+                # Odpiralnik se razresi v absolutno pot po PATH (v Flatpaku ovoj na gostitelju): gole ime bi
+                # lupina v swaymsg exec iskala po svojem PATH (core/gostitelj.orodje()).
+                from core import gostitelj as _gost
+                odpiralnik = _gost.orodje("xdg-open")
                 if not pot:
                     koncaj(izid(False, "Te datoteke ni mogoče odpreti", koda="ni_datoteke"))
                 elif _nevarna_za_odpiranje(pot):
                     koncaj(izid(False, NEVARNA_DATOTEKA, koda="nevarna_datoteka"))
                 elif drugi is None:
                     koncaj(izid(False, "Računalnik nima ločenega zaslona", koda="ni_locenega_zaslona"))
-                elif drugi.zazeni_program(["xdg-open", pot], opis={"oznaka": "datoteka", "ime": os.path.basename(pot)}):
+                elif odpiralnik and drugi.zazeni_program([odpiralnik, pot], opis={"oznaka": "datoteka", "ime": os.path.basename(pot)}):
                     koncaj(izid(True, "Datoteka se odpira na ločenem zaslonu"))
                 else:
                     koncaj(izid(False, "Te datoteke ni mogoče odpreti", koda="ni_datoteke"))

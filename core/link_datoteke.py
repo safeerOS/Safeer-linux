@@ -2056,10 +2056,12 @@ class Datoteke:
         pot = r[1]
         if not os.path.exists(pot) or nevarna_za_odpiranje(pot):
             return False                      # programov in skript na daljavo ne zaganjamo (nevarna_za_odpiranje)
-        from core import varuh_procesov, zasebni_webkit
-        odpiralnik = shutil.which("gio") or shutil.which("xdg-open")
+        from core import gostitelj as _gost, varuh_procesov, zasebni_webkit
+        # Odpiralnik se razresi v absolutno pot po PATH (v Flatpaku ovoj na gostitelju): gole ime bi
+        # varuh/Popen iskala po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.
+        odpiralnik = _gost.orodje("gio") or _gost.orodje("xdg-open")
         if odpiralnik:
-            ukaz = [odpiralnik, "open", pot] if odpiralnik.endswith("gio") else [odpiralnik, pot]
+            ukaz = [odpiralnik, "open", "--", pot] if odpiralnik.endswith("gio") else [odpiralnik, pot]
             try:
                 pid = varuh_procesov.zazeni_program(ukaz, zasebni_webkit.okolje_za_zunanje())
                 if pid:
@@ -2070,7 +2072,7 @@ class Datoteke:
             return True
         if not odpiralnik:
             return False
-        ukaz = [odpiralnik, pot] if odpiralnik.endswith("xdg-open") else [odpiralnik, "open", pot]
+        ukaz = [odpiralnik, pot] if odpiralnik.endswith("xdg-open") else [odpiralnik, "open", "--", pot]
         try:
             subprocess.Popen(ukaz, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True, env=zasebni_webkit.okolje_za_zunanje())
