@@ -86,3 +86,20 @@ def test_d5_javni_ostane_javen():
     for n in (JAVNI, GUA, "64:ff9b::5db8:d822"):
         assert webtor.javen_ip(n)
         assert slike.javni_naslov("x.example", lambda *_: [(0, 0, 0, "", (n, 0))]) == n
+
+
+# ---------------------------------------------------------------- V2 Chatwoot
+
+def test_v2_zeton_po_http_ne_gre_na_naslov_iz_druge_razresitve():
+    a = chatwoot.ChatwootAdapter("k", "http://chat.dom.example", 1, zeton="t")
+    with omrezje({"chat.dom.example": [[DOMAC], [JAVNI]]}) as povezave:
+        with pytest.raises(Exception):
+            a.povezi()
+    assert set(povezave) <= {DOMAC}
+
+
+def test_v2_domaci_chatwoot_po_http_dela(streznik):
+    a = chatwoot.ChatwootAdapter("k", "http://chat.dom.example", 1, zeton="t")
+    with omrezje({"chat.dom.example": [[DOMAC]]}, {DOMAC, "chat.dom.example"}, streznik):
+        a.povezi()
+    assert {k.lower(): v for k, v in streznik.zahteve[0][1].items()}.get("api_access_token") == "t", streznik.zahteve
