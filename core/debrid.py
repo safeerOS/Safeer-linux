@@ -128,7 +128,7 @@ def klic(naslov: str, kljuc: Optional[str], metoda: str = "GET", obrazec: Option
          rok: float = 20.0, telo: Optional[tuple] = None) -> Odgovor:
     """Klic s kljucem v glavi (ali, samo pri requestdl, v naslovu); [obrazec] gre kot application/x-www-form-urlencoded,
     [telo] je (bajti, Content-Type) - npr. multipart z NZB za Usenet. Odgovor najvec P.NAJVEC_ODGOVORA bajtov (vecji je
-    napaka). Preusmeritvi ne sledi (_BrezPreusmeritve): 3xx je Odgovor s to kodo, kljuc ne gre drugam."""
+    napaka). Preusmeritvi ne sledi (_odpri_s_kljucem): 3xx je Odgovor s to kodo, kljuc ne gre drugam."""
     glave = {"Accept": "application/json", "User-Agent": "SafeerOS/1.0"}
     if kljuc:
         glave["Authorization"] = P.glava_avtorizacije(kljuc)
