@@ -1988,7 +1988,7 @@ class SafeerOS(Gtk.Application):
         self.shramba = os_programi.Shramba()
         # Pred prvim zapisom v shrambo: prazna shramba = nova namestitev (oznaci_vodnik).
         self._vodnik = not posnetek and oznaci_vodnik(self.shramba)
-        self.programi = os_programi.Programi(self.shramba)
+        self.programi = os_programi.Programi(self.shramba, priljubljeni=self._priljubljeno)
         self.zapiski = os_zapiski.Zapiski(ZAPISKI_POT)
         self.lupa = os_lupa.Ucenje()
         self.govor = os_govor.Govor()
