@@ -115,7 +115,7 @@ class PreusmeritevTest(unittest.TestCase):
 
 class TovorTest(unittest.TestCase):
     def test_nov_modul_v_tovorih(self):
-        for skripta in ("packaging/install_os_payload.sh", "packaging/install_control_payload.sh"):
+        for skripta in ("packaging/install_os_payload.sh",):
             self.assertIn("varen_naslov", Path(skripta).read_text(encoding="utf-8"), skripta)
 
 

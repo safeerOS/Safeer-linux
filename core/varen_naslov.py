@@ -5,7 +5,7 @@ Pravila (enaka za zacetni naslov in za vsak skok preusmeritve; kot core/os_media
 - poverilnice v naslovu so zavrnjene;
 - gostitelj mora imeti same javne naslove (DNS enkrat; povezava gre samo na preverjene naslove);
 - domace omrezje (``dovoli_domace=True``) velja samo, ce je zacetni naslov, ki ga je izbral uporabnik, sam domac
-  (``je_domac``): z javne strani ali preusmeritve nikoli v domace omrezje;
+  (``dovoli_domace=None``): z javne strani ali preusmeritve nikoli v domace omrezje;
 - preusmeritev s ``https`` na ``http`` je zavrnjena.
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ def _privzeta_vrata(deli) -> int:
     return deli.port or (443 if deli.scheme == "https" else 80)
 
 
-def _preveri(url: str, dovoli_http: bool, dovoli_domace: bool) -> tuple:
+def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool]) -> tuple:
     """(gostitelj, vrata, naslovi) dovoljenega naslova; naslovi so natanko tisti, ki so bili preverjeni."""
     try:
         deli = urllib.parse.urlsplit(str(url or "").strip())
@@ -69,12 +69,14 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: bool) -> tuple:
         raise ZavrnjenNaslov(f"shema {deli.scheme!r} ni dovoljena (samo http(s))")
     if not gostitelj or deli.username or deli.password:
         raise ZavrnjenNaslov("naslov brez gostitelja ali s poverilnicami ni dovoljen")
-    if not dovoli_domace and _je_lokalno_ime(gostitelj):
+    if dovoli_domace is False and _je_lokalno_ime(gostitelj):
         raise ZavrnjenNaslov("krajevno ime ni dovoljeno")
     naslovi = _naslovi(gostitelj, vrata)
+    domac = bool(naslovi) and all(_ni_javen(n) for n in naslovi)
+    if dovoli_domace is None:  # zacetni naslov uporabnika: odloci ista razresitev, ki se pripne
+        dovoli_domace = domac
     if not naslovi or (not dovoli_domace and any(_ni_javen(n) for n in naslovi)):
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v ne-javen naslov")
-    domac = _je_lokalno_ime(gostitelj) or all(_ni_javen(n) for n in naslovi)
     if deli.scheme == "http" and not (dovoli_http or domac):
         raise ZavrnjenNaslov("http na javnega gostitelja ni dovoljen")
     return gostitelj, vrata, naslovi
@@ -84,18 +86,6 @@ def preveri_naslov(url: str, *, dovoli_http: bool = False, dovoli_domace: bool =
     """Vrne isti naslov, ce je dovoljen, sicer ZavrnjenNaslov."""
     _preveri(url, dovoli_http, dovoli_domace)
     return str(url).strip()
-
-
-def je_domac(url: str) -> bool:
-    """Ali naslov, ki ga je izbral uporabnik, kaze v domace omrezje (krajevno ime ali sami ne-javni naslovi)."""
-    try:
-        deli = urllib.parse.urlsplit(str(url or "").strip())
-        gostitelj = (deli.hostname or "").lower()
-        if not gostitelj:
-            return False
-        return _je_lokalno_ime(gostitelj) or all(_ni_javen(n) for n in _naslovi(gostitelj, _privzeta_vrata(deli)))
-    except ValueError:  # tudi ZavrnjenNaslov
-        return False
 
 
 class VarenSkok(urllib.request.HTTPRedirectHandler):
@@ -135,8 +125,7 @@ def _odpiralec_naslovov(naslovi: list[str]):
 
 
 def _pripeta_povezava(osnova, req):
-    """Razred povezave za to zahtevo: samo na naslove iz _pripni."""
-    deli = urllib.parse.urlsplit(req.full_url)
+    """Razred povezave za to zahtevo: samo na naslove iz _preveri."""
     pripeto = getattr(req, "_varen_pripeto", None)
 
     class Povezava(osnova):
@@ -159,9 +148,16 @@ class _PripetHttps(urllib.request.HTTPSHandler):
 
 
 def odpri_varno(url: str, *, glave: Optional[dict] = None, timeout: float = 30, dovoli_http: bool = False,
-                dovoli_domace: bool = False):
-    """Odpre naslov po preverbi in s preverbo vsake preusmeritve (kontekstni upravitelj, kot urlopen)."""
+                dovoli_domace: Optional[bool] = False, domace_izid: Optional[list] = None):
+    """Odpre naslov po preverbi in s preverbo vsake preusmeritve (kontekstni upravitelj, kot urlopen).
+
+    ``dovoli_domace=None``: naslov je izbral uporabnik; domace omrezje je dovoljeno, ce so vsi njegovi pripeti
+    naslovi domaci. Odlocitev se doda v ``domace_izid`` se pred povezavo (velja tudi ob napaki strani)."""
     pripeto = _preveri(url, dovoli_http, dovoli_domace)
+    if dovoli_domace is None:
+        dovoli_domace = all(_ni_javen(n) for n in pripeto[2])
+    if domace_izid is not None:
+        domace_izid.append(dovoli_domace)
     zahteva = urllib.request.Request(url, headers=dict(glave or {}))
     zahteva._varen_pripeto = pripeto
     odpiralec = urllib.request.build_opener(

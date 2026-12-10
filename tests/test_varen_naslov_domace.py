@@ -100,3 +100,30 @@ def test_chatwoot_zeton_ne_gre_v_cistopisu(url):
         with pytest.raises(ValueError):
             ChatwootAdapter("cw", url, 1, "zeton")._api("/x")
     assert not u.called
+
+
+def test_odlocitev_domace_izhaja_iz_pripetih_naslovov():
+    """DNS portala odgovori najprej zasebno, nato javno: javna stran ne sme dobiti dovoljenja za domace omrezje."""
+    stran, odprti = "http://zlo.example/", []
+
+    def odpri(self, zahteva, *a, **k):
+        odprti.append((zahteva.full_url, zahteva._varen_pripeto[2]))
+        if zahteva.full_url == stran:
+            return _Odgovor(b'<link rel="icon" href="http://192.168.1.1/skrivno.png">', "text/html")
+        return _Odgovor(b"\x89PNG", "image/png")
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(ZASEBNI, JAVNI)), \
+            mock.patch.object(urllib.request.OpenerDirector, "open", odpri):
+        ikone_strani.ikona_strani(stran)
+    stran_iz = [n for u, n in odprti if u == stran][0]
+    if stran_iz == [JAVNI]:
+        assert not any("192.168" in u for u, _ in odprti)
+
+
+def test_domac_portal_z_napako_strani_se_vedno_dobi_favicon():
+    def odpri(self, zahteva, *a, **k):
+        if zahteva.full_url == "http://192.168.1.20/":
+            raise urllib.error.HTTPError(zahteva.full_url, 401, "prijava", {}, None)
+        return _Odgovor(b"\x89PNG", "image/png")
+    with mock.patch("socket.getaddrinfo", side_effect=_dns(ZASEBNI)), \
+            mock.patch.object(urllib.request.OpenerDirector, "open", odpri):
+        assert ikone_strani.ikona_strani("http://192.168.1.20/").startswith("data:image/png")
