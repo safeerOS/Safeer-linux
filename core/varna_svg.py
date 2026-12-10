@@ -204,6 +204,8 @@ def ocisti(svg) -> str:
     besedilo = re.sub(r"^\s*<\?xml[^>]*\?>", "", besedilo)
     besedilo = _razresi_doctype(besedilo)
     try:
+        # Ni varen_xml: ta bi zavrnil tudi dovoljene preproste notranje entitete (npr. Illustratorjeve &ns_ai;),
+        # ki jih _razresi_doctype razresi in DOCTYPE odstrani. Zunanje/parametrske entitete zavrne ze _razresi_doctype.
         koren = ET.fromstring(besedilo)
     except ET.ParseError:
         raise NevarnaSvg("xml") from None

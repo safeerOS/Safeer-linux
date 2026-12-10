@@ -46,6 +46,21 @@ class Nzb(unittest.TestCase):
                     besedilo = str(e)
                 self.assertNotIn("SKRIVNOST", besedilo)
 
+    def test_utf16_zavrnjen(self):
+        # Bajti UTF-16 imajo NUL med znaki: _besedilo jih zavrne, se preden bi regex za <!ENTITY sploh iskal.
+        xml = ('<?xml version="1.0" encoding="UTF-16"?><nzb><file subject="&quot;f.mkv&quot; yEnc (1/1)">'
+               '<segments><segment number="1">a@primer.invalid</segment></segments></file></nzb>')
+        self.assertEqual(self.izid(xml.encode("utf-16")), NZ.NAPAKA_XML)
+
+    def test_gnezdene_entitete_milijarda_smehov(self):
+        # Vsaka entiteta se sklicuje na naslednjo: _besedilo zavrne ze definicijo <!ENTITY, razclenjevalnik
+        # je sploh ne vidi. Brez te zascite bi XMLPullParser razsiril &a; v 100 kopij.
+        xml = ('<!DOCTYPE nzb [<!ENTITY c "xxxxxxxxxx"><!ENTITY b "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">'
+               '<!ENTITY a "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>'
+               '<nzb><file subject="&a;"><segments><segment number="1">a@primer.invalid</segment>'
+               '</segments></file></nzb>')
+        self.assertEqual(self.izid(xml.encode()), NZ.ZAVRNJENO_DTD)
+
     def test_dogodki_ob_koncu_niso_izgubljeni(self):
         # Grok 37 C5: expat >= 2.6 odlozi delni zeton - dogodki pridejo sele ob flush()/close(). Po 7 znakov.
         xml = ('<nzb><file subject="a.mkv"><segments><segment bytes="1" number="1">a@primer.invalid</segment>'

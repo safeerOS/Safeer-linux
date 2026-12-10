@@ -273,11 +273,21 @@ def _lokalno(tag: str) -> str:
 def zadetki(xml: str, osn: str) -> list:
     """Zadetki iz odgovora RSS. DOCTYPE/ENTITY zavrnemo pred razclenitvijo (XXE, eksplozija entitet). Povezava NZB je
     `enclosure url`, sicer `link`; samo https ali http do istega gostitelja v domacem omrezju. Ponovljene povezave in
-    izdaje (isti naslov in velikost) enkrat; najvec NAJVEC_ZADETKOV."""
+    izdaje (isti naslov in velikost) enkrat; najvec NAJVEC_ZADETKOV.
+
+    Zascita je besedilna, ne na ravni razclenjevalnika, zato namesto varen_xml (glej opombo pri ET.fromstring spodaj).
+    Vhod z znakom NUL zavrnemo ze tu: XML 1.0 NUL prepoveduje, odjemalec (debrid.py) pa telo dekodira kot UTF-8 z
+    nadomescanjem - RSS v UTF-16 bi imel NUL med vsakim znakom in regex za <!DOCTYPE ga ne bi ujel, odlocitev pa ne
+    sme biti odvisna od tega, kako expat ravna z NUL."""
     besedilo = str(xml or "")
+    if "\x00" in besedilo:
+        return []
     if len(besedilo) > NAJVEC_ODGOVORA_BAJTOV or re.search(r"<!(DOCTYPE|ENTITY)", besedilo, re.I):
         return []
     try:
+        # Ni varen_xml: ta regex zavrne tudi zunanji DOCTYPE brez notranjega dela, ki ga varen_xml spusti
+        # (test_varen_xml.py: zunanji_dtd_brez_notranjega_dela_dovoljen). Za RSS je to strozje in pravilno:
+        # veljaven Newznab RSS nima DOCTYPE.
         koren = ET.fromstring(besedilo)
     except (ET.ParseError, ValueError):
         return []

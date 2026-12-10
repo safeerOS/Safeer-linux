@@ -151,9 +151,33 @@ def test_razsiritev_entitet_je_omejena():
     assert napaka.value.args[0] == "entiteta"   # zavrnjeno PRED razsiritvijo, ne sele pri velikosti izhoda
 
 
+def test_gnezdene_entitete_milijarda_smehov_zavrnjene():
+    # Vsaka entiteta se sklicuje na naslednjo: vrednost z & je zavrnjena ze pri definiciji, se preden
+    # bi se karkoli razsirilo. Brez _razresi_doctype bi ET razsiril &a; v 100 kopij.
+    with pytest.raises(NevarnaSvg):
+        ocisti('<!DOCTYPE svg [<!ENTITY c "xxxxxxxxxx"><!ENTITY b "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">'
+               '<!ENTITY a "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>'
+               '<svg xmlns="http://www.w3.org/2000/svg"><title>&a;</title></svg>')
+
+
+def test_utf16_bajti_zavrnjeni():
+    # Bajti UTF-16 se ne dekodirajo kot UTF-8: ocisti jih zavrne, se preden bi iskal DOCTYPE.
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>'.encode("utf-16")
+    with pytest.raises(NevarnaSvg):
+        ocisti(svg)
+
+
+def test_zunanji_doctype_brez_notranjega_dela_se_odstrani():
+    # DOCTYPE samo z zunanjim DTD (brez notranjega dela in brez entitet) se odstrani, ikona ostane uporabna.
+    izid = ocisti('<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+                  '"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+                  '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')
+    assert "DOCTYPE" not in izid and "<rect" in izid
+
+
 @pytest.mark.parametrize("vhod", ["", "   ", "ni xml", "<html><script>x()</script></html>",
                                   '<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>',
-                                  '<x:svg xmlns:x="urn:zlo"/>', b"\xff\xfe<svg/>"])
+                                  '<x:svg xmlns:x="urn:zlo"/>', b"\\xff\\xfe<svg/>"])
 def test_neveljaven_vhod(vhod):
     with pytest.raises(NevarnaSvg):
         ocisti(vhod)
