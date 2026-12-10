@@ -128,3 +128,20 @@ def test_v1_nzb_javnega_indeksatorja_ne_gre_v_domace_omrezje():
 def test_v1_nzb_domacega_indeksatorja_dela(streznik):
     with omrezje({"hydra.local": [[DOMAC, GUA]]}, {DOMAC, GUA}, streznik):
         assert debrid.usenet_nzb("http://hydra.local/nzb", 3, "http://hydra.local") == (NZB, "")
+
+
+# ---------------------------------------------------------------- V7 zakoniti viri
+
+def test_v7_tok_in_stran_postaje_ne_v_domace_omrezje():
+    viri = zakoniti_viri.ZakonitiViri()
+    with omrezje({"radio.example": [[DOMAC]]}) as povezave:
+        assert viri._glava_toka("https://radio.example/stream") is None
+        assert viri.tokovi_postaje({"domaca_stran": "https://radio.example/"}) == []
+    assert povezave == []
+
+
+def test_v7_javna_postaja_gre_na_preverjeni_naslov():
+    viri = zakoniti_viri.ZakonitiViri()
+    with omrezje({"radio.example": [[JAVNI]]}) as povezave:
+        viri._glava_toka("https://radio.example/stream")
+    assert povezave == [JAVNI]
