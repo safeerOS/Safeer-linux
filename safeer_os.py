@@ -5054,7 +5054,7 @@ class SafeerOS(Gtk.Application):
             # Iskalna lupa ob vsakem odprtju: vnos agenta samo, ce model odgovarja (kratek rok, predpomnilnik 60 s).
             "agentLupa": lambda: self._agent("lupa"),
             "napajanje": lambda: os_sistem.napajanje(str(a[0]) if a else ""),
-            "mapa": lambda: os_datoteke.preglej(str(a[0]) if a else "~"),
+            "mapa": lambda: os_datoteke.preglej(str(a[0]) if a else "~", len(a) > 1 and a[1] is True),
             # Iz indeksa v pomnilniku (takoj, po vsej globini); drugi parameter: koliko zadetkov (razdelek Datoteke vec).
             "isciDatoteke": lambda: os_iskalnik.isci(
                 str(a[0]) if a else "",

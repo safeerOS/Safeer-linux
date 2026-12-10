@@ -48,9 +48,37 @@ Steklo {
     property var izbrane: ({})           // kljuc vnosa -> true
     property int sidro: -1
     readonly property int steviloIzbranih: Object.keys(izbrane).length
-    readonly property var prikazani: elementi.filter(function (e) {
-        return !filter || e.ime.toLowerCase().indexOf(filter.toLowerCase()) >= 0
-    })
+    // Razvrscanje in filter po vrsti (kot filtrirani() v delovna.js). "" = vrstni red vira (nedavne po casu, najvecje po velikosti).
+    property string razvrsti: ""         // "", "ime", "velikost", "spremenjeno", "vrsta"
+    property int smer: 1
+    property string filterVrsta: ""      // "", "mapa", "slika", "video", "zvok", "dokument"
+    property bool skrite: false
+    property bool nalaga: false
+    property int skupaj: 0               // vseh v odprti mapi; seznam jih ima najvec 5000
+    property string ciljVlecenja: ""     // ime mape pod vlecenjem (namig »Spusti v mapo«)
+    readonly property var prikazani: razvrsceni(elementi, filter, filterVrsta, razvrsti, smer)
+    function razvrsceni(vsi, niz, vrsta, k, s) {
+        var besede = niz.toLowerCase().split(/\s+/).filter(Boolean)
+        var r = vsi.filter(function (e) {
+            var ime = e.ime.toLowerCase()
+            if (!besede.every(function (b) { return ime.indexOf(b) >= 0 })) return false
+            return !vrsta || (vrsta === "mapa" ? !!e.mapa : e.vrsta === vrsta)
+        })
+        if (!k) return r
+        return r.sort(function (a, b) {
+            if (!!a.mapa !== !!b.mapa) return a.mapa ? -1 : 1
+            var x = k === "velikost" || k === "spremenjeno" ? (a[k] || 0) - (b[k] || 0)
+                  : k === "vrsta" ? String(a.vrsta || "").localeCompare(String(b.vrsta || "")) : 0
+            return (x || a.ime.localeCompare(b.ime, koren.jezik, { sensitivity: "base", numeric: true })) * s
+        })
+    }
+    // Klik na glavo stolpca: narascajoce, padajoce, spet vrstni red vira.
+    function razvrstiPo(k) {
+        if (razvrsti !== k) { razvrsti = k; smer = 1 }
+        else if (smer === 1) smer = -1
+        else razvrsti = ""
+        pocistiIzbor()
+    }
 
     function kljucVnosa(e) { return e ? String(e.pot || e.id || e.ime || "") : "" }
     function jeIzbran(e) { return !!izbrane[kljucVnosa(e)] }
@@ -148,6 +176,7 @@ Steklo {
         // Iz O tem racunalniku drugam: stetje map ni vec vidno, zato ga ustavimo (ne tece zaman po disku).
         if (vir.vrsta === "racunalnik" && v.vrsta !== "racunalnik") oRacunalniku.preklici()
         if (v.vrsta === "lokalno") zadnjaMapa = v.pot
+        vnosPoti.visible = false; filterVrsta = ""; skupaj = 0
         vir = v; filter = ""; poljeFilter.text = ""; pocistiIzbor(); seznam.currentIndex = seznam.activeFocus ? 0 : -1; nalozi(false)
     }
     function izberiNapravo(id, ime) {
@@ -169,7 +198,7 @@ Steklo {
                  spremenjeno: sekunde(d.date_taken || d.mtime || d.modified || d.spremenjeno || 0),
                  vrsta: mapa ? "mapa" : (d.vrsta || vrstaOddaljenega(d.type)), pot: d.id || "", izvirnik: d }
     }
-    function jeLokalniPogled() { return vir.vrsta === "lokalno" || vir.vrsta === "nedavno" || vir.vrsta === "najvecje" || vir.vrsta === "priljubljeno" }
+    function jeLokalniPogled() { return vir.vrsta === "lokalno" || vir.vrsta === "nedavno" || vir.vrsta === "najvecje" || vir.vrsta === "priljubljeno" || vir.vrsta === "iskanje" }
     // Priljubljene iz skupnega zapisa: Safeer OS poslje samo tiste, ki so na svoji poti (lastnik, 15. 10. 2026:
     // »nimamo nedelujocih ikon ali datotek«) - v Smeteh ali na odklopljenem disku so skrite in se vrnejo same.
     function seznamPriljubljenih() {
@@ -190,10 +219,15 @@ Steklo {
     }
     function nalozi(tiho) {
         var st = ++zahteva
-        if (!tiho) elementi = []
+        if (!tiho) { elementi = []; nalaga = true }
         var konec = function (r) {
             if (st !== zahteva) return
-            if (vir.vrsta === "lokalno") { elementi = (r && r.elementi) || []; stars = (r && r.stars) || "" }
+            nalaga = false
+            if (vir.vrsta === "lokalno") {
+                // Manjkajoca mapa, brez dovoljenja ali neodziven nosilec ni isto kot prazna mapa.
+                stanje = (r && r.napaka) || ""
+                elementi = (r && r.elementi) || []; stars = (r && r.stars) || ""; skupaj = (r && r.skupaj) || 0
+            }
             else if (vir.vrsta === "smeti") { elementi = (r && r.elementi) || []; stars = "" }
             else { elementi = r || []; stars = "" }
             // Izbira ostane za vnose, ki so se v seznamu (osvezitev po spremembi zunaj).
@@ -203,7 +237,9 @@ Steklo {
             naloziSlicice()
         }
         stanje = ""
+        var napaka = function () { if (st === zahteva) { nalaga = false; elementi = []; stanje = "napaka" } }
         if (vir.vrsta === "racunalnik") {
+            nalaga = false
             // Ni seznama datotek; sveze podatke (prostor na diskih se spreminja) ob vsakem odprtju.
             koren.klic("spremljajMapo", [""])
             oRacunalniku.mapa = oRacunalniku.mapa || zadnjaMapa || koren.dom || "~"
@@ -214,6 +250,7 @@ Steklo {
             naslednjiDel = 0; skupajNaprave = 0; dostopNaprave = ""
             koren.klic("datotekeNaprave", [naprava, vir.pot], function (r) {
                 if (st !== zahteva) return
+                nalaga = false
                 if (!r || !r.ok) { stanje = "napaka"; elementi = []; return }
                 if (!r.shared) { stanje = "neDeli"; elementi = []; return }
                 if (r.server) streznik = r.server
@@ -228,7 +265,7 @@ Steklo {
                     viri = [{ naslov: koren.t("mapeNaprave") }].concat(vnosi.filter(function (e) { return e.mapa })
                         .map(function (e) { return { oznaka: e.ime, vir: { vrsta: "naprava", pot: e.id }, ime: e.ime } }))
                 }
-            }, function () { if (st === zahteva) { stanje = "napaka"; elementi = [] } })
+            }, napaka)
             return
         }
         if (vir.vrsta === "priljubljeno") {
@@ -238,10 +275,11 @@ Steklo {
             if (linux) koren.klic("priljubljenoSeznam", [], function (p) { if (st === zahteva) koren.nastaviPriljubljeno(p) })
             return
         }
-        if (vir.vrsta === "lokalno") { koren.klic("mapa", [vir.pot], konec); koren.klic("spremljajMapo", [vir.pot]) }
-        else if (vir.vrsta === "smeti") koren.klic("smeti", [], konec)
-        else if (vir.vrsta === "najvecje") koren.klic("najvecjeDatoteke", [], konec, function () { if (st === zahteva) { elementi = []; stanje = "napaka" } })
-        else koren.klic("nedavne", [], konec)
+        if (vir.vrsta === "lokalno") { koren.klic("mapa", skrite ? [vir.pot, true] : [vir.pot], konec, napaka); koren.klic("spremljajMapo", [vir.pot]) }
+        else if (vir.vrsta === "smeti") koren.klic("smeti", [], konec, napaka)
+        else if (vir.vrsta === "najvecje") koren.klic("najvecjeDatoteke", [], konec, napaka)
+        else if (vir.vrsta === "iskanje") koren.klic("isciDatoteke", [vir.niz, 200], konec, napaka)
+        else koren.klic("nedavne", [], konec, napaka)
         // Linux spremlja tudi Nedavno in Smeti (kot pogledVira v delovna.js); Najvecje ni pogled, ki bi se spreminjal.
         if (linux && vir.vrsta !== "lokalno") koren.klic("spremljajMapo", [pogledVira()])
     }
@@ -414,6 +452,8 @@ Steklo {
         if (vir.vrsta === "naprava" || vir.vrsta === "smeti") return
         v = (v || []).filter(function (x) { return x && x.pot })
         if (!v.length) return
+        // Meja core/os_datoteke.NAJVEC_NAENKRAT: povemo ze pri kopiranju, ne sele ob »Prilepi«.
+        if (v.length > 500) { koren.obvesti(koren.t("prevecNaenkrat", { najvec: 500 })); return }
         var ime = v.length === 1 ? v[0].ime : steviloElementov(v.length)
         odlozisce = { poti: v.map(function (x) { return x.pot }), rezi: !!rezi, ime: ime }
         koren.obvesti(koren.t(rezi ? "izrezano" : "kopirano", { ime: ime }))
@@ -628,12 +668,55 @@ Steklo {
     function meniPogonaZa(n) { meniPogona.n = n; meniPogona.popup(viriSeznam, 20, viriSeznam.height / 2) }
     function lastnostiZa(pot) { lastnosti.pokazi(pot) }
     function prazno() {
+        if (nalaga) return koren.t("nalagam")
+        if (stanje === "ni_mape") return koren.t("niMape")
+        if (stanje === "ni_dovoljenja") return koren.t("niDovoljenja")
+        if (stanje === "ne_odziva") return koren.t("mapaNeOdziva")
         if (stanje === "napaka") return vir.vrsta === "najvecje" ? koren.t("niUspelo") : koren.t("niOdgovorila")
         if (stanje === "neDeli") return koren.t("neDeli")
         return vir.vrsta === "smeti" ? koren.t("kosPrazen") : vir.vrsta === "nedavno" ? koren.t("niNedavnih")
              : vir.vrsta === "priljubljeno" ? koren.t("niPriljubljenih")
-             : vir.vrsta === "najvecje" ? koren.t("niVelikih") : koren.t("prazno")
+             : vir.vrsta === "najvecje" ? koren.t("niVelikih") : vir.vrsta === "iskanje" || (elementi.length && !prikazani.length) ? koren.t("niZadetkovDatotek")
+             : koren.t("prazno")
     }
+    function stanjeSeznama() {
+        if (!elementi.length) return ""
+        var s = prikazani.length !== elementi.length ? koren.t("steviloOd", { n: prikazani.length, m: elementi.length })
+                                                     : steviloElementov(elementi.length)
+        if (vir.vrsta === "lokalno" && skupaj > elementi.length) s += " · " + koren.t("prikazanoOd", { n: elementi.length, skupaj: skupaj })
+        return s
+    }
+    // Drobtinice: Domov ali / in vsaka mapa do odprte.
+    function drobtinice(p) {
+        var dom = String(koren.dom || ""), izDoma = dom && (p === dom || p.indexOf(dom + "/") === 0)
+        var r = [{ ime: izDoma ? koren.t("HOME") : "/", pot: izDoma ? dom : "/" }], pot_ = izDoma ? dom : ""
+        p.slice(izDoma ? dom.length : 0).split("/").filter(Boolean).forEach(function (d) { pot_ += "/" + d; r.push({ ime: d, pot: pot_ }) })
+        return r
+    }
+    function vnesiPot() { if (vir.vrsta !== "lokalno") return; vnosPoti.text = vir.pot; vnosPoti.visible = true; vnosPoti.forceActiveFocus(); vnosPoti.selectAll() }
+    // Tipkanje v seznamu skoci na prvo ime s temi zacetnimi crkami.
+    property string tipkano: ""
+    Timer { id: pozabiTipkano; interval: 800; onTriggered: panel.tipkano = "" }
+    function skociNa(crka) {
+        tipkano += crka.toLowerCase(); pozabiTipkano.restart()
+        for (var i = 0; i < prikazani.length; i++)
+            if (prikazani[i].ime.toLowerCase().indexOf(tipkano) === 0) {
+                seznam.currentIndex = i; seznam.positionViewAtIndex(i, ListView.Contain); izberiSamo(i); return
+            }
+    }
+    component GlavaStolpca: Text {
+        property string kljuc: ""
+        activeFocusOnTab: true
+        color: activeFocus ? koren.paleta.besedilo : Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(11)
+        font.underline: activeFocus; font.bold: panel.razvrsti === kljuc
+        text: koren.t(kljuc) + (panel.razvrsti === kljuc ? (panel.smer === 1 ? " ▲" : " ▼") : "")
+        Accessible.role: Accessible.Button; Accessible.name: text
+        Keys.onReturnPressed: panel.razvrstiPo(kljuc)
+        Keys.onEnterPressed: panel.razvrstiPo(kljuc)
+        Keys.onSpacePressed: panel.razvrstiPo(kljuc)
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.razvrstiPo(parent.kljuc) }
+    }
+
 
     RowLayout {
         anchors.fill: parent; anchors.margins: 14; spacing: 12
@@ -754,11 +837,44 @@ Steklo {
                            } else panel.odpri({ vrsta: "lokalno", pot: panel.stars })
                        } }
                 Text {
+                    visible: panel.vir.vrsta !== "lokalno"
                     Layout.fillWidth: true; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideLeft
                     text: panel.vir.vrsta === "naprava" ? [panel.imeNaprave].concat(panel.pot.map(function (x) { return x.ime })).join("  ›  ")
                         : panel.vir.vrsta === "lokalno" ? koren.kratkaPot(panel.vir.pot) : panel.vir.vrsta === "smeti" ? koren.t("smeti")
                         : panel.vir.vrsta === "najvecje" ? koren.t("najvecje") : panel.vir.vrsta === "priljubljeno" ? koren.t("priljubljeno")
-                        : koren.t("nedavno")
+                        : panel.vir.vrsta === "iskanje" ? koren.t("zadetkiZa", { niz: panel.vir.niz }) : koren.t("nedavno")
+                }
+                Item {
+                    visible: panel.vir.vrsta === "lokalno"
+                    Layout.fillWidth: true; implicitHeight: 24; clip: true
+                    Row {
+                        objectName: "drobtinice"
+                        visible: !vnosPoti.visible
+                        // Dolga pot: viden ostane konec (kot prej ElideLeft).
+                        x: Math.min(0, parent.width - width); anchors.verticalCenter: parent.verticalCenter
+                        Repeater {
+                            model: panel.vir.vrsta === "lokalno" ? panel.drobtinice(String(panel.vir.pot)) : []
+                            delegate: Text {
+                                activeFocusOnTab: true
+                                text: modelData.ime + (modelData.pot === "/" ? "" : index === 0 || modelData.pot !== panel.vir.pot ? "  ›  " : "")
+                                color: koren.paleta.besedilo; font.pixelSize: koren.px(12); font.underline: activeFocus
+                                Accessible.role: Accessible.Button; Accessible.name: modelData.ime
+                                function odpriDrobtinico() { panel.odpri({ vrsta: "lokalno", pot: modelData.pot }) }
+                                Keys.onReturnPressed: odpriDrobtinico()
+                                Keys.onSpacePressed: odpriDrobtinico()
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: parent.odpriDrobtinico() }
+                            }
+                        }
+                    }
+                    TextField {
+                        id: vnosPoti
+                        objectName: "vnosPoti"
+                        visible: false; anchors.fill: parent; font.pixelSize: koren.px(12); color: koren.paleta.besedilo
+                        Accessible.name: koren.t("potDoMape")
+                        background: Rectangle { color: koren.prekriv(0.07); radius: 8; border.width: 1; border.color: koren.paleta.fokus }
+                        onAccepted: { var p = text; visible = false; panel.odpri({ vrsta: "lokalno", pot: p }); seznam.forceActiveFocus() }
+                        Keys.onEscapePressed: { visible = false; seznam.forceActiveFocus() }
+                    }
                 }
                 Text {
                     objectName: "steviloIzbranih"
@@ -778,6 +894,9 @@ Steklo {
                 Gumb { besedilo: "+ " + koren.t("novaMapa"); visible: panel.vir.vrsta === "lokalno" && !panel.linux
                        onKlik: koren.klic("novaMapa", [panel.vir.pot, koren.t("novaMapa")], function (r) {
                            if (r && r.ok) { panel.nalozi(true); panel.novo({ nacin: "preimenuj", ime: r.ime, pot: r.pot, mapa: true }) } else koren.obvesti(koren.t("niUspelo")) }) }
+                Gumb { id: gumbVrsta; objectName: "gumbVrsta"; besedilo: koren.t(panel.filterVrsta ? "vrsta" + panel.filterVrsta.charAt(0).toUpperCase() + panel.filterVrsta.slice(1) : "vseVrste") + " ▾"
+                       visible: panel.width > koren.px(640) || panel.filterVrsta !== ""
+                       onKlik: meniVrsta.popup(gumbVrsta, 0, gumbVrsta.height + 4) }
                 Rectangle {
                     width: Math.min(170, Math.max(96, seznam.width * 0.34)); height: 30; radius: 15; color: koren.prekriv(0.07); border.color: koren.crta(0.12)
                     TextField {
@@ -786,6 +905,10 @@ Steklo {
                         placeholderText: koren.t("filter"); placeholderTextColor: koren.paleta.medlo; color: koren.paleta.besedilo; font.pixelSize: koren.px(12)
                         background: Item {}
                         onTextChanged: panel.filter = text
+                        // Enter: iskanje po imenu po vsem racunalniku (indeks Safeer OS).
+                        ToolTip.visible: activeFocus && panel.naprava === ""; ToolTip.text: koren.t("isciPoDisku")
+                        onAccepted: if (panel.naprava === "" && text.trim().length > 1)
+                                        panel.odpri({ vrsta: "iskanje", pot: "@iskanje", niz: text.trim() })
                     }
                 }
             }
@@ -840,6 +963,7 @@ Steklo {
                         d.accepted = true; return
                     }
                     if (ctrl && d.key === Qt.Key_A) { panel.izberiVse(); d.accepted = true; return }
+                    if (ctrl && d.key === Qt.Key_L) { panel.vnesiPot(); d.accepted = true; return }
                     if (ctrl && d.key === Qt.Key_Space && currentIndex >= 0) { panel.preklopiIzbor(currentIndex); d.accepted = true; return }
                     if (d.key === Qt.Key_Escape && panel.steviloIzbranih > 1) { panel.izberiSamo(currentIndex); d.accepted = true; return }
                     if (d.key === Qt.Key_Space && !d.modifiers && e) { if (panel.predogledZa(e)) d.accepted = true; return }
@@ -848,6 +972,9 @@ Steklo {
                     if (ctrl && d.key === Qt.Key_V && panel.linux && panel.vir.vrsta === "lokalno") { panel.prilepi(null); d.accepted = true; return }
                     if ((d.key === Qt.Key_Menu || (d.key === Qt.Key_F10 && (d.modifiers & Qt.ShiftModifier))) && !e) {
                         meniOzadja.popup(seznam, 40, 30); d.accepted = true; return
+                    }
+                    if (d.text.length === 1 && d.text > " " && !(d.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                        panel.skociNa(d.text); d.accepted = true; return
                     }
                     if (!e) return
                     if (ctrl && (d.key === Qt.Key_C || d.key === Qt.Key_X) && panel.linux && panel.jeLokalniPogled()) { panel.vOdlozisce(e, d.key === Qt.Key_X); d.accepted = true }
@@ -883,9 +1010,9 @@ Steklo {
                             radius: 10; border.width: 2; border.color: koren.paleta.fokus }
                 header: Row {
                     height: 26; spacing: 0
-                    Text { text: koren.t("ime"); color: Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(11); width: seznam.width - seznam.stolpci }
-                    Text { text: koren.t("velikost"); color: Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(11); width: koren.px(80); visible: !seznam.zeloOzko }
-                    Text { text: koren.t("spremenjeno"); color: Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(11); width: koren.px(110); visible: !seznam.ozko }
+                    GlavaStolpca { objectName: "glavaIme"; kljuc: "ime"; width: seznam.width - seznam.stolpci }
+                    GlavaStolpca { objectName: "glavaVelikost"; kljuc: "velikost"; width: koren.px(80); visible: !seznam.zeloOzko }
+                    GlavaStolpca { objectName: "glavaSpremenjeno"; kljuc: "spremenjeno"; width: koren.px(110); visible: !seznam.ozko }
                 }
                 delegate: Rectangle {
                     id: vrstica
@@ -897,8 +1024,10 @@ Steklo {
                     border.width: index === seznam.currentIndex && seznam.activeFocus ? 2 : 0; border.color: koren.paleta.fokus
                     opacity: izrezana ? 0.55 : 1
                     // V Priljubljenem ni stolpca z mapo: kje je datoteka, pove namig.
-                    ToolTip.visible: md.containsMouse && panel.vir.vrsta === "priljubljeno"; ToolTip.delay: 600
-                    ToolTip.text: panel.vir.vrsta === "priljubljeno" ? koren.kratkaPot(modelData.pot) : ""
+                    // Odrezano ime se pokaze celo; v Priljubljenem in iskanju tudi, kje je.
+                    readonly property bool zPotjo: panel.vir.vrsta === "priljubljeno" || panel.vir.vrsta === "iskanje"
+                    ToolTip.visible: md.containsMouse && (zPotjo || imeVrstice.truncated); ToolTip.delay: 600
+                    ToolTip.text: zPotjo ? koren.kratkaPot(modelData.pot) : modelData.ime
                     Accessible.role: Accessible.ListItem; Accessible.selectable: true; Accessible.selected: oznacena
                     Accessible.name: modelData.ime
                     Behavior on color { enabled: koren.gibanje; ColorAnimation { duration: 100 } }
@@ -919,7 +1048,7 @@ Steklo {
                                                                           : (panel.slicice[modelData.pot] || "")
                                 }
                             }
-                            Text { text: modelData.ime
+                            Text { id: imeVrstice; text: modelData.ime
                                    color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight
                                    width: parent.width - koren.px(22) - 10; anchors.verticalCenter: parent.verticalCenter }
                         }
@@ -948,8 +1077,9 @@ Steklo {
                     DropArea {
                         id: spustMapa; anchors.fill: parent
                         enabled: !!modelData.mapa && panel.vir.vrsta === "lokalno"
-                        onEntered: function (d) { if (!panel.lahkoSpusti(d, modelData.pot)) d.accepted = false }
-                        onDropped: function (d) { panel.spusti(d, modelData.pot) }
+                        onEntered: function (d) { if (!panel.lahkoSpusti(d, modelData.pot)) d.accepted = false; else panel.ciljVlecenja = modelData.ime }
+                        onExited: panel.ciljVlecenja = ""
+                        onDropped: function (d) { panel.ciljVlecenja = ""; panel.spusti(d, modelData.pot) }
                     }
                     MouseArea {
                         id: md; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -978,6 +1108,14 @@ Steklo {
                     text: panel.prazno(); color: koren.paleta.medlo; font.pixelSize: koren.px(13)
                 }
             }
+            Text {
+                objectName: "stanjeSeznama"
+                Layout.fillWidth: true; elide: Text.ElideRight
+                visible: panel.vir.vrsta !== "racunalnik" && text !== ""
+                text: panel.ciljVlecenja ? koren.t("spustiVMapo", { mapa: panel.ciljVlecenja }) : panel.stanjeSeznama()
+                color: panel.ciljVlecenja ? koren.paleta.poudarek : koren.paleta.medlo; font.pixelSize: koren.px(11)
+                Accessible.role: Accessible.StaticText; Accessible.name: text
+            }
             ORacunalniku {
                 id: oRacunalniku
                 Layout.fillWidth: true; Layout.fillHeight: true
@@ -987,6 +1125,18 @@ Steklo {
         }
     }
 
+    Meni {
+        id: meniVrsta
+        objectName: "meniVrsta"
+        MeniVnos { text: koren.t("vseVrste"); onTriggered: panel.filterVrsta = "" }
+        MeniVnos { text: koren.t("vrstaMapa"); onTriggered: panel.filterVrsta = "mapa" }
+        MeniVnos { text: koren.t("vrstaDokument"); onTriggered: panel.filterVrsta = "dokument" }
+        MeniVnos { text: koren.t("vrstaSlika"); onTriggered: panel.filterVrsta = "slika" }
+        MeniVnos { text: koren.t("vrstaVideo"); onTriggered: panel.filterVrsta = "video" }
+        MeniVnos { text: koren.t("vrstaZvok"); onTriggered: panel.filterVrsta = "zvok" }
+        MeniCrta {}
+        MeniVnos { text: koren.t("razvrstiVrsta"); onTriggered: panel.razvrstiPo("vrsta") }
+    }
     // Meni v slogu namizja (kot meni ozadja v Namizje.qml), ne sivi privzeti meni Qt. Vrstni red kot meniDatoteke v delovna.js.
     Meni {
         id: meni
@@ -1119,6 +1269,9 @@ Steklo {
         MeniVnos { text: koren.t("novo"); visible: panel.linux && panel.vir.vrsta === "lokalno"; onTriggered: meniNovo.popup() }
         MeniVnos { text: koren.t("racVelikostMap"); visible: panel.linux && panel.vir.vrsta === "lokalno"; onTriggered: panel.velikostMap(panel.vir.pot) }
         MeniVnos { text: koren.t("izprazniSmeti"); visible: panel.vir.vrsta === "smeti" && panel.elementi.length > 0; onTriggered: panel.izprazniSmeti() }
+        MeniVnos { text: koren.t("vseVrste") + " / " + koren.t("razvrstiVrsta") + " …"; onTriggered: meniVrsta.popup() }
+        MeniVnos { text: koren.t(panel.skrite ? "skrijSkrite" : "pokaziSkrite"); objectName: "vnosSkrite"
+                   visible: panel.linux && panel.vir.vrsta === "lokalno"; onTriggered: { panel.skrite = !panel.skrite; panel.nalozi(false) } }
         MeniVnos { text: koren.t("osvezi"); onTriggered: panel.nalozi(true) }
     }
 

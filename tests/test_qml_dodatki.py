@@ -112,7 +112,7 @@ class Osnova(unittest.TestCase):
                 test.klici.append((metoda, a))
                 s = test.shramba
                 pravi = {
-                    "mapa": lambda: os_datoteke.preglej(a[0]),
+                    "mapa": lambda: os_datoteke.preglej(a[0], len(a) > 1 and a[1] is True),
                     "predogledDatoteke": lambda: os_datoteke.predogled(a[0]),
                     "priljubljenoSeznam": s.stanje,
                     "priljubljenoPreklopi": lambda: s.preklopi(a[0], a[1], a[2] if len(a) > 2 else None),

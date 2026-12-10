@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import urllib.parse
 from collections import deque
@@ -113,7 +114,27 @@ def _element(pot: str, ime: str) -> Optional[dict]:
             "spremenjeno": st.st_mtime, "vrsta": vrsta_datoteke(ime, je_mapa)}
 
 
+#: Omrezni nosilec (gvfs) lahko ob nedosegljivem strezniku visi brez roka.
+ROK_OMREZNE_MAPE_S = 15.0
+
+
+def _na_omrezju(pot: str) -> bool:
+    return "/gvfs/" in pot + "/"
+
+
 def preglej(pot: str, skrite: bool = False) -> dict:
+    """Vsebina mape; mapa na omreznem nosilcu ima rok (napaka »ne_odziva«), da stran ne caka v nedogled."""
+    pot = os.path.abspath(os.path.expanduser(str(pot or "~")))
+    if not _na_omrezju(pot):
+        return _preglej(pot, skrite)
+    izid: list = []
+    nit = threading.Thread(target=lambda: izid.append(_preglej(pot, skrite)), name="safeer-omrezna-mapa", daemon=True)
+    nit.start()
+    nit.join(ROK_OMREZNE_MAPE_S)
+    return izid[0] if izid else {"pot": pot, "napaka": "ne_odziva", "elementi": []}
+
+
+def _preglej(pot: str, skrite: bool = False) -> dict:
     """Vsebina mape: mape najprej, nato datoteke; oboje po abecedi."""
     pot = os.path.abspath(os.path.expanduser(str(pot or "~")))
     if not os.path.isdir(pot):
