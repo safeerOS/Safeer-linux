@@ -12,7 +12,7 @@ import urllib.request
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait as _pocakaj_na, TimeoutError as FuturesTimeout
 from typing import Any
 
-from .varen_naslov import odpri_varno
+from .varen_naslov import ZavrnjenNaslov, odpri_varno
 
 # Vgrajeni PeerTube strezniki z urejeno vsebino. peertube.tv in peertube.uno sta 27. 9. 2026 med najbolj
 # gledanimi imela celotne komercialne filme (piratske nalozbe), zato ju ne uporabljamo in ju izlocimo tudi iz iskanja.
@@ -244,13 +244,23 @@ def _norm(value: Any) -> str:
     return re.sub(r"[^\w]+", " ", "".join(c for c in raw if not unicodedata.combining(c))).strip()
 
 
+def _odpri_katalog(zahteva, timeout, dovoli_domace):
+    """odpri_varno, zavrnjen ali nerazresljiv naslov kot napaka omrezja (OSError), kakor pri urlopen."""
+    try:
+        return odpri_varno(zahteva, timeout=timeout, dovoli_domace=dovoli_domace)
+    except ZavrnjenNaslov as napaka:
+        raise urllib.error.URLError(str(napaka)) from napaka
+
+
 class ZakonitiViri:
     """API odjemalec z omejenim casom in mehkim neuspehom posameznega vira."""
 
     def __init__(self, opener=None, clock=time.time):
-        self._opener = opener or urllib.request.urlopen
+        #: Katalogi: tudi strezniki PeerTube, ki jih je dodal uporabnik (lahko v domacem omrezju); javni v domace
+        #: omrezje ne preusmeri.
+        self._opener = opener or (lambda zahteva, timeout: _odpri_katalog(zahteva, timeout, None))
         #: Za naslove iz tujih podatkov (domaca stran postaje, tokovi z nje): samo javni, tudi po preusmeritvi.
-        self._opener_tuje = opener or (lambda zahteva, timeout: odpri_varno(zahteva, timeout=timeout))
+        self._opener_tuje = opener or (lambda zahteva, timeout: _odpri_katalog(zahteva, timeout, False))
         self._clock = clock
         self._cache: dict[str, tuple[float, Any]] = {}
         self._lock = threading.RLock()

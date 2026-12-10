@@ -153,6 +153,14 @@ def test_v7_javna_postaja_gre_na_preverjeni_naslov():
     assert povezave == [JAVNI]
 
 
+def test_v7_katalog_ne_sledi_v_domace_omrezje(streznik):
+    viri = zakoniti_viri.ZakonitiViri()
+    with omrezje({"api.example": [[JAVNI]]}, {JAVNI, "api.example", DOMAC}, streznik) as povezave:
+        with pytest.raises(OSError):
+            viri._json("http://api.example/skok")
+    assert DOMAC not in povezave
+
+
 # ---------------------------------------------------------------- V8 plakati
 
 def _plakat(url, imena, na_streznik, streznik):
