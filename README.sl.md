@@ -108,13 +108,13 @@ storitev debrid, ki jo nastaviš sam - takrat gresta datoteka NZB in predvajanje
 
 ## Namestitev
 
-[![Izdaja](https://img.shields.io/badge/Release-v1.0.108-2dd4bf?style=flat-square)](../../releases/tag/v1.0.108)
+[![Izdaja](https://img.shields.io/badge/Release-v1.0.137-2dd4bf?style=flat-square)](../../releases/tag/v1.0.137)
 
-Zadnja izdaja: **v1.0.108** — [opombe izdaje in prenosi](../../releases/tag/v1.0.108)
+Zadnja izdaja: **v1.0.137** — [opombe izdaje in prenosi](../../releases/tag/v1.0.137)
 
 ```bash
 # Debian, Ubuntu, Linux Mint
-sudo apt install ./safeer-browser_1.0.108_all.deb
+sudo apt install ./safeer-browser_1.0.137_amd64.deb
 ```
 
 
