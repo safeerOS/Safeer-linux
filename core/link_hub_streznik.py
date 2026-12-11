@@ -926,13 +926,21 @@ class Hub:
             if not izzvane:
                 self._qr_koda_napake.append(zdaj)
                 return "", None, "qr_ne_obstaja"
+            for _k, p in izzvane:     # rezervacija: do konca tega vpisa drugega ni
+                p.update(spake=None, ca=b"", cakanje=cakanje, dokazal=False)
+        najdena = None
+        try:
+            # PBKDF2 in tocke P-256 brez kljucavnice, da sredisce med tem ne stoji.
             for _k, p in izzvane:
                 s = Spake2.streznik(koda, IDENTITETA_HUBA, p["device_id"], self.odtis.encode("utf-8"),
                                     p["device_id"].encode("utf-8"))
-                p["ca"] = s.zakljuci(p["pb"])[1]
-                p.update(spake=s, cakanje=cakanje, dokazal=False)
-        najdena = None
-        try:
+                try:
+                    ca = s.zakljuci(p["pb"])[1]
+                except ValueError:
+                    # pB = w*N za ravno to kodo (sonda): izziv mora biti videti kot vsak drug, sicer izda kodo.
+                    ca = secrets.token_bytes(32)
+                with self._zaklep:
+                    p.update(spake=s, ca=ca)
             cakanje.wait(self.cakanje_kode_s)
         finally:
             with self._zaklep:

@@ -312,6 +312,52 @@ class PrevzemAtomsko(unittest.TestCase):
         self.assertTrue(any(zeton for zeton, _ in izidi), izidi)
 
 
+class SondaInOdpetaPrijava(unittest.TestCase):
+    def setUp(self):
+        self.hub = link_hub_streznik.Hub()
+        self.hub.odtis = "f" * 64
+        self.hub.cakanje_kode_s = 0.2
+
+    def _sonda(self):
+        w = spake2.w_iz_kode("123456", b"n-zlo")
+        pb = spake2.kodiraj(spake2._pomnozi(w, spake2.NN)).hex()
+        qr_id, napaka = self.hub.zacni_qr("n-zlo", "Z", "linux", _sha("z" * 32), "z" * 24, pb)
+        self.assertIsNone(napaka)
+        return qr_id
+
+    def test_sonda_ne_sesuje_in_ne_zaklene_kode(self):
+        qr_id, videno, prost = self._sonda(), [], []
+        prava = spake2.Spake2.zakljuci
+
+        def zakljuci(s, pb):
+            def poskusi():
+                if self.hub._zaklep.acquire(timeout=1):
+                    prost.append(True)
+                    self.hub._zaklep.release()
+                else:
+                    prost.append(False)
+            nit = threading.Thread(target=poskusi)
+            nit.start()
+            nit.join()
+            return prava(s, pb)
+
+        def vprasaj():
+            for _ in range(100):
+                i = self.hub.qr_izziv(qr_id, "n-zlo", "z" * 24, "")
+                if i:
+                    videno.append(i)
+                    return
+                time.sleep(0.005)
+        nit = threading.Thread(target=vprasaj)
+        nit.start()
+        with mock.patch.object(spake2.Spake2, "zakljuci", zakljuci):
+            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
+        nit.join()
+        self.assertTrue(videno, "sonda dobi izziv kot vsaka druga prijava")
+        self.assertEqual(prost, [True], "PBKDF2 in tocke se ne racunajo pod kljucavnico")
+        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon")[1], "qr_ne_obstaja", "ne sme obstati zasedeno")
+
+
 class VecHubov(unittest.TestCase):
     """Z Link Mesh ima Hub vsaka naprava: clan vpise kodo pri SVOJEM Hubu. Naprava, ki se prijavlja, zato isto kodo
     prijavi pri vseh Hubih v omrezju in prevzame zeton od tistega, pri katerem je bila dovoljena."""
