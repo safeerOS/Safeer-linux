@@ -5574,8 +5574,8 @@ class MediaCenter:
                 if cover:
                     if len(cover) <= 1500 * 1024:
                         image = "data:%s;base64,%s" % (cover_type or "image/jpeg", base64.b64encode(cover).decode("ascii"))
-            except Exception:
-                pass
+            except Exception as e:  # noqa: BLE001 - pokvarjene oznake: datoteka ostane na seznamu brez njih
+                logging.debug("oznake datoteke niso berljive: %s", type(e).__name__)
         found = _item(title, path.as_uri(), base=path.as_uri(), source_id="lokalno",
                       source_name="Ta računalnik", kind=kind, artist=artist,
                       image=image, year=year, description=str(path))
