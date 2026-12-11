@@ -19,6 +19,15 @@ class VrataInVticnica(unittest.TestCase):
                 g._odpri_prek_huba(g.vrata_huba)
         povezi.assert_not_called()
 
+    def test_slaba_glava_zapre_tls(self):
+        g = link_gledalec.Gledalec("192.0.2.10", SEJA)
+        surova, varna = mock.Mock(), mock.Mock()
+        with mock.patch.object(g, "_odpri", return_value=(surova, varna)), \
+                mock.patch.object(g, "_vrstica", return_value=b"ni json"):
+            with self.assertRaises(ValueError):
+                g.povezi()
+        varna.close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

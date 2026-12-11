@@ -492,7 +492,7 @@ class Gledalec:
                          max(1, int(podatki.get("fps", 30))), podatki)
         except Exception:
             try:
-                surova.close()
+                varna.close()                      # surova je po wrap_socket odklopljena
             except OSError:
                 pass
             raise
