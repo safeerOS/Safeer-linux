@@ -1146,6 +1146,8 @@ class OddaljeniGledalec(Gtk.Window):
         return False
 
     def _gst_napaka(self, _vodilo, sporocilo) -> None:
+        if self.pipeline is None or _vodilo != self.pipeline.get_bus():    # sporocilo prejsnjega cevovoda
+            return
         napaka, _podrobnosti = sporocilo.parse_error()
         GLib.idle_add(self._pokazi_napako, "GStreamer: " + str(napaka))
 
@@ -1254,9 +1256,9 @@ class OddaljeniGledalec(Gtk.Window):
                     "ne": "not-allowed"}
 
     def _nastavi_kazalec(self, obvestilo: dict, gledalec=None) -> bool:
+        """Kazalec racunalnika ni v sliki (glava "kazalec"): nasemu kazalcu nastavimo njegovo obliko - en kazalec."""
         if gledalec is not None and self.gledalec is not gledalec:
             return False
-        """Kazalec racunalnika ni v sliki (glava "kazalec"): nasemu kazalcu nastavimo njegovo obliko - en kazalec."""
         if self.zaprto:
             return False
         kljuc = (obvestilo.get("viden"), obvestilo.get("oblika"), obvestilo.get("slika"))
@@ -2434,17 +2436,21 @@ class SafeerControl(_OSNOVA):
                 self._ustavi_oddaljeno_sejo(id_naprave)
             self._seje_rod[id_naprave] = self._seje_rod.get(id_naprave, 0) + 1
             zacetna = self._nova_oddaljena_seja(id_naprave)
+            rod = self._seje_rod[id_naprave]
             if zahteva != self._zaslon_zahteva:
                 if zacetna.get("ok"):
                     self._ustavi_oddaljeno_sejo(id_naprave)
                 return {"ok": True}
         if not zacetna.get("ok"):
             return zacetna
-        GLib.idle_add(self._odpri_oddaljeni_gledalec, id_naprave, zacetna, celo, kako)
+        GLib.idle_add(self._odpri_oddaljeni_gledalec, id_naprave, zacetna, celo, kako, zahteva, rod)
         return {"ok": True}
 
     def _odpri_oddaljeni_gledalec(self, id_naprave: str, podatki: dict, celo: bool = False,
-                                  kako: Optional[dict] = None) -> bool:
+                                  kako: Optional[dict] = None, zahteva: Optional[int] = None, rod: int = 0) -> bool:
+        if zahteva is not None and zahteva != self._zaslon_zahteva:    # medtem je uporabnik izbral drugace
+            threading.Thread(target=self._ustavi_ce_velja, args=(id_naprave, rod), daemon=True).start()
+            return False
         try:
             # Na izbranem monitorju (Zasloni, desni klik): celozaslonsko na njem ali okno na njegovi sredini.
             na_monitorju = bool(kako and kako.get("monitor"))

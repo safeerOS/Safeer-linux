@@ -76,6 +76,12 @@ if not beta:
             if stara != v:
                 napake.append(f"README.md namescа {stara}, koda je {v}: {vrstica.strip()[:90]}")
 
+    sl = (r / "README.sl.md").read_text(encoding="utf-8")
+    for stara in set(re.findall(r"releases/tag/v(\d+\.\d+\.\d+)", sl)) | \
+                 set(re.findall(r"safeer-browser_(\d+\.\d+\.\d+)_(?:all|amd64)\.deb", sl)):
+        if stara != v:
+            napake.append(f"README.sl.md navaja {stara}, koda je {v}")
+
     pack = (r / "PACKAGING.md").read_text(encoding="utf-8")
     for stara in set(re.findall(r"safeer-browser_(\d+\.\d+\.\d+)_(?:all|amd64)\.deb", pack)) | \
                  set(re.findall(r"Safeer-Browser-(\d+\.\d+\.\d+)-x86_64", pack)):

@@ -93,7 +93,9 @@ def je_domace_omrezje(host: str) -> bool:
             return False
     # ::ffff:8.8.8.8 je javni IPv4; Python pred 3.12.4 ga steje za zasebnega (CVE-2024-4032).
     naslovi = [getattr(a, "ipv4_mapped", None) or a for a in naslovi]
-    return bool(naslovi) and all(a.is_private or a.is_loopback or a.is_link_local for a in naslovi)
+    # 169.254.x je za Python tudi »zaseben«: izrecno ven (metapodatkovni naslov 169.254.169.254).
+    return bool(naslovi) and all((a.is_private or a.is_loopback or a.is_link_local)
+                                 and not (a.version == 4 and a.is_link_local) for a in naslovi)
 
 
 def dovoljen_naslov(url: str) -> bool:
