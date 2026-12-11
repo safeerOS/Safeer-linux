@@ -294,3 +294,11 @@ def test_nzb_po_http_local_samo_javni_ipv6_zavrnjen():
     with omrezje({"hydra.local": [[GUA]]}) as povezave:
         assert debrid.usenet_nzb("http://hydra.local/nzb?apikey=k", 3, "http://hydra.local")[0] is None
     assert povezave == []
+
+
+@pytest.mark.parametrize("naslovi", [[DOMAC, GUA], [GUA, DOMAC]])
+def test_chatwoot_local_z_javnim_ipv6_dela(streznik, naslovi):
+    a = chatwoot.ChatwootAdapter("k", "http://chat.local", 1, zeton="t")
+    with omrezje({"chat.local": [naslovi]}, {DOMAC, GUA, "chat.local"}, streznik) as povezave:
+        a.povezi()
+    assert povezave == [DOMAC] and len(streznik.zahteve) == 1

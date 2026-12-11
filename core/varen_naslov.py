@@ -127,10 +127,12 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostite
         if not posrednik:
             raise
         naslovi = []
-    if samo_domaci and naslovi and _je_lokalno_ime(gostitelj):  # .local z javnim IPv6: pripnemo samo domace naslove
-        naslovi = [n for n in naslovi if _ni_javen(n)]
-        if not naslovi:
+    # .local z javnim IPv6: po http (tudi ob preverbi in preusmeritvi) samo domaci naslovi, ce jih ima.
+    if naslovi and _je_lokalno_ime(gostitelj) and (samo_domaci or deli.scheme == "http"):
+        domaci = [n for n in naslovi if _ni_javen(n)]
+        if samo_domaci and not domaci:
             raise ZavrnjenNaslov(f"krajevno ime {gostitelj} nima domacega naslova")
+        naslovi = domaci or naslovi
     if any(_povezavni_v4(n) for n in naslovi):
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v povezavno-lokalni naslov")
     if not zanka and any(_je_zanka(n) for n in (gostitelj, *naslovi)):
