@@ -36,6 +36,7 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.97" date="2026-12-11"><description><p>Pairing with a 6-digit code or QR, remote screen over Global Link without the phone limit, media center, programs and files fixes, and many security fixes.</p></description></release>
     <release version="0.4.96" date="2026-11-25"><description><p>Fixes the screen guard added in 0.4.95: it failed at start, so the desktop could move to an external screen that shows no picture. The desktop, panel and dock now stay on the computer's own screen.</p></description></release>
     <release version="0.4.95" date="2026-11-24"><description><p>The desktop, panel and dock stay on the computer's own screen; another screen shows them only while the picture is sent over Link. Media Center finds films without an IMDb id by title and year, picks the audio language more reliably and no longer reports a working indexer as unreachable. Shield recovers DNS right after a stall and the watchdog waits longer under memory pressure.</p></description></release>
     <release version="0.4.94" date="2026-11-23"><description><p>Screen sharing to a TV: audio and video are matched with sync marks, 4K HEVC streams keep full quality, stricter sign-in on the hub.</p></description></release>

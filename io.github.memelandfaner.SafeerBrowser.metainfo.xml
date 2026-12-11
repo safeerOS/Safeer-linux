@@ -48,6 +48,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.137" date="2026-12-11"><description><p>Pairing with a 6-digit code or QR, remote screen over Global Link without the phone limit, media center, programs and files fixes, and many security fixes.</p></description></release>
     <release version="1.0.136" date="2026-11-23"><description><p>Screen sharing to a TV: audio and video are matched with sync marks, 4K HEVC streams keep full quality, stricter sign-in on the hub.</p></description></release>
 <release version="1.0.135" date="2026-11-02"><description><p>Shield turns itself on once nothing blocks it, with a one-click Fix for Pi-hole leftovers; API keys and add-ons sync across your own devices; Media center and Messages open in their own windows; Usenet visible in the Media center.</p></description></release>
     <release version="1.0.134" date="2026-10-28"><description><p>Inner circle of trust for keys and sources, safer remote screen and files, Safeer Player as its own package, Usenet with your own provider, web chats in Messages, About this computer, our WebKit 2.54.2.</p></description></release>
