@@ -277,10 +277,11 @@ class DokazQr(unittest.TestCase):
 
     def test_zeton_brez_veljavnega_dokaza_zavrnjen(self):
         prijava = {"qr_id": "q", "prevzem": "p" * 24, "odtis": "f" * 64, "skrivnost": "s" * 32}
-        for dodatno in ({}, {"qr_dokaz": "0" * 64}, {"qr_dokaz": "ž"}):
+        # Brez polja qr_dokaz: starejse sredisce - sporocilo namesto neskoncnega obnavljanja kode.
+        for dodatno, razlog in (({}, "hub_star"), ({"qr_dokaz": "0" * 64}, "caka"), ({"qr_dokaz": "ž"}, "caka")):
             odgovor = dict({"approved": True, "token": "saf_lazni"}, **dodatno)
             with mock.patch.object(link_hub.link_tls, "zahteva", lambda *a, **k: (200, odgovor, "")):
-                self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, "caka"), dodatno)
+                self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, razlog), dodatno)
 
 
 class PrevzemAtomsko(unittest.TestCase):
@@ -367,6 +368,27 @@ class SondaInOdpetaPrijava(unittest.TestCase):
             self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
             self.assertEqual(self.hub.qr_podatki("", "123456"), (None, "qr_ne_obstaja"))
         nov.assert_not_called()
+
+
+class StarHubUstaviZanko(unittest.TestCase):
+    def test_prijavno_okno_pove_in_neha(self):
+        from core import safeer_link
+        s = object.__new__(safeer_link.SafeerLink)
+        odzivi = []
+        s._qr_rod, s._qr = 0, None
+        s._preklici_qr = lambda: None
+        s._hub = lambda: "wss://h:8990/cast/ws"
+        s._id = s._ime = lambda: "n"
+        s._odziv = lambda *a: odzivi.append(a)
+        s._prijave_kode_drugje = lambda *a: []
+        s._v_ozadju = lambda *a: None
+        prijava = {"povezava": "x", "velja": 300, "koda": "123456"}
+        with mock.patch.object(link_hub, "zacni_qr", return_value=prijava), \
+                mock.patch.object(link_hub, "qr_svg", return_value=""), \
+                mock.patch.object(link_hub, "stanje_qr", side_effect=[(None, "hub_star")]), \
+                mock.patch.object(safeer_link.time, "sleep", lambda _s: None):
+            s._zacni_qr_notranje()
+        self.assertEqual(odzivi[-1], ("qr", {"napaka": "hub_star"}))
 
 
 class VecHubov(unittest.TestCase):

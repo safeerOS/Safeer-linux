@@ -1477,6 +1477,10 @@ class SafeerLink:
                     GLib.idle_add(lambda: (self.ob_seznanitvi(), False)[1])
                 self._povezi()
                 return
+            if razlog == "hub_star":
+                self._qr = None
+                self._odziv("qr", {"napaka": "hub_star"})
+                return
             if razlog == "qr_ne_obstaja":
                 # Potekla ali preklicana (npr. preveč poskusov): takoj nova.
                 self._qr = None
