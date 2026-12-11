@@ -131,9 +131,9 @@ KAKOVOSTI = {
     "nizka": {"fps": 30, "bitrate": "4M", "qp": 26, "sirina": 1280, "visina": 720},
     "srednja": {"fps": 30, "bitrate": "8M", "qp": 20, "sirina": 1920, "visina": 1080},
     # Gledalec zdoma na obicajni povezavi 4G (kakovost_za_pot): polnih 60 slik/s, manj podatkov.
-    "mobilna": {"fps": 60, "bitrate": "8M", "qp": 20, "sirina": 1920, "visina": 1080},
-    "visoka": {"fps": 60, "bitrate": "16M", "qp": 18, "sirina": 1920, "visina": 1080},
-    "najvisja": {"fps": 60, "bitrate": "24M", "qp": 16, "sirina": 1920, "visina": 1080},
+    "mobilna": {"fps": 60, "bitrate": "25M", "qp": 20, "sirina": 1920, "visina": 1080},
+    "visoka": {"fps": 60, "bitrate": "25M", "qp": 18, "sirina": 1920, "visina": 1080},
+    "najvisja": {"fps": 60, "bitrate": "25M", "qp": 16, "sirina": 1920, "visina": 1080},
 }
 # Privzeto posljemo najboljse, kar zmoreta racunalnik in omrezje: ostrejsa slika je po meritvah
 # skoraj zastonj (strosek je zajem, ne kodiranje), pasovne sirine v domacem omrezju pa je na pretek.

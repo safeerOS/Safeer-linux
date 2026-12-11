@@ -546,6 +546,11 @@ class KodekPoPoti(unittest.TestCase):
         self.assertTrue(izberi(True, "", {}, None, zm, telefon=False)["izvorna"])
         self.assertFalse(izberi(True, "", {}, None, zm, telefon=True)["izvorna"])
 
+    def test_samodejne_stopnje_vsaj_25_mbit(self):
+        # Lastnik 11. 12. 2026: 8 Mbit/s je premalo, vsaj 25. Rocni »nizka« in »srednja« ostaneta za sibko povezavo.
+        for stopnja in ("mobilna", "visoka", "najvisja"):
+            self.assertGreaterEqual(int(link_zaslon.KAKOVOSTI[stopnja]["bitrate"].rstrip("M")), 25, stopnja)
+
     def test_telefon_po_platformi_iz_kroga(self):
         from core import link_krog
         for platforma, telefon in (("linux", False), ("tv", False), ("windows", False), ("phone", True), ("", True)):
