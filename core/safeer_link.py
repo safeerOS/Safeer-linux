@@ -1478,7 +1478,8 @@ class SafeerLink:
                 self._povezi()
                 return
             if razlog == "hub_star":
-                self._qr = None
+                self._qr_rod += 1
+                self._preklici_qr()     # tudi prijave iste kode pri drugih Hubih
                 self._odziv("qr", {"napaka": "hub_star"})
                 return
             if razlog == "qr_ne_obstaja":
