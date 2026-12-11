@@ -156,11 +156,13 @@ def test_v7_javna_postaja_gre_na_preverjeni_naslov():
 
 
 def test_v7_katalog_ne_sledi_v_domace_omrezje(streznik):
-    viri = zakoniti_viri.ZakonitiViri()
+    # Odpiralec, ki dovoli http: sicer zahteva pade ze pred povezavo in preusmeritev ni preizkusena.
+    viri = zakoniti_viri.ZakonitiViri(opener=lambda z, timeout: varen_naslov.odpri_varno(z, timeout=timeout,
+                                                                                       dovoli_http=True))
     with omrezje({"api.example": [[JAVNI]]}, {JAVNI, "api.example", DOMAC}, streznik) as povezave:
         with pytest.raises(OSError):
             viri._json("http://api.example/skok")
-    assert DOMAC not in povezave
+    assert [p for p, _ in streznik.zahteve] == ["/skok"] and povezave == [JAVNI]
 
 
 # ---------------------------------------------------------------- V8 plakati
@@ -230,12 +232,27 @@ def _portal_z_ikono_na_zanki(portal_ip, streznik):
     return povezave
 
 
+def test_v4_ikona_s_portala_na_tem_racunalniku_dela(streznik):
+    from core import ikone_strani
+
+    class _Portal(_Streznik):
+        def do_GET(self):
+            if self.path != "/portal":
+                return super().do_GET()
+            stran = b'<link rel="icon" href="/ikona.png">'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(stran)))
+            self.end_headers()
+            self.wfile.write(stran)
+
+    streznik.RequestHandlerClass = _Portal
+    ikona = ikone_strani.ikona_strani("http://127.0.0.1:%d/portal" % streznik.server_address[1])
+    assert ikona.startswith("data:image/png")
+
+
 def test_v4_ikona_s_portala_v_domacem_omrezju_ne_na_zanko(streznik):
     assert "127.0.0.1" not in _portal_z_ikono_na_zanki(DOMAC, streznik)
-
-
-def test_v4_ikona_s_portala_na_tem_racunalniku_dela(streznik):
-    assert "127.0.0.1" in _portal_z_ikono_na_zanki("127.0.0.1", streznik)
 
 
 def test_v4_nzb_domacega_indeksatorja_ne_na_zanko():
