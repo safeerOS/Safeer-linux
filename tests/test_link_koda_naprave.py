@@ -277,10 +277,96 @@ class DokazQr(unittest.TestCase):
 
     def test_zeton_brez_veljavnega_dokaza_zavrnjen(self):
         prijava = {"qr_id": "q", "prevzem": "p" * 24, "odtis": "f" * 64, "skrivnost": "s" * 32}
-        for dodatno in ({}, {"qr_dokaz": "0" * 64}, {"qr_dokaz": "ž"}):
+        # Brez polja qr_dokaz: starejse sredisce - sporocilo namesto neskoncnega obnavljanja kode.
+        for dodatno, razlog in (({}, "hub_star"), ({"qr_dokaz": "0" * 64}, "caka"), ({"qr_dokaz": "ž"}, "caka")):
             odgovor = dict({"approved": True, "token": "saf_lazni"}, **dodatno)
             with mock.patch.object(link_hub.link_tls, "zahteva", lambda *a, **k: (200, odgovor, "")):
-                self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, "caka"), dodatno)
+                self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, razlog), dodatno)
+
+
+class PrevzemAtomsko(unittest.TestCase):
+    """Odobritev med dvema zaklepoma obravnave /qr/status: zeton ne sme priti brez dokaza."""
+
+    def test_odobritev_med_povprasevanjem(self):
+        (streznik,), pospravi = _zacasni_hubi(1)
+        self.addCleanup(pospravi)
+        naslov = "wss://127.0.0.1:%d%s" % (streznik.vrata, link_hub_streznik.POT_WS)
+        prijava = link_hub.zacni_qr(naslov, "n-qr-pc", "PC", "linux")
+        hub, prava = streznik.hub, streznik.hub._zaklep
+
+        class Zaklep:
+            globina, odobreno = 0, False
+
+            def __enter__(self):
+                prava.acquire()
+                self.globina += 1
+
+            def __exit__(self, *a):
+                self.globina -= 1
+                zunanji = self.globina == 0
+                prava.release()
+                if zunanji and not self.odobreno:   # telefon poskenira takoj po prvem zaklepu streznika
+                    self.odobreno = True
+                    hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon")
+        hub._zaklep = Zaklep()
+        izidi = [link_hub.stanje_qr(naslov, prijava, "n-qr-pc") for _ in range(2)]
+        self.assertTrue(any(zeton for zeton, _ in izidi), izidi)
+
+
+class SondaInOdpetaPrijava(unittest.TestCase):
+    def setUp(self):
+        self.hub = link_hub_streznik.Hub()
+        self.hub.odtis = "f" * 64
+        self.hub.cakanje_kode_s = 0.2
+
+    def _sonda(self):
+        w = spake2.w_iz_kode("123456", b"n-zlo")
+        pb = spake2.kodiraj(spake2._pomnozi(w, spake2.NN)).hex()
+        qr_id, napaka = self.hub.zacni_qr("n-zlo", "Z", "linux", _sha("z" * 32), "z" * 24, pb)
+        self.assertIsNone(napaka)
+        return qr_id
+
+    def test_sonda_ne_sesuje_in_ne_zaklene_kode(self):
+        qr_id, videno, prost = self._sonda(), [], []
+        prava = spake2.Spake2.zakljuci
+
+        def zakljuci(s, pb):
+            def poskusi():
+                if self.hub._zaklep.acquire(timeout=1):
+                    prost.append(True)
+                    self.hub._zaklep.release()
+                else:
+                    prost.append(False)
+            nit = threading.Thread(target=poskusi)
+            nit.start()
+            nit.join()
+            return prava(s, pb)
+
+        def vprasaj():
+            for _ in range(100):
+                i = self.hub.qr_izziv(qr_id, "n-zlo", "z" * 24, "")
+                if i:
+                    videno.append(i)
+                    return
+                time.sleep(0.005)
+        nit = threading.Thread(target=vprasaj)
+        nit.start()
+        with mock.patch.object(spake2.Spake2, "zakljuci", zakljuci):
+            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
+        nit.join()
+        self.assertTrue(videno, "sonda dobi izziv kot vsaka druga prijava")
+        self.assertEqual(prost, [True], "PBKDF2 in tocke se ne racunajo pod kljucavnico")
+        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon")[1], "qr_ne_obstaja", "ne sme obstati zasedeno")
+
+    def test_preklicana_med_iskanjem_ne_dobi_zetona(self):
+        qr_id = self._sonda()
+        p = self.hub._qr_prijave[qr_id]
+        self.assertTrue(self.hub.preklici_qr(qr_id, "n-zlo", "z" * 24))
+        with mock.patch.object(self.hub, "_qr_po_kodi", return_value=(qr_id, p, None)), \
+                mock.patch.object(self.hub, "_nov_zeton") as nov:
+            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
+            self.assertEqual(self.hub.qr_podatki("", "123456"), (None, "qr_ne_obstaja"))
+        nov.assert_not_called()
 
 
 class VecHubov(unittest.TestCase):

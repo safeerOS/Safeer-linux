@@ -157,10 +157,13 @@ def test_v7_javna_postaja_gre_na_preverjeni_naslov():
 
 def test_v7_katalog_ne_sledi_v_domace_omrezje(streznik):
     viri = zakoniti_viri.ZakonitiViri()
-    with omrezje({"api.example": [[JAVNI]]}, {JAVNI, "api.example", DOMAC}, streznik) as povezave:
+    # Privzeti odpiralec kataloga, dodan samo http: sicer zahteva pade ze pred povezavo in preusmeritev ni preizkusena.
+    s_http = lambda z, **k: varen_naslov.odpri_varno(z, dovoli_http=True, **k)  # noqa: E731
+    with mock.patch.object(zakoniti_viri, "odpri_varno", s_http), \
+            omrezje({"api.example": [[JAVNI]]}, {JAVNI, "api.example", DOMAC}, streznik) as povezave:
         with pytest.raises(OSError):
             viri._json("http://api.example/skok")
-    assert DOMAC not in povezave
+    assert [p for p, _ in streznik.zahteve] == ["/skok"] and povezave == [JAVNI]
 
 
 # ---------------------------------------------------------------- V8 plakati
@@ -230,12 +233,28 @@ def _portal_z_ikono_na_zanki(portal_ip, streznik):
     return povezave
 
 
+def test_v4_ikona_s_portala_na_tem_racunalniku_dela(streznik):
+    from core import ikone_strani
+
+    class _Portal(_Streznik):
+        def do_GET(self):
+            if self.path != "/portal":
+                return super().do_GET()
+            stran = b'<link rel="icon" href="/ikona.png">'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(stran)))
+            self.end_headers()
+            self.wfile.write(stran)
+
+    streznik.RequestHandlerClass = _Portal
+    with omrezje({}, {"127.0.0.1"}, streznik):      # brez posrednika iz okolja
+        ikona = ikone_strani.ikona_strani("http://127.0.0.1:%d/portal" % streznik.server_address[1])
+    assert ikona.startswith("data:image/png")
+
+
 def test_v4_ikona_s_portala_v_domacem_omrezju_ne_na_zanko(streznik):
     assert "127.0.0.1" not in _portal_z_ikono_na_zanki(DOMAC, streznik)
-
-
-def test_v4_ikona_s_portala_na_tem_racunalniku_dela(streznik):
-    assert "127.0.0.1" in _portal_z_ikono_na_zanki("127.0.0.1", streznik)
 
 
 def test_v4_nzb_domacega_indeksatorja_ne_na_zanko():
@@ -248,3 +267,57 @@ def test_v4_nzb_domacega_indeksatorja_ne_na_zanko():
 def test_v4_plakat_ne_gre_na_vdelano_zanko(streznik, zanka):
     _pot, povezave = _plakat("http://zanka.example/a.png", {"zanka.example": [[zanka]]}, {zanka}, streznik)
     assert povezave == []
+
+
+# ---------------------------------------------------------------- pregled 12. 12.: shema, koncna pika, .local po http
+
+
+@pytest.mark.parametrize("naslov", ["file:///etc/hostname", "data:text/plain,x", "ftp://ftp.example/x"])
+def test_zeton_samo_http_in_https(naslov):
+    with omrezje({"ftp.example": [[JAVNI]]}) as povezave:
+        with pytest.raises(urllib.error.URLError, match="ni dovoljena"):
+            varen_naslov.odpri_z_zetonom(urllib.request.Request(naslov), 3)
+    assert povezave == []
+
+
+@pytest.mark.parametrize("naslovi", [[JAVNI], [DOMAC], [DOMAC, GUA], ["127.0.0.1"]])
+def test_zeton_po_https_javni_domaci_in_ta_racunalnik(naslovi):
+    with omrezje({"strez.example": [naslovi]}) as povezave:
+        with pytest.raises(urllib.error.URLError):
+            varen_naslov.odpri_z_zetonom(urllib.request.Request("https://strez.example/x"), 3)
+    assert povezave == naslovi
+
+
+def test_zeton_po_https_ne_na_povezavno_lokalni():
+    with omrezje({"meta.example": [["169.254.169.254"]]}) as povezave:
+        with pytest.raises(urllib.error.URLError):
+            varen_naslov.odpri_z_zetonom(urllib.request.Request("https://meta.example/x"), 3)
+    assert povezave == []
+
+
+@pytest.mark.parametrize("ime", ["nas.local.", "router.lan.", "localhost.", "sub.localhost"])
+def test_krajevno_ime_s_piko_prek_posrednika(ime):
+    with mock.patch.dict(os.environ, {"https_proxy": "http://proxy.example:3128"}, clear=True), \
+            mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror):
+        with pytest.raises(varen_naslov.ZavrnjenNaslov, match="krajevno ime"):
+            varen_naslov.preveri_naslov("https://%s/x" % ime)
+
+
+def test_nzb_po_http_local_z_javnim_ipv6_gre_domov(streznik):
+    with omrezje({"hydra.local": [[GUA, DOMAC]]}, {DOMAC, GUA, "hydra.local"}, streznik) as povezave:
+        assert debrid.usenet_nzb("http://hydra.local/nzb?apikey=k", 3, "http://hydra.local") == (NZB, "")
+    assert povezave == [DOMAC]
+
+
+def test_nzb_po_http_local_samo_javni_ipv6_zavrnjen():
+    with omrezje({"hydra.local": [[GUA]]}) as povezave:
+        assert debrid.usenet_nzb("http://hydra.local/nzb?apikey=k", 3, "http://hydra.local")[0] is None
+    assert povezave == []
+
+
+@pytest.mark.parametrize("naslovi", [[DOMAC, GUA], [GUA, DOMAC]])
+def test_chatwoot_local_z_javnim_ipv6_dela(streznik, naslovi):
+    a = chatwoot.ChatwootAdapter("k", "http://chat.local", 1, zeton="t")
+    with omrezje({"chat.local": [naslovi]}, {DOMAC, GUA, "chat.local"}, streznik) as povezave:
+        a.povezi()
+    assert povezave == [DOMAC] and len(streznik.zahteve) == 1

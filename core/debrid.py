@@ -712,6 +712,7 @@ def usenet_nzb(povezava: str, rok: float = 30.0, indeksator: str = "") -> tuple:
             with odpri_varno(zahteva, timeout=rok, dovoli_http=True,     # http omeji U.dovoljen_skok / U.zadetki
                              dovoli_domace=bool(indeksator) and je_domac(indeksator),
                              zanka=bool(indeksator) and je_zanka(indeksator),
+                             samo_domaci=zahteva.type == "http",    # kljuc po http nikoli na javni IPv6 imena .local
                              dovoli_skok=U.dovoljen_skok) as o:
                 koda, telo, koncni = o.status, _beri_do(o, U.NAJVEC_NZB_BAJTOV + 1), o.geturl()
         except urllib.error.HTTPError as e:

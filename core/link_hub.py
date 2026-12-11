@@ -614,7 +614,7 @@ def zacni_qr(ws_naslov: str, device_id: str, ime: str, platforma: str = PLATFORM
 
 def stanje_qr(ws_naslov: str, prijava: dict, device_id: str) -> Tuple[Optional[str], str]:
     """(zeton, "") ko je prijavo dovolil clan Safeer Linka; (None, "caka"), (None, "qr_ne_obstaja")
-    ali (None, "povezava_ni_uspela"). Govorimo samo s potrdilom, ki smo ga videli ob zacetku."""
+    (None, "hub_star") ali (None, "povezava_ni_uspela"). Govorimo samo s potrdilom, ki smo ga videli ob zacetku."""
     url = _osnova(ws_naslov) + "/cast/pair/qr/status"
     telo = {"qr_id": prijava.get("qr_id", ""), "device_id": device_id, "poll_secret": prijava.get("prevzem", "")}
     koda, odgovor = _zahteva(url, telo, odtis=prijava.get("odtis"))
@@ -634,6 +634,8 @@ def stanje_qr(ws_naslov: str, prijava: dict, device_id: str) -> Tuple[Optional[s
     zeton = odgovor.get("token")
     if odgovor.get("approved") and isinstance(zeton, str) and zeton and _zaupa_zetonu(prijava, odgovor):
         return zeton, ""
+    if odgovor.get("approved") and zeton and "qr_dokaz" not in odgovor:
+        return None, "hub_star"     # starejse sredisce brez dokaza: nova koda ne pomaga
     return None, "caka"
 
 

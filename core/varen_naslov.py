@@ -75,8 +75,8 @@ def _je_zanka(naslov: str) -> bool:
 
 
 def _je_lokalno_ime(gostitelj: str) -> bool:
-    g = (gostitelj or "").lower()
-    return g == "localhost" or g.endswith(_LOKALNE_KONCNICE)
+    g = (gostitelj or "").lower().rstrip(".")
+    return g == "localhost" or g.endswith((".localhost", *_LOKALNE_KONCNICE))
 
 
 def _naslovi(gostitelj: str, vrata: int) -> list[str]:
@@ -127,10 +127,12 @@ def _preveri(url: str, dovoli_http: bool, dovoli_domace: Optional[bool], gostite
         if not posrednik:
             raise
         naslovi = []
-    if samo_domaci and naslovi and _je_lokalno_ime(gostitelj):  # .local z javnim IPv6: pripnemo samo domace naslove
-        naslovi = [n for n in naslovi if _ni_javen(n)]
-        if not naslovi:
+    # .local z javnim IPv6: po http (tudi ob preverbi in preusmeritvi) samo domaci naslovi, ce jih ima.
+    if naslovi and _je_lokalno_ime(gostitelj) and (samo_domaci or deli.scheme == "http"):
+        domaci = [n for n in naslovi if _ni_javen(n)]
+        if samo_domaci and not domaci:
             raise ZavrnjenNaslov(f"krajevno ime {gostitelj} nima domacega naslova")
+        naslovi = domaci or naslovi
     if any(_povezavni_v4(n) for n in naslovi):
         raise ZavrnjenNaslov(f"gostitelj {gostitelj} se razresi v povezavno-lokalni naslov")
     if not zanka and any(_je_zanka(n) for n in (gostitelj, *naslovi)):
@@ -274,10 +276,12 @@ def odpri_varno(url, *, glave: Optional[dict] = None, timeout: float = 30, dovol
 def odpri_z_zetonom(zahteva: urllib.request.Request, timeout: float):
     """Zahteva z zetonom ali kljucem: brez preusmeritev. Po http (cistopis) samo v domace omrezje in na pripet naslov;
     https varuje potrdilo."""
-    brez_skoka = lambda _od, _do: False  # noqa: E731
-    if zahteva.type != "http":
-        return urllib.request.build_opener(VarenSkok(dovoli_skok=brez_skoka)).open(zahteva, timeout=timeout)
+    if zahteva.type not in ("http", "https"):   # file://, ftp://, data: bi odprl privzeti urllib
+        raise urllib.error.URLError(f"shema {zahteva.type!r} ni dovoljena (samo http(s))")
+    http_ = zahteva.type == "http"
     try:
-        return odpri_varno(zahteva, timeout=timeout, dovoli_domace=None, dovoli_skok=brez_skoka, samo_domaci=True)
+        # https: potrdilo varuje, domace in javne naslove smemo mesati; 169.254 in poverilnice so zavrnjene povsod.
+        return odpri_varno(zahteva, timeout=timeout, dovoli_domace=None if http_ else True,
+                           dovoli_skok=lambda _od, _do: False, samo_domaci=http_)
     except ZavrnjenNaslov as napaka:
         raise urllib.error.URLError(str(napaka)) from napaka
