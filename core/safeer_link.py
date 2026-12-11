@@ -1448,6 +1448,8 @@ class SafeerLink:
             vse = [(naslov, prijava)] + list(dodatne)
             with ThreadPoolExecutor(max_workers=len(vse)) as bazen:
                 izidi = list(bazen.map(lambda x: link_hub.stanje_qr(x[0], x[1], self._id()), vse))
+            if rod != self._qr_rod:          # medtem nova prijava ali preklic: ta odgovor ne velja vec
+                return
             zeton, razlog = izidi[0]
             if not zeton:
                 for (n2, p2), (z2, r2) in zip(vse[1:], izidi[1:]):

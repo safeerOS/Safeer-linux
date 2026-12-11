@@ -487,9 +487,10 @@ class Gledalec:
             vticnica = link_vticnik.zavaruj(varna)
             if isinstance(vticnica, link_vticnik.VarnaTls):
                 vticnica.nastavi_rok_pisanja(ROK_VNOSA_S)
-            self.vticnica = vticnica
-            return Glava(max(1, int(podatki.get("w", 1920))), max(1, int(podatki.get("h", 1080))),
-                         max(1, int(podatki.get("fps", 30))), podatki)
+            glava = Glava(max(1, int(podatki.get("w", 1920))), max(1, int(podatki.get("h", 1080))),
+                          max(1, int(podatki.get("fps", 30))), podatki)
+            self.vticnica = vticnica          # sele po veljavni glavi
+            return glava
         except Exception:
             try:
                 varna.close()                      # surova je po wrap_socket odklopljena

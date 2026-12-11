@@ -276,7 +276,6 @@ class Predvajalnik:
         self._nalozeno = False
         self._obnovitve = 0
         self._obnavljam = False        # ponovna povezava videa caka: nadaljnje napake istega vira ne stejejo
-        self._rod = 0                  # nov posnetek ali ustavitev: zakasnjene obnove prejsnjega ne veljajo
         #: uri -> (zamik zvoka, zamik podnapisov): do konca seje (pred prvim posnetkom prazen).
         self._zamiki: dict = {}
         #: Klic, ko se posnetek ne odpre z nobeno razlicico (Medijski center ga oznaci kot nepredvajljivega).
@@ -933,7 +932,8 @@ class Predvajalnik:
                 if not self._naslednji_poskus(0):
                     self._koncna_napaka("zacetek")
             return False
-        self.stanje = "predvaja"
+        if self.stanje != "premor":
+            self.stanje = "predvaja"
         if status == 429 and urlsplit(uri).hostname == neuspel:
             self.zakasni(2000, zacni)      # isti streznik je rekel »prevec zahtev«: kratek premor
         else:

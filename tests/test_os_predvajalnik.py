@@ -55,6 +55,14 @@ class PredvajalnikTests(unittest.TestCase):
                                    MessageType=SimpleNamespace(EOS="eos", ERROR="error", ASYNC_DONE="async_done"))
         self.player = Predvajalnik(self.gst)
 
+    def test_naslednja_razlicica_ohrani_premor(self):
+        self.player.stanje = "premor"
+        self.player._poskusi = [("https://a.example/1", {}), ("https://b.example/2", {})]
+        self.player._razlicica = 0
+        self.player._dekoder, self.player._stari_dekoderji = "", set()
+        self.assertTrue(self.player._naslednji_poskus(0))
+        self.assertEqual(self.player.stanje, "premor")
+
     def test_vrsta_napreduje_ob_koncu_in_se_ustavi(self):
         self.player.dodaj("https://example.test/ena.mp3")
         self.player.dodaj("https://example.test/dve.flac")

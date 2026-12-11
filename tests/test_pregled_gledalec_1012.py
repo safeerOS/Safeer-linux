@@ -87,6 +87,77 @@ class TekmeOkna(unittest.TestCase):
         self.assertEqual(okno.control._nova_oddaljena_seja.call_count, 1)
         self.assertEqual(okno._zacni.call_count, 1)
 
+    def test_neveljavna_glava_ne_pusti_vticnice(self):
+        g = link_gledalec.Gledalec("192.0.2.10", SEJA)
+        surova, varna = mock.Mock(), mock.Mock()
+        with mock.patch.object(g, "_odpri", return_value=(surova, varna)), \
+                mock.patch.object(g, "_vrstica", return_value=json.dumps({"w": None}).encode()), \
+                mock.patch.object(link_gledalec.link_vticnik, "zavaruj", side_effect=lambda v: v):
+            with self.assertRaises(TypeError):
+                g.povezi()
+        self.assertIsNone(g.vticnica)
+
+    def test_zamenjava_seje_ne_izgubi_novega_zvoka(self):
+        okno = _okno()
+        okno.zvocna_cev = None
+        okno._pretok_zaklep = threading.Lock()
+        prvi, drugi, nova_cev = mock.Mock(), mock.Mock(), mock.Mock()
+        okno.gledalec = prvi
+
+        def ustavi():
+            safeer_control.OddaljeniGledalec._ustavi_pretok(okno)
+            okno.gledalec, okno.zvocna_cev = drugi, nova_cev
+        nit = threading.Thread(target=ustavi)
+
+        stara = mock.Mock()
+        okno.Gst.parse_launch.return_value = stara
+
+        class _Zaklep:
+            def __init__(self):
+                self.z, self.prvic = threading.Lock(), True
+            def __enter__(self):
+                self.z.acquire()
+                if self.prvic:                 # zamenjava pride, ko delovna nit ze drzi zaklep
+                    self.prvic = False
+                    nit.start()
+            def __exit__(self, *_a):
+                self.z.release()
+
+        okno._pretok_zaklep = _Zaklep()
+        with mock.patch.object(safeer_control, "niz_zvoka", return_value="x"):
+            safeer_control.OddaljeniGledalec._pripravi_zvok(okno, {}, prvi)
+        nit.join(5)
+        self.assertIs(okno.zvocna_cev, nova_cev)
+        nova_cev.set_state.assert_not_called()
+
+    def test_povezano_stare_seje_ne_skrije_stanja(self):
+        okno = _okno()
+        okno.gledalec = object()
+        self.assertFalse(safeer_control.OddaljeniGledalec._povezano(okno, object()))
+        okno.stanje.set_visible.assert_not_called()
+
+    def test_zaprto_okno_ne_odpre_nove_seje(self):
+        okno = _okno()
+        with mock.patch.object(safeer_control.threading, "Thread") as nit:
+            safeer_control.OddaljeniGledalec._ponovi(okno)
+        okno.zaprto = True
+        nit.call_args.kwargs["target"]()
+        okno.control._nova_oddaljena_seja.assert_not_called()
+
+    def test_zaprto_med_novo_sejo_jo_ustavi(self):
+        okno = _okno()
+
+        def seja(_id):
+            okno.zaprto = True
+            return {"ok": True}
+        okno.control._nova_oddaljena_seja.side_effect = seja
+        with mock.patch.object(safeer_control.threading, "Thread") as nit, \
+                mock.patch.object(safeer_control.GLib, "idle_add") as idle:
+            safeer_control.OddaljeniGledalec._ponovi(okno)
+            nit.call_args.kwargs["target"]()
+        okno.control._ustavi_oddaljeno_sejo.assert_called_once_with(okno.id_naprave)
+        idle.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

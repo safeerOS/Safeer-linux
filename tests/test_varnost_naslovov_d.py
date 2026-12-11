@@ -321,3 +321,12 @@ def test_chatwoot_local_z_javnim_ipv6_dela(streznik, naslovi):
     with omrezje({"chat.local": [naslovi]}, {DOMAC, GUA, "chat.local"}, streznik) as povezave:
         a.povezi()
     assert povezave == [DOMAC] and len(streznik.zahteve) == 1
+
+
+def test_samo_domaci_velja_tudi_po_preusmeritvi():
+    from core import varen_naslov
+    skok = varen_naslov.VarenSkok(dovoli_http=True, dovoli_domace=True, samo_domaci=True)
+    zahteva = urllib.request.Request("http://hydra.local/nzb?apikey=k")
+    with omrezje({"hydra.local": [[GUA]]}):
+        with pytest.raises(urllib.error.HTTPError):
+            skok.redirect_request(zahteva, None, 302, "Found", {}, "http://hydra.local/nzb2?apikey=k")

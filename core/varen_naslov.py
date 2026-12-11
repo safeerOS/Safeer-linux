@@ -178,8 +178,9 @@ class VarenSkok(urllib.request.HTTPRedirectHandler):
     """Preusmeritev: vsak skok posebej; cilj se preveri in pripne tu, da se povezava ne razresi znova."""
 
     def __init__(self, *, dovoli_http: bool = False, dovoli_domace: bool = False, gostitelji=None, dovoli_skok=None,
-                 zavrni=None):
+                 zavrni=None, samo_domaci: bool = False):
         super().__init__()
+        self._samo_domaci = samo_domaci
         self._dovoli_skok = dovoli_skok
         self._zavrni = zavrni
         self._dovoli_http = dovoli_http
@@ -194,7 +195,7 @@ class VarenSkok(urllib.request.HTTPRedirectHandler):
         s_zanke = any(_je_zanka(n) for n in (urllib.parse.urlsplit(req.full_url).hostname or "", *(prej[2] if prej else ())))
         try:
             pripeto = _preveri(newurl, self._dovoli_http, self._dovoli_domace, self._gostitelji, self._zavrni,
-                               zanka=s_zanke)
+                               self._samo_domaci, zanka=s_zanke)
         except ZavrnjenNaslov as napaka:
             raise urllib.error.HTTPError(req.full_url, code, f"preusmeritev zavrnjena: {napaka}",
                                          headers, fp) from napaka
@@ -269,7 +270,7 @@ def odpri_varno(url, *, glave: Optional[dict] = None, timeout: float = 30, dovol
     zahteva._varen_pripeto = pripeto
     odpiralec = urllib.request.build_opener(
         VarenSkok(dovoli_http=dovoli_http, dovoli_domace=dovoli_domace, gostitelji=gostitelji, dovoli_skok=dovoli_skok,
-                  zavrni=zavrni), _PripetHttp(), _PripetHttps())
+                  zavrni=zavrni, samo_domaci=samo_domaci), _PripetHttp(), _PripetHttps())
     return odpiralec.open(zahteva, timeout=timeout)
 
 
