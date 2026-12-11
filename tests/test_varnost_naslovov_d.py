@@ -156,10 +156,11 @@ def test_v7_javna_postaja_gre_na_preverjeni_naslov():
 
 
 def test_v7_katalog_ne_sledi_v_domace_omrezje(streznik):
-    # Odpiralec, ki dovoli http: sicer zahteva pade ze pred povezavo in preusmeritev ni preizkusena.
-    viri = zakoniti_viri.ZakonitiViri(opener=lambda z, timeout: varen_naslov.odpri_varno(z, timeout=timeout,
-                                                                                       dovoli_http=True))
-    with omrezje({"api.example": [[JAVNI]]}, {JAVNI, "api.example", DOMAC}, streznik) as povezave:
+    viri = zakoniti_viri.ZakonitiViri()
+    # Privzeti odpiralec kataloga, dodan samo http: sicer zahteva pade ze pred povezavo in preusmeritev ni preizkusena.
+    s_http = lambda z, **k: varen_naslov.odpri_varno(z, dovoli_http=True, **k)  # noqa: E731
+    with mock.patch.object(zakoniti_viri, "odpri_varno", s_http), \
+            omrezje({"api.example": [[JAVNI]]}, {JAVNI, "api.example", DOMAC}, streznik) as povezave:
         with pytest.raises(OSError):
             viri._json("http://api.example/skok")
     assert [p for p, _ in streznik.zahteve] == ["/skok"] and povezave == [JAVNI]
@@ -247,7 +248,8 @@ def test_v4_ikona_s_portala_na_tem_racunalniku_dela(streznik):
             self.wfile.write(stran)
 
     streznik.RequestHandlerClass = _Portal
-    ikona = ikone_strani.ikona_strani("http://127.0.0.1:%d/portal" % streznik.server_address[1])
+    with omrezje({}, {"127.0.0.1"}, streznik):      # brez posrednika iz okolja
+        ikona = ikone_strani.ikona_strani("http://127.0.0.1:%d/portal" % streznik.server_address[1])
     assert ikona.startswith("data:image/png")
 
 
