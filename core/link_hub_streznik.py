@@ -996,8 +996,9 @@ class Hub:
         with self._zaklep:
             self._pocisti_qr()
             qr_id, p, napaka = po_kodi or self._qr_po_skrivnosti(qr_id, skrivnost)
-            if not p:
-                return None, napaka
+            # Med iskanjem po kodi brez kljucavnice je prijava lahko potekla ali bila preklicana.
+            if not p or self._qr_prijave.get(qr_id) is not p:
+                return None, napaka or "qr_ne_obstaja"
             return {"device_id": p["device_id"], "name": p["name"], "platform": p["platform"]}, None
 
     def odobri_qr(self, qr_id: str, skrivnost: str, odobril_device_id: str) -> tuple:
@@ -1005,8 +1006,8 @@ class Hub:
         with self._zaklep:
             self._pocisti_qr()
             qr_id, p, napaka = po_kodi or self._qr_po_skrivnosti(qr_id, skrivnost)
-            if not p:
-                return None, napaka
+            if not p or self._qr_prijave.get(qr_id) is not p:
+                return None, napaka or "qr_ne_obstaja"
             if p["device_id"] == odobril_device_id:
                 return None, "ista_naprava"
             # Pot s kodo ima dokaz ze v SPAKE2; po poti QR ga damo iz skrivnosti, ki jo zdaj prvic vidimo (hranimo

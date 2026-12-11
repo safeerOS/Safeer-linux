@@ -358,6 +358,17 @@ class SondaInOdpetaPrijava(unittest.TestCase):
         self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon")[1], "qr_ne_obstaja", "ne sme obstati zasedeno")
 
 
+    def test_preklicana_med_iskanjem_ne_dobi_zetona(self):
+        qr_id = self._sonda()
+        p = self.hub._qr_prijave[qr_id]
+        self.assertTrue(self.hub.preklici_qr(qr_id, "n-zlo", "z" * 24))
+        with mock.patch.object(self.hub, "_qr_po_kodi", return_value=(qr_id, p, None)), \
+                mock.patch.object(self.hub, "_nov_zeton") as nov:
+            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
+            self.assertEqual(self.hub.qr_podatki("", "123456"), (None, "qr_ne_obstaja"))
+        nov.assert_not_called()
+
+
 class VecHubov(unittest.TestCase):
     """Z Link Mesh ima Hub vsaka naprava: clan vpise kodo pri SVOJEM Hubu. Naprava, ki se prijavlja, zato isto kodo
     prijavi pri vseh Hubih v omrezju in prevzame zeton od tistega, pri katerem je bila dovoljena."""
