@@ -387,7 +387,7 @@ class Gledalec:
     def _odpri(self, naslov: str, cas: float, vrata: Optional[int] = None):
         """TCP in TLS do enega naslova; vrne povezavo samo, ce se odtis potrdila ujema z odtisom seje. Zeton
         gre na pot sele po tem - naprava na napacnem naslovu ga ne vidi."""
-        surova = socket.create_connection((naslov, vrata or self.seja["port"]), cas)
+        surova = socket.create_connection((naslov, self.seja["port"] if vrata is None else vrata), cas)
         varna = None
         try:
             surova.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -421,6 +421,8 @@ class Gledalec:
         if not all("!" <= z <= "~" for z in zeton):          # presledek ali nova vrstica bi bila druga glava
             raise NapakaGledalca("Odgovor naprave nima veljavne seje zaslona.")
         vrata = int(vrata_huba())
+        if not 1 <= vrata <= 65535:                         # zaprt rele ima vrata 0: ne na vrata seje
+            raise NapakaGledalca(sporocilo_konca(self.jezik, "ni_poti"))
         surova, varna = self._odpri("127.0.0.1", CAS_HUBA_S, vrata)
         try:
             varna.settimeout(CAS_HUBA_S)
@@ -490,7 +492,7 @@ class Gledalec:
                          max(1, int(podatki.get("fps", 30))), podatki)
         except Exception:
             try:
-                surova.close()
+                varna.close()                      # surova je po wrap_socket odklopljena
             except OSError:
                 pass
             raise

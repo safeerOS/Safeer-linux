@@ -70,6 +70,8 @@ MEDIA_EXT = AUDIO | VIDEO | IMAGES
 MAX_FILES = 500
 #: Koncnice krajevnih datotek: isti nabor kot knjiznica in Datoteke (core/os_knjiznica.py).
 KRAJEVNE_KONCNICE = os_knjiznica.PODPRTE | {".m3u8"}
+#: Kategorije, v katerih so krajevne datoteke (samo tam pove, da niso prikazane vse).
+KATEGORIJE_S_KRAJEVNIMI = ("", "vse", "film", "glasba", "slika")
 #: ID posnetka YouTube (11 znakov).
 YOUTUBE_ID_VZOREC = re.compile(r"^[A-Za-z0-9_-]{11}$")
 MAX_SOURCE_ITEMS = 1500
@@ -6042,7 +6044,7 @@ class MediaCenter:
                     self._dynamic_items.setdefault(shown["id"], shown)
             return {"vnosi": merged, "viri": self.vidni_viri(), "skupaj": len(merged), "stran": 1,
                     "skupaj_strani": 1, "mape": [str(path) for path in self.roots],
-                    "krajevno": self._rez_krajevnih()}
+                    "krajevno": self._rez_krajevnih() if kind in KATEGORIJE_S_KRAJEVNIMI else {}}
         if kind == self.ZASEBNO:
             return self._catalog_zasebno(query, page, razvrsti, izklopljeni)
         with self._lock:
@@ -6208,7 +6210,7 @@ class MediaCenter:
             "stran": page_num,
             "skupaj_strani": total_pages,
             "mape": [str(path) for path in self.roots],
-            "krajevno": self._rez_krajevnih()
+            "krajevno": self._rez_krajevnih() if kind in KATEGORIJE_S_KRAJEVNIMI else {}
         }
 
     def _catalog_zasebno(self, query: str, page: int, razvrsti: str, izklopljeni: set) -> dict:
@@ -7031,7 +7033,7 @@ def katalog() -> dict:
 def odpri(pot: str) -> bool:
     """Odpri lokalno datoteko v sistemskem predvajalniku (Linux združljivost)."""
     path = Path(str(pot)).expanduser()
-    if not path.is_file() or path.suffix.lower() not in MEDIA_EXT:
+    if not path.is_file() or path.suffix.lower() not in MEDIA_EXT | KRAJEVNE_KONCNICE:
         return False
     # Odpiralnik se razresi v absolutno pot po PATH (core/gostitelj.orodje; v Flatpaku ovoj na gostitelju):
     # gole ime bi varuh/Popen iskala po svojem PATH. `gio open` dobi locilo `--` (podpira ga), xdg-open ne.

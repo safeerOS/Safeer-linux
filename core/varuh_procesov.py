@@ -698,7 +698,8 @@ class Varuh:
 
         # Zagon programa iz menija (gio launch, gtk-launch): isti ukaz, le z nadzornikom, ki opazi takojsnje sesutje.
         zagon = ukaz
-        if os.path.basename(ukaz[0]) == "gtk-launch" or [os.path.basename(ukaz[0])] + ukaz[1:2] == ["gio", "launch"]:
+        ime = os.path.basename(ukaz[0])
+        if (ime == "gtk-launch" and len(ukaz) > 1) or (ime == "gio" and ukaz[1:2] == ["launch"] and len(ukaz) > 2):
             zagon = [sys.executable, "-I", "-S", os.path.abspath(__file__), "--zagon"] + ukaz
 
         try:
@@ -1196,7 +1197,11 @@ def _pid_varuha(mapa: str) -> int:
 def main(argumenti: list | None = None) -> int:
     argumenti = list(sys.argv[1:] if argumenti is None else argumenti)
     if argumenti[:1] == ["--zagon"]:
-        return nadzoruj_zagon(argumenti[1:])
+        try:
+            return nadzoruj_zagon(argumenti[1:])
+        except OSError as e:                # zaganjalnik, /proc ali waitpid: zapis namesto neujete izjeme
+            _dnevnik("nadzor zagona ni uspel: %s" % type(e).__name__)
+            return 1
     koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     python = sys.executable or "/usr/bin/python3"
     mapa = mapa_izvajanja()

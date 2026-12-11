@@ -196,6 +196,46 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ObnovaPovezave(unittest.TestCase):
+    """Pregled 4.1: zakasnjena obnova ne sme obviseti ne prekiniti novega posnetka."""
+
+    def setUp(self):
+        PredvajalnikTests.setUp(self)
+        self.casovniki = []
+        self.player.zakasni = lambda _ms, f: self.casovniki.append(f)
+
+    def _prekinjen(self):
+        self.player.dodaj("https://example.test/film.mp4")
+        self.player._nalozeno = True
+        self.assertTrue(self.player._obnovi_povezavo())
+
+    def test_premor_med_obnovo_ne_pusti_zastavice(self):
+        self._prekinjen()
+        self.player.premor()
+        del self.element.stanja[:]
+        self.casovniki.pop()()
+        self.assertFalse(self.player._obnavljam)
+        self.assertEqual(self.player.stanje, "premor")
+        self.assertEqual(self.element.stanja, ["null", "paused"])     # vir je znova odprt, ostane v premoru
+        self.player.premor()
+        self.assertEqual(self.element.stanja[-1], "playing")
+
+    def test_star_casovnik_ne_prekine_novega_posnetka(self):
+        self._prekinjen()
+        self.player.zamenjaj_vrsto([medij("https://example.test/drug.mp4")])
+        del self.element.stanja[:]
+        self.casovniki.pop()()
+        self.assertEqual(self.element.stanja, [])
+
+    def test_star_casovnik_razlicice_ne_nalozi_starega_naslova(self):
+        self.player.dodaj("https://example.test/film.mp4")
+        self.player._poskusi = [("https://example.test/film.mp4", ()), ("https://example.test/b.mp4", ())]
+        self.assertTrue(self.player._naslednji_poskus(429))
+        self.player.zamenjaj_vrsto([medij("https://example.test/drug.mp4")])
+        self.casovniki.pop()()
+        self.assertEqual(self.element.lastnosti["uri"], "https://example.test/drug.mp4")
+
+
 class PodnapisiTests(unittest.TestCase):
     def setUp(self):
         self.element = Element()

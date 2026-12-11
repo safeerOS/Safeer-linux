@@ -276,6 +276,7 @@ class Predvajalnik:
         self._nalozeno = False
         self._obnovitve = 0
         self._obnavljam = False        # ponovna povezava videa caka: nadaljnje napake istega vira ne stejejo
+        self._rod = 0                  # nov posnetek ali ustavitev: zakasnjene obnove prejsnjega ne veljajo
         #: uri -> (zamik zvoka, zamik podnapisov): do konca seje (pred prvim posnetkom prazen).
         self._zamiki: dict = {}
         #: Klic, ko se posnetek ne odpre z nobeno razlicico (Medijski center ga oznaci kot nepredvajljivega).
@@ -336,6 +337,7 @@ class Predvajalnik:
         brez zvoka, tudi za trenutek; polozaj (zacetek) se nastavi, ko GStreamer pozna trajanje."""
         if not 0 <= indeks < len(self.vrsta):
             return False
+        self._rod += 1
         self.element.set_state(self.gst.State.NULL)
         self._zivo_konec()
         self._utisaj(False)            # tihi premor prejsnje postaje ne velja za nov posnetek
@@ -856,6 +858,8 @@ class Predvajalnik:
         return self.predvajaj(self.indeks - 1)
 
     def ustavi(self) -> None:
+        self._rod += 1
+        self._obnavljam = False
         self._cakaj_zacetek = 0
         self.element.set_state(self.gst.State.NULL)
         self._zivo_konec()
@@ -914,17 +918,18 @@ class Predvajalnik:
             # Neuspeli vir poslje se kaksno napako (»streaming stopped«): ta ne velja za naslednjo razlicico.
             self._stari_dekoderji.add(self._dekoder)
         uri, glave = self._poskusi[self._razlicica]
-        indeks = self.indeks
+        rod = self._rod
         print("[SafeerOS] predvajanje: tok %d/%d ni odprt (%s), poskusim naslednjo razlicico" % (
             self._razlicica, len(self._poskusi), status or "napaka"), flush=True)
 
         def zacni() -> bool:
-            if self.indeks != indeks or self.stanje != "predvaja":
+            if rod != self._rod or (self.stanje != "predvaja" and (self._zivo or self.stanje != "premor")):
                 return False
             self.element.set_state(self.gst.State.NULL)
             self._glave = tuple(glave or ())
             self.element.set_property("uri", uri)
-            if self.element.set_state(self.gst.State.PLAYING) == self.gst.StateChangeReturn.FAILURE:
+            cilj = self.gst.State.PAUSED if self.stanje == "premor" else self.gst.State.PLAYING
+            if self.element.set_state(cilj) == self.gst.StateChangeReturn.FAILURE:
                 if not self._naslednji_poskus(0):
                     self._koncna_napaka("zacetek")
             return False
@@ -999,13 +1004,16 @@ class Predvajalnik:
         self._obnavljam = True
         if self._dekoder:
             self._stari_dekoderji.add(self._dekoder)
-        indeks = self.indeks
+        rod = self._rod
 
         def zacni() -> bool:
-            if self.indeks == indeks and self.stanje == "predvaja":
+            if rod != self._rod:
+                return False
+            self._obnavljam = False
+            if self.stanje in ("predvaja", "premor"):          # tudi v premoru: pokvarjen vir bi sicer ostal
+                cilj = self.gst.State.PAUSED if self.stanje == "premor" else self.gst.State.PLAYING
                 self.element.set_state(self.gst.State.NULL)
-                self._obnavljam = False
-                if self.element.set_state(self.gst.State.PLAYING) == self.gst.StateChangeReturn.FAILURE:
+                if self.element.set_state(cilj) == self.gst.StateChangeReturn.FAILURE:
                     self._koncna_napaka("zacetek")
             return False
         self.zakasni(2000, zacni)

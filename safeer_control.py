@@ -917,6 +917,8 @@ class OddaljeniGledalec(Gtk.Window):
         self.prejsnja_tocka = None
         self._crke_dol: set = set()
         self.zvocna_cev = None
+        self._ponovi_rod = 0                # samo najnovejsi »Povezi znova« sme odpreti sejo
+        self._ponovi_zaklep = threading.Lock()
         self.sirina_slike = 1920
         self.visina_slike = 1080
         self._slika = None              # zadnja slika iz appsink (sirina, visina, bajti), ki caka na glavno nit
@@ -1091,7 +1093,7 @@ class OddaljeniGledalec(Gtk.Window):
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("GStreamer cevovoda ni mogel zagnati.")
 
-    def _pripravi_zvok(self, glava_zvok):
+    def _pripravi_zvok(self, glava_zvok, gledalec):
         """Zvok racunalnika (okviri 2): svoj cevovod, da okvara zvoka ne ustavi slike. None: zvoka ni."""
         niz = niz_zvoka(glava_zvok)
         if niz is None or self.Gst is None:
@@ -1102,7 +1104,14 @@ class OddaljeniGledalec(Gtk.Window):
         except Exception as e:  # noqa: BLE001 - brez zvocnega izhoda slika tece naprej
             print("[SafeerControl] zvok oddaljenega zaslona ni na voljo:", e)
             return None
-        self.zvocna_cev = cev
+        if not self.zaprto and self.gledalec is gledalec:
+            self.zvocna_cev = cev
+        # Druga preverba po prireditvi: _ustavi_pretok najprej zamenja gledalca, sele nato cevovod.
+        if self.zaprto or self.gledalec is not gledalec:
+            cev.set_state(self.Gst.State.NULL)
+            if self.zvocna_cev is cev:
+                self.zvocna_cev = None
+            return None
         return cev.get_by_name("zvok")
 
     def _nova_slika(self, ponor):
@@ -1153,19 +1162,27 @@ class OddaljeniGledalec(Gtk.Window):
             self._pokazi_napako("GStreamer ne more pripraviti slike: " + str(e))
             return
 
+        # Gledalec nastane na glavni niti: _ustavi_pretok ga tako vedno vidi, tudi pred povezi().
+        try:
+            self._seja = dict(podatki.get("seja") or {})
+            gledalec = Gledalec(str(podatki.get("naslov") or ""), podatki.get("seja") or {},
+                                vrata_huba=podatki.get("vrata_huba"), jezik=_jezik_controla(self.control))
+        except Exception as e:  # noqa: BLE001
+            self._pokazi_napako(str(e))
+            return
+        self.gledalec = gledalec
+
         def delo() -> None:
-            gledalec = None
             konec = ""
             try:
-                self._seja = dict(podatki.get("seja") or {})
-                gledalec = Gledalec(str(podatki.get("naslov") or ""), podatki.get("seja") or {},
-                                    vrata_huba=podatki.get("vrata_huba"), jezik=_jezik_controla(self.control))
-                self.gledalec = gledalec
                 glava = gledalec.povezi()
+                if self.zaprto or self.gledalec is not gledalec:
+                    gledalec.zapri()             # zaprto med povezovanjem: vticnice se ni bilo, ko je tekel _ustavi_pretok
+                    return
                 self.sirina_slike, self.visina_slike = glava.sirina, glava.visina
                 self._glava = dict(glava.podatki or {})
                 GLib.idle_add(self._povezano)
-                zvok = self._pripravi_zvok(self._glava.get("zvok"))
+                zvok = self._pripravi_zvok(self._glava.get("zvok"), gledalec)
                 for vrsta, telo in gledalec.okvirji():
                     if self.zaprto or self.gledalec is not gledalec:
                         break
@@ -1194,7 +1211,7 @@ class OddaljeniGledalec(Gtk.Window):
                             raise RuntimeError(sporocilo_konca(_jezik_controla(self.control), obvestilo.get("konec"),
                                                                obvestilo.get("sporocilo")))
             except Exception as e:  # noqa: BLE001
-                if not self.zaprto and gledalec is not None and self.gledalec is gledalec:
+                if not self.zaprto and self.gledalec is gledalec:
                     # Samodejno znova samo po pretrgani povezavi ali spremenjenem zaslonu; po drugem koncu (odvzet
                     # dostop, prevzem, zajem) nikoli.
                     GLib.idle_add(self._pokazi_napako, str(e),
@@ -1203,6 +1220,8 @@ class OddaljeniGledalec(Gtk.Window):
         threading.Thread(target=delo, name="safeer-gledalec", daemon=True).start()
 
     def _povezano(self) -> bool:
+        if self.zaprto:
+            return False
         self.obnova.povezano(time.monotonic())
         self.gumb_zvok.set_visible(self.zvocna_cev is not None or bool((getattr(self, "_glava", None) or {}).get("zvok")))
         seja = getattr(self, "_seja", None) or {}
@@ -1282,19 +1301,31 @@ class OddaljeniGledalec(Gtk.Window):
         self.napis.set_text("Pridobivam novo dovoljenje ...")
         self.stanje.set_visible(True)
 
+        self._ponovi_rod += 1
+        rod = self._ponovi_rod
+
+        def velja(f, *a) -> bool:
+            if rod == self._ponovi_rod:
+                f(*a)
+            return False
+
         def delo() -> None:
-            try:
-                if self.control.link is not None:
-                    self.control.link.ukaz_pocakaj(self.id_naprave, "screen.stop", {}, cas=5.0)
-                novi = self.control._nova_oddaljena_seja(self.id_naprave)
-                if not novi.get("ok"):
-                    # Samodejno znova samo, kadar odgovora ni bilo; zavrnitve (dostop, deljenje izklopljeno, zajem) ne.
-                    GLib.idle_add(self._pokazi_napako, str(novi.get("message") or "Povezava ni dovoljena."),
-                                  novi.get("koda") in KODE_BREZ_ODGOVORA)
+            # Zaklep in rod: stop in start tecejo eden za drugim, starejsa zahteva ne prepise novejse seje.
+            with self._ponovi_zaklep:
+                if rod != self._ponovi_rod:
                     return
-                GLib.idle_add(self._zacni, novi)
-            except Exception as e:  # noqa: BLE001
-                GLib.idle_add(self._pokazi_napako, str(e))
+                try:
+                    if self.control.link is not None:
+                        self.control.link.ukaz_pocakaj(self.id_naprave, "screen.stop", {}, cas=5.0)
+                    novi = self.control._nova_oddaljena_seja(self.id_naprave)
+                    if not novi.get("ok"):
+                        # Samodejno znova samo, kadar odgovora ni bilo; zavrnitve (dostop, deljenje izklopljeno, zajem) ne.
+                        GLib.idle_add(velja, self._pokazi_napako, str(novi.get("message") or "Povezava ni dovoljena."),
+                                      novi.get("koda") in KODE_BREZ_ODGOVORA)
+                        return
+                    GLib.idle_add(velja, self._zacni, novi)
+                except Exception as e:  # noqa: BLE001
+                    GLib.idle_add(velja, self._pokazi_napako, str(e))
 
         threading.Thread(target=delo, name="safeer-gledalec-ponovi", daemon=True).start()
 
