@@ -282,3 +282,15 @@ def test_krajevno_ime_s_piko_prek_posrednika(ime):
             mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror):
         with pytest.raises(varen_naslov.ZavrnjenNaslov, match="krajevno ime"):
             varen_naslov.preveri_naslov("https://%s/x" % ime)
+
+
+def test_nzb_po_http_local_z_javnim_ipv6_gre_domov(streznik):
+    with omrezje({"hydra.local": [[GUA, DOMAC]]}, {DOMAC, GUA, "hydra.local"}, streznik) as povezave:
+        assert debrid.usenet_nzb("http://hydra.local/nzb?apikey=k", 3, "http://hydra.local") == (NZB, "")
+    assert povezave == [DOMAC]
+
+
+def test_nzb_po_http_local_samo_javni_ipv6_zavrnjen():
+    with omrezje({"hydra.local": [[GUA]]}) as povezave:
+        assert debrid.usenet_nzb("http://hydra.local/nzb?apikey=k", 3, "http://hydra.local")[0] is None
+    assert povezave == []
