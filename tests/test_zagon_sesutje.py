@@ -46,6 +46,30 @@ class _Okolje(unittest.TestCase):
             return ""
 
 
+class OkvarjenZagon(unittest.TestCase):
+    """Pregled 4.3: prekratek ukaz in neuspel zagon ne smeta koncati z neujeto izjemo."""
+
+    def test_prekratek_ukaz_ni_ovit(self):
+        from unittest import mock
+        varuh = vp.Varuh.__new__(vp.Varuh)
+        varuh._zunanji_pidi, varuh.dnevnik = set(), lambda _b: None
+        for ukaz in (["/usr/bin/gtk-launch"], ["/usr/bin/gio", "launch"]):
+            with mock.patch("subprocess.Popen") as popen:
+                popen.return_value.pid = 4242
+                varuh._zazeni_uporabnikov(ukaz, {})
+            self.assertEqual(popen.call_args[0][0], ukaz)
+
+    def test_neobstojec_zaganjalnik_brez_sledi(self):
+        import subprocess
+        mapa = tempfile.mkdtemp(prefix="safeer-zagon-")
+        self.addCleanup(shutil.rmtree, mapa, True)
+        p = subprocess.run([sys.executable, "-I", "-S", str(KOREN / "core" / "varuh_procesov.py"), "--zagon",
+                            "/neobstojec/gio", "launch", "x.desktop"], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, XDG_CACHE_HOME=mapa, XDG_CONFIG_HOME=mapa))
+        self.assertEqual(p.returncode, 1)
+        self.assertNotIn("Traceback", p.stderr)
+
+
 @unittest.skipUnless(GIO, "brez gio")
 class PrekVaruha(_Okolje):
     def zazeni(self, ukaz: str) -> float:
