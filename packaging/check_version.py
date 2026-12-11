@@ -76,7 +76,8 @@ if not beta:
             if stara != v:
                 napake.append(f"README.md namescа {stara}, koda je {v}: {vrstica.strip()[:90]}")
 
-    sl = (r / "README.sl.md").read_text(encoding="utf-8")
+    sl_pot = r / "README.sl.md"      # izkopani preizkusni repozitoriji ga nimajo
+    sl = sl_pot.read_text(encoding="utf-8") if sl_pot.is_file() else ""
     for stara in set(re.findall(r"releases/tag/v(\d+\.\d+\.\d+)", sl)) | \
                  set(re.findall(r"safeer-browser_(\d+\.\d+\.\d+)_(?:all|amd64)\.deb", sl)):
         if stara != v:
