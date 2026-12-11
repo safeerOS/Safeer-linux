@@ -72,7 +72,7 @@ def lokalno_omrezje(naslov: str, zazeni=subprocess.run, koren: str = "/sys/class
 
 
 def izberi(prek_huba: bool, omrezje_gledalca: str, lokalno: dict, rtt_ms: Optional[float],
-           zmoznosti: Iterable[str], hevc444: bool = False) -> dict:
+           zmoznosti: Iterable[str], hevc444: bool = False, telefon: bool = True) -> dict:
     """Profil seje: ime, pot, omrezje, hitrost, zamik, kodek ("h264rgb", "hevc444" ali "" = kot doslej), izvorna."""
     zm = {str(z) for z in (zmoznosti or [])}
     gledalec = str(omrezje_gledalca or "").strip().lower()
@@ -94,7 +94,7 @@ def izberi(prek_huba: bool, omrezje_gledalca: str, lokalno: dict, rtt_ms: Option
     return {"ime": ime, "pot": "sredisce" if prek_huba else "neposredno",
             "omrezje": vrsta if not prek_huba else (gledalec or ""), "omrezje_gledalca": gledalec,
             "hitrost_mbps": hitrost if not prek_huba else 0, "rtt_ms": rtt, "kodek": kodek,
-            "izvorna": IZVORNA in zm and ime != ZDOMA}
+            "izvorna": IZVORNA in zm and (ime != ZDOMA or not telefon)}
 
 
 def velikost(izvor: tuple, profil: dict, privzeto: tuple) -> tuple:

@@ -535,6 +535,27 @@ class KodekPoPoti(unittest.TestCase):
         self.assertEqual(qp, sorted(qp, reverse=True))
         self.assertEqual(link_zaslon.KAKOVOSTI["mobilna"]["fps"], 60)
 
+    def test_zdoma_omejen_samo_telefon(self):
+        # Lastnik 11. 12. 2026: naprava, ki ni telefon, prek Global Linka ni omejena.
+        k = link_zaslon.kakovost_za_pot
+        self.assertEqual(k("najvisja", True, "", telefon=False), "najvisja")
+        self.assertEqual(k("najvisja", True, "4g", telefon=False), "najvisja")
+        self.assertEqual(k("najvisja", True, "4g", telefon=True), "mobilna")
+        izberi = link_zaslon.link_zaslon_profil.izberi
+        zm = [link_zaslon.link_zaslon_profil.IZVORNA]
+        self.assertTrue(izberi(True, "", {}, None, zm, telefon=False)["izvorna"])
+        self.assertFalse(izberi(True, "", {}, None, zm, telefon=True)["izvorna"])
+
+    def test_telefon_po_platformi_iz_kroga(self):
+        from core import link_krog
+        for platforma, telefon in (("linux", False), ("tv", False), ("windows", False), ("phone", True), ("", True)):
+            krog = mock.Mock()
+            krog.clan_za_id.return_value = {"platforma": platforma}
+            with mock.patch.object(link_krog, "krog", return_value=krog):
+                self.assertEqual(link_zaslon._je_telefon("n-naprava"), telefon, platforma)
+        with mock.patch.object(link_krog, "krog", side_effect=OSError):
+            self.assertTrue(link_zaslon._je_telefon("n-naprava"))
+
     def test_neposredno_h264_z_isto_skupino_slik(self):
         seja, glava, ukaz = self._seja(False, ["hevc", "h264"])
         self.assertEqual(seja["codec"], "hevc")                 # dogovor; velja glava toka

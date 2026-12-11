@@ -148,7 +148,17 @@ KAKOVOST_ZDOMA = {"5g": "visoka"}
 KAKOVOST_ZDOMA_PRIVZETO = "mobilna"
 
 
-def kakovost_za_pot(kakovost: str, prek_huba: bool, omrezje: str = "") -> str:
+def _je_telefon(naprava: str) -> bool:
+    """Ali je gledalec telefon (platforma iz kroga zaupanja). Neznana naprava steje za telefon."""
+    from core import link_krog
+    try:
+        platforma = str((link_krog.krog().clan_za_id(naprava) or {}).get("platforma") or "").lower()
+    except Exception:  # noqa: BLE001 - krog ni berljiv
+        return True
+    return platforma in ("", "phone", "telefon")
+
+
+def kakovost_za_pot(kakovost: str, prek_huba: bool, omrezje: str = "", telefon: bool = True) -> str:
     """Stopnja kakovosti glede na pot, po kateri je gledalec prisel, in na njegovo omrezje.
 
     Neposredno (domace omrezje): zahtevana stopnja. Prek Huba (zdoma): najvec stopnja za omrezje gledalca - 5G
@@ -156,7 +166,8 @@ def kakovost_za_pot(kakovost: str, prek_huba: bool, omrezje: str = "") -> str:
     je naprava zahtevala."""
     if kakovost not in KAKOVOSTI:
         kakovost = PRIVZETA_KAKOVOST
-    if not prek_huba:
+    # Naprava, ki ni telefon, zdoma ni omejena (lastnik, 11. 12. 2026).
+    if not prek_huba or not telefon:
         return kakovost
     meja = KAKOVOST_ZDOMA.get(str(omrezje or "").strip().lower(), KAKOVOST_ZDOMA_PRIVZETO)
     return kakovost if VRSTNI_RED_KAKOVOSTI.index(kakovost) <= VRSTNI_RED_KAKOVOSTI.index(meja) else meja
@@ -2119,6 +2130,8 @@ class Zaslon:
         self._kakovost = PRIVZETA_KAKOVOST
         #: Omrezje gledalca, kot ga pove sam (`net` v screen.start): wifi, ethernet, 5g, 4g ... ali prazno.
         self._omrezje = ""
+        #: Ali je gledalec telefon (_je_telefon): samo njemu zdoma znizamo kakovost.
+        self._telefon = True
         #: Ali zajem kodira graficna kartica (kvantizator); programski kodirnik ima namesto njega bitno hitrost.
         self._strojno = False
         self._slika: Dict[str, int] = {}
@@ -2446,6 +2459,7 @@ class Zaslon:
             self._geometrija_x11 = None
             self._po_profilu = None
             self._omrezje = str(omrezje or "")[:16]
+            self._telefon = _je_telefon(str(id_naprave or jedro or ""))
             # Dolga skupina slik samo gledalcu, ki enot ne izpusca; HEVC samo, ce ga naprava hoce in racunalnik zmore.
             gop = int(k["fps"]) * GOP_DOLG_S if "gop" in self._zmoznosti else 0
             dodatki = {}
@@ -2736,7 +2750,7 @@ class Zaslon:
             kodek_poti = kodek_seje if self._hevc_veliki else kodek_za_pot(kodek_seje, prek)
             # Velika slika je izbrana samo pri polni kakovosti: stopnje po poti ne znizujemo (isti 4K z vecjim kvantizatorjem
             # bi bil slabsi, ne manjsi).
-            raven_poti = raven_ime if self._hevc_veliki else kakovost_za_pot(raven_ime, prek, self._omrezje)
+            raven_poti = raven_ime if self._hevc_veliki else kakovost_za_pot(raven_ime, prek, self._omrezje, self._telefon)
             if sestavi is not None and (kodek_poti, raven_poti) != (kodek_seje, raven_ime) \
                     and int(KAKOVOSTI[raven_poti]["fps"]) == int(self._slika["fps"]):
                 ukaz = sestavi(kodek_poti, KAKOVOSTI[raven_poti])
@@ -3448,7 +3462,8 @@ class Zaslon:
                 lokalno = {}
         hevc444 = (link_zaslon_profil.HEVC444 in self._zmoznosti and self._kodek == "hevc"
                    and hevc444_mozen(self.ffmpeg, vaapi_naprava(self.ffmpeg)))
-        profil = link_zaslon_profil.izberi(prek, self._omrezje, lokalno, rtt, self._zmoznosti, hevc444=hevc444)
+        profil = link_zaslon_profil.izberi(prek, self._omrezje, lokalno, rtt, self._zmoznosti, hevc444=hevc444,
+                                           telefon=self._telefon)
         print("[zaslon] profil: %s" % json.dumps(profil, ensure_ascii=False), flush=True)
         return profil
 
