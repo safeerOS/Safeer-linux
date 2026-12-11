@@ -1004,7 +1004,7 @@ def nadzoruj_zagon(ukaz: list) -> int:
     _, status = os.waitpid(os.posix_spawn(ukaz[0], ukaz, os.environ), 0)
     koda = os.waitstatus_to_exitcode(status)
     if koda == 0:
-        with open("/proc/self/task/%d/children" % os.getpid()) as d:
+        with open("/proc/self/task/%d/children" % os.getpid(), encoding="ascii") as d:
             otroci = [int(x) for x in d.read().split()]
         if not otroci:
             return 0
