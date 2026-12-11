@@ -1015,26 +1015,22 @@ class Hub:
                 p["odobril"] = odobril_device_id
             return {"device_id": p["device_id"], "name": p["name"], "platform": p["platform"]}, None
 
-    def qr_dokaz_za(self, qr_id: str, device_id: str, poll_secret: str) -> str:
-        with self._zaklep:
-            p = self._qr_prijave.get((qr_id or "").strip())
-            if not p or p["device_id"] != device_id or not link_hub_deljenje.varno_enako(p["poll_secret"], poll_secret):
-                return ""
-            return p["qr_dokaz"]
-
     def prevzemi_qr(self, qr_id: str, device_id: str, poll_secret: str) -> tuple:
+        return self.prevzemi_qr_z_dokazom(qr_id, device_id, poll_secret)[:2]
+
+    def prevzemi_qr_z_dokazom(self, qr_id: str, device_id: str, poll_secret: str) -> tuple:
         with self._zaklep:
             self._pocisti_qr()
             qr_id = (qr_id or "").strip()
             p = self._qr_prijave.get(qr_id)
             # Bajti, ne nizi: compare_digest(str, str) z ne-ASCII skrivnostjo vrze TypeError (pregled 19. 10. 2026).
             if not p or p["device_id"] != device_id or not link_hub_deljenje.varno_enako(p["poll_secret"], poll_secret):
-                return "qr_ne_obstaja", None
+                return "qr_ne_obstaja", None, ""
             if not p["token"]:
-                return "caka", None
+                return "caka", None, ""
             zeton = p["token"]
             self._qr_prijave.pop(qr_id, None)
-            return "odobreno", zeton
+            return "odobreno", zeton, p["qr_dokaz"]   # pod isto kljucavnico kot zeton
 
     def preklici_qr(self, qr_id: str, device_id: str, poll_secret: str) -> bool:
         with self._zaklep:
@@ -3394,12 +3390,9 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             return
         if pot == "/cast/pair/qr/status":
             telo = self._telo()
-            # Pred prevzemom: ta prijavo z zetonom odstrani.
-            dokaz = self._hub.qr_dokaz_za(str(telo.get("qr_id") or ""), str(telo.get("device_id") or ""),
-                                          str(telo.get("poll_secret") or ""))
-            stanje, zeton = self._hub.prevzemi_qr(str(telo.get("qr_id") or ""),
-                                                  str(telo.get("device_id") or ""),
-                                                  str(telo.get("poll_secret") or ""))
+            stanje, zeton, dokaz = self._hub.prevzemi_qr_z_dokazom(str(telo.get("qr_id") or ""),
+                                                                   str(telo.get("device_id") or ""),
+                                                                   str(telo.get("poll_secret") or ""))
             if stanje == "qr_ne_obstaja":
                 self._napaka(404, "Koda ne obstaja več.", "qr_ne_obstaja")
                 return

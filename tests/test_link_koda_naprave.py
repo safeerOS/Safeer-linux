@@ -283,6 +283,35 @@ class DokazQr(unittest.TestCase):
                 self.assertEqual(link_hub.stanje_qr("wss://h:8990/cast/ws", prijava, "x"), (None, "caka"), dodatno)
 
 
+class PrevzemAtomsko(unittest.TestCase):
+    """Odobritev med dvema zaklepoma obravnave /qr/status: zeton ne sme priti brez dokaza."""
+
+    def test_odobritev_med_povprasevanjem(self):
+        (streznik,), pospravi = _zacasni_hubi(1)
+        self.addCleanup(pospravi)
+        naslov = "wss://127.0.0.1:%d%s" % (streznik.vrata, link_hub_streznik.POT_WS)
+        prijava = link_hub.zacni_qr(naslov, "n-qr-pc", "PC", "linux")
+        hub, prava = streznik.hub, streznik.hub._zaklep
+
+        class Zaklep:
+            globina, odobreno = 0, False
+
+            def __enter__(self):
+                prava.acquire()
+                self.globina += 1
+
+            def __exit__(self, *a):
+                self.globina -= 1
+                zunanji = self.globina == 0
+                prava.release()
+                if zunanji and not self.odobreno:   # telefon poskenira takoj po prvem zaklepu streznika
+                    self.odobreno = True
+                    hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon")
+        hub._zaklep = Zaklep()
+        izidi = [link_hub.stanje_qr(naslov, prijava, "n-qr-pc") for _ in range(2)]
+        self.assertTrue(any(zeton for zeton, _ in izidi), izidi)
+
+
 class VecHubov(unittest.TestCase):
     """Z Link Mesh ima Hub vsaka naprava: clan vpise kodo pri SVOJEM Hubu. Naprava, ki se prijavlja, zato isto kodo
     prijavi pri vseh Hubih v omrezju in prevzame zeton od tistega, pri katerem je bila dovoljena."""
