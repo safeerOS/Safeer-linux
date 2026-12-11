@@ -158,6 +158,49 @@ class TekmeOkna(unittest.TestCase):
         okno.control._ustavi_oddaljeno_sejo.assert_called_once_with(okno.id_naprave)
         idle.assert_not_called()
 
+    def test_zaprto_med_screen_stop_ne_poslje_start(self):
+        okno = _okno()
+        okno.control.link.ukaz_pocakaj.side_effect = lambda *a, **k: setattr(okno, "zaprto", True)
+        with mock.patch.object(safeer_control.threading, "Thread") as nit:
+            safeer_control.OddaljeniGledalec._ponovi(okno)
+            nit.call_args.kwargs["target"]()
+        okno.control._nova_oddaljena_seja.assert_not_called()
+
+    def test_napaka_stare_seje_ne_prepise_vmesnika(self):
+        okno = _okno()
+        okno.gledalec = None
+        safeer_control.OddaljeniGledalec._pokazi_napako(okno, "stara", True, mock.Mock())
+        okno.napis.set_text.assert_not_called()
+        okno.obnova.naslednji.assert_not_called()
+
+    def test_kazalec_stare_seje_ne_velja(self):
+        okno = _okno()
+        okno.gledalec = None
+        safeer_control.OddaljeniGledalec._nastavi_kazalec(okno, {"viden": False}, mock.Mock())
+        okno.dogodki.set_cursor.assert_not_called()
+
+    def test_zamenjano_okno_ne_ustavi_nove_seje(self):
+        okno = _okno()
+        okno.zaprto, okno._sporoci_stop = True, False
+        with mock.patch.object(safeer_control.threading, "Thread") as nit:
+            safeer_control.OddaljeniGledalec._zacni(okno, {})
+        nit.assert_not_called()
+
+    def test_novo_upravljanje_pocaka_na_staro_nit(self):
+        control = mock.MagicMock()
+        control._oddaljeni_gledalec = None
+        control._zaslon_zaklep = threading.Lock()
+        control._nova_oddaljena_seja.return_value = {"ok": False}
+        control._zaslon_zaklep.acquire()           # stara nit »Povezi znova« se dela
+        nit = threading.Thread(target=safeer_control.SafeerControl.upravljaj_racunalnik,
+                               args=(control, "naprava"), daemon=True)
+        nit.start()
+        nit.join(0.3)
+        control._nova_oddaljena_seja.assert_not_called()
+        control._zaslon_zaklep.release()
+        nit.join(5)
+        control._nova_oddaljena_seja.assert_called_once_with("naprava")
+
 
 if __name__ == "__main__":
     unittest.main()

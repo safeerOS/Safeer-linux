@@ -918,7 +918,8 @@ class OddaljeniGledalec(Gtk.Window):
         self._crke_dol: set = set()
         self.zvocna_cev = None
         self._ponovi_rod = 0                # samo najnovejsi »Povezi znova« sme odpreti sejo
-        self._ponovi_zaklep = threading.Lock()
+        self._ponovi_zaklep = control._zaslon_zaklep    # skupen: stara in nova seja tecejo ena za drugo
+        self._sporoci_stop = True
         self._pretok_zaklep = threading.Lock()    # gledalec in zvocna_cev se menjata skupaj
         self.sirina_slike = 1920
         self.visina_slike = 1080
@@ -1015,8 +1016,8 @@ class OddaljeniGledalec(Gtk.Window):
         self.obnova.ponastavi()
         self._ponovi()
 
-    def _pokazi_napako(self, sporocilo: str, obnovi: bool = False) -> bool:
-        if self.zaprto:
+    def _pokazi_napako(self, sporocilo: str, obnovi: bool = False, gledalec=None) -> bool:
+        if self.zaprto or (gledalec is not None and self.gledalec is not gledalec):
             return False
         zamik = self.obnova.naslednji(time.monotonic()) if obnovi else None
         if zamik is not None and not self._obnova_cas:
@@ -1150,6 +1151,8 @@ class OddaljeniGledalec(Gtk.Window):
 
     def _zacni(self, podatki: dict) -> None:
         if self.zaprto is True:      # okno zaprto med cakanjem na novo dovoljenje: seja se tam ne sme ostati odprta
+            if self._sporoci_stop is False:     # zamenjalo ga je novo okno: stop bi koncal njegovo sejo
+                return
             threading.Thread(target=self.control._ustavi_oddaljeno_sejo, args=(self.id_naprave,), daemon=True).start()
             return
         self.napis.set_text("Povezujem ...")
@@ -1201,7 +1204,7 @@ class OddaljeniGledalec(Gtk.Window):
                     elif vrsta == OKVIR_OBVESTILO:
                         obvestilo = json.loads(telo.decode("utf-8"))
                         if "kazalec" in obvestilo and ("oblika" in obvestilo or "viden" in obvestilo):
-                            GLib.idle_add(self._nastavi_kazalec, obvestilo)
+                            GLib.idle_add(self._nastavi_kazalec, obvestilo, gledalec)
                         if obvestilo.get("konec"):
                             konec = obvestilo.get("konec")
                             # Racunalnik pove tudi z besedami, zakaj je konec (npr. »prevzeto«: zaslon zdaj gleda
@@ -1215,7 +1218,7 @@ class OddaljeniGledalec(Gtk.Window):
                     # Samodejno znova samo po pretrgani povezavi ali spremenjenem zaslonu; po drugem koncu (odvzet
                     # dostop, prevzem, zajem) nikoli.
                     GLib.idle_add(self._pokazi_napako, str(e),
-                                  konec == "zaslon_spremenjen" or (not konec and isinstance(e, NapakaGledalca)))
+                                  konec == "zaslon_spremenjen" or (not konec and isinstance(e, NapakaGledalca)), gledalec)
 
         threading.Thread(target=delo, name="safeer-gledalec", daemon=True).start()
 
@@ -1251,7 +1254,9 @@ class OddaljeniGledalec(Gtk.Window):
                     "velikost_we": "ew-resize", "velikost_ns": "ns-resize", "premik": "move", "roka": "pointer",
                     "ne": "not-allowed"}
 
-    def _nastavi_kazalec(self, obvestilo: dict) -> bool:
+    def _nastavi_kazalec(self, obvestilo: dict, gledalec=None) -> bool:
+        if gledalec is not None and self.gledalec is not gledalec:
+            return False
         """Kazalec racunalnika ni v sliki (glava "kazalec"): nasemu kazalcu nastavimo njegovo obliko - en kazalec."""
         if self.zaprto:
             return False
@@ -1318,6 +1323,8 @@ class OddaljeniGledalec(Gtk.Window):
                 try:
                     if self.control.link is not None:
                         self.control.link.ukaz_pocakaj(self.id_naprave, "screen.stop", {}, cas=5.0)
+                    if self.zaprto or rod != self._ponovi_rod:     # medtem zaprto ali nova izbira
+                        return
                     novi = self.control._nova_oddaljena_seja(self.id_naprave)
                     if self.zaprto:              # zaprto med cakanjem: nova seja ne sme ostati odprta
                         if novi.get("ok"):
@@ -1446,6 +1453,7 @@ class OddaljeniGledalec(Gtk.Window):
     def zapri(self, sporoci_stop: bool = True) -> None:
         if self.zaprto:
             return
+        self._sporoci_stop = sporoci_stop
         self.zaprto = True
         self._preklici_obnovo()
         self._ustavi_pretok()
@@ -1475,6 +1483,7 @@ class SafeerControl(_OSNOVA):
         self.gledalec: Optional[Gtk.Window] = None
         self._gledalec_naprava = ""          # naprava, katere zaslon okno gledalca trenutno kaže
         self._oddaljeni_gledalec: Optional[OddaljeniGledalec] = None
+        self._zaslon_zaklep = threading.Lock()   # zahtevki za zaslonsko sejo (screen.start/stop) po vrsti
         self._koncano = False
         self._koncano_brez_izhoda = False
         self._izhod_v_teku = False
@@ -2391,8 +2400,8 @@ class SafeerControl(_OSNOVA):
             return {"ok": False, "message": "Naprava ni izbrana."}
         # Metoda se klice iz delovne niti Safeer Linka. GTK spremembe zato prepustimo glavni zanki.
         stari = self._oddaljeni_gledalec
+        koncano = threading.Event()
         if stari is not None:
-            koncano = threading.Event()
 
             def zapri_starega() -> bool:
                 stari.zapri(sporoci_stop=False)
@@ -2401,8 +2410,10 @@ class SafeerControl(_OSNOVA):
 
             GLib.idle_add(zapri_starega)
             koncano.wait(3.0)
-            self._ustavi_oddaljeno_sejo(stari.id_naprave)
-        zacetna = self._nova_oddaljena_seja(id_naprave)
+        with self._zaslon_zaklep:         # stara nit »Povezi znova« najprej konca svoj stop/start
+            if stari is not None:
+                self._ustavi_oddaljeno_sejo(stari.id_naprave)
+            zacetna = self._nova_oddaljena_seja(id_naprave)
         if not zacetna.get("ok"):
             return zacetna
         GLib.idle_add(self._odpri_oddaljeni_gledalec, id_naprave, zacetna, celo, kako)
