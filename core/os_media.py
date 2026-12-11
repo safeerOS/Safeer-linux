@@ -1480,6 +1480,11 @@ def _privzeta_vrata(deli) -> int:
     return deli.port or (443 if deli.scheme == "https" else 80)
 
 
+def _odstotno_ime(gostitelj: str) -> bool:
+    """urllib %XX v imenu odkodira: povezal bi se na drugo ime od preverjenega."""
+    return "%" in gostitelj and ":" not in gostitelj
+
+
 class PreverjenSkok(urllib.request.HTTPRedirectHandler):
     """Preusmeritev ob prenosu vira (D1, pregled 5. 11. 2026): vsak skok posebej - samo http(s), nikoli s https na
     http in z javnega streznika nikoli v domace omrezje (192.168.x, localhost ...: tuj seznam ne sme z nasimi pravicami
@@ -1498,11 +1503,17 @@ class PreverjenSkok(urllib.request.HTTPRedirectHandler):
         star_domace = getattr(req, "_safeer_domace", None)
         if star_domace is None:
             star_domace = media_servers.je_domace_omrezje(star.hostname or "")
+        try:
+            vrata = _privzeta_vrata(nov)    # neveljavna vrata sprozijo ValueError
+        except ValueError:
+            raise urllib.error.HTTPError(req.full_url, code, "preusmeritev na neveljaven naslov", headers, fp) from None
+        if nov.username or nov.password or _odstotno_ime(nov.hostname):
+            raise urllib.error.HTTPError(req.full_url, code, "preusmeritev na neveljaven naslov", headers, fp)
         izid = super().redirect_request(req, fp, code, msg, headers, newurl)
         if izid is None:
             return None
         try:
-            naslovi = _pripni(izid, nov.hostname, _privzeta_vrata(nov))
+            naslovi = _pripni(izid, nov.hostname, vrata)
         except (OSError, UnicodeError) as e:
             raise urllib.error.URLError(e) from None
         # Kot varen_naslov (V4): 169.254 nikoli, ta racunalnik samo s skoka, ki je ze na njem.
@@ -1534,17 +1545,24 @@ def _pripeta_povezava(osnova, req):
     deli = urllib.parse.urlsplit(req.full_url)
     gostitelj, vrata = (deli.hostname or "").lower(), _privzeta_vrata(deli)
     pripeto = getattr(req, "_safeer_pripeto", None)
+    if _odstotno_ime(gostitelj) or _povezavni_v4(gostitelj):
+        raise urllib.error.URLError("naslov ni dovoljen")
+    posrednik = req.has_proxy() or getattr(req, "_tunnel_host", None)
     if pripeto is None and gostitelj and req.host == deli.netloc:
         try:
             _pripni(req, gostitelj, vrata)
         except (OSError, UnicodeError) as e:
             raise urllib.error.URLError(e) from None
         pripeto = req._safeer_pripeto
+        if any(_povezavni_v4(n) for n in pripeto[2]):
+            raise urllib.error.URLError("naslov se razresi v povezavno-lokalni naslov")
 
     class Povezava(osnova):
         def __init__(self, *a, **k):
             super().__init__(*a, **k)
-            if pripeto and (str(self.host).lower(), self.port) == pripeto[:2]:
+            if pripeto and not posrednik:
+                if (str(self.host).lower(), self.port) != pripeto[:2]:
+                    raise urllib.error.URLError("povezava ni na preverjenega gostitelja")
                 self._create_connection = _odpiralec_naslovov(pripeto[2])
     return Povezava
 
