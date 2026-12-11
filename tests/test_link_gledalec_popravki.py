@@ -144,12 +144,11 @@ class PonovniZahtevek(unittest.TestCase):
         for koda, pricakovano in (("cas", True), ("ni_naprave", True), ("zajem_pada", False), ("", False)):
             okno = _okno()
             okno.control._nova_oddaljena_seja.return_value = {"ok": False, "koda": koda, "message": "m"}
-            napake = []
             with mock.patch.object(safeer_control.threading, "Thread") as nit, \
-                    mock.patch.object(safeer_control.GLib, "idle_add", side_effect=lambda f, *a: napake.append(a)):
+                    mock.patch.object(safeer_control.GLib, "idle_add", side_effect=lambda f, *a: f(*a)):
                 safeer_control.OddaljeniGledalec._ponovi(okno)
                 nit.call_args.kwargs["target"]()
-            self.assertEqual(napake, [("m", pricakovano)], koda)
+            self.assertEqual(okno._pokazi_napako.call_args_list, [mock.call("m", pricakovano)], koda)
 
 
 class Nvenc(unittest.TestCase):
