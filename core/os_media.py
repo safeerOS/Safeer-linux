@@ -35,7 +35,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from . import zakoniti_viri
 from . import varen_xml
-from .varen_naslov import _je_zanka, _ni_javen, _povezavni_v4, odpri_varno
+from .varen_naslov import _je_lokalno_ime, _je_zanka, _ni_javen, _povezavni_v4, odpri_varno
 from . import izvirni_jezik
 from . import debrid
 from . import debrid_pravila
@@ -1468,16 +1468,11 @@ def _naslovi_skoka(gostitelj: str, vrata: int) -> list[str]:
     return izid
 
 
-def _domace_ime(gostitelj: str) -> bool:
-    g = (gostitelj or "").lower()
-    return g == "localhost" or g.endswith((".local", ".lan", ".home.arpa"))
-
-
 def _pripni(req, gostitelj: str, vrata: int) -> list[str]:
     """Razresi ime skoka enkrat in si zapomni naslove (povezava gre samo nanje) ter ali je skok v domacem omrezju."""
     naslovi = _naslovi_skoka(gostitelj, vrata)
     req._safeer_pripeto = (gostitelj.lower(), vrata, naslovi)
-    req._safeer_domace = _domace_ime(gostitelj) or (bool(naslovi) and all(_ni_javen(n) for n in naslovi))
+    req._safeer_domace = _je_lokalno_ime(gostitelj) or (bool(naslovi) and all(_ni_javen(n) for n in naslovi))
     return naslovi
 
 
@@ -1515,7 +1510,7 @@ class PreverjenSkok(urllib.request.HTTPRedirectHandler):
                 not any(_je_zanka(n) for n in (star.hostname or "", *getattr(req, "_safeer_pripeto", ("", 0, []))[2]))
                 and any(_je_zanka(n) for n in (nov.hostname, *naslovi))):
             raise urllib.error.HTTPError(req.full_url, code, "preusmeritev na ta racunalnik", headers, fp)
-        if not star_domace and (_domace_ime(nov.hostname) or any(_ni_javen(n) for n in naslovi)):
+        if not star_domace and (_je_lokalno_ime(nov.hostname) or any(_ni_javen(n) for n in naslovi)):
             raise urllib.error.HTTPError(req.full_url, code, "preusmeritev v domace omrezje", headers, fp)
         return izid
 

@@ -274,3 +274,11 @@ def test_zeton_po_https_ne_na_povezavno_lokalni():
         with pytest.raises(urllib.error.URLError):
             varen_naslov.odpri_z_zetonom(urllib.request.Request("https://meta.example/x"), 3)
     assert povezave == []
+
+
+@pytest.mark.parametrize("ime", ["nas.local.", "router.lan.", "localhost.", "sub.localhost"])
+def test_krajevno_ime_s_piko_prek_posrednika(ime):
+    with mock.patch.dict(os.environ, {"https_proxy": "http://proxy.example:3128"}, clear=True), \
+            mock.patch.object(socket, "getaddrinfo", side_effect=socket.gaierror):
+        with pytest.raises(varen_naslov.ZavrnjenNaslov, match="krajevno ime"):
+            varen_naslov.preveri_naslov("https://%s/x" % ime)

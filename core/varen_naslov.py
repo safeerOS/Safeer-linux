@@ -75,8 +75,8 @@ def _je_zanka(naslov: str) -> bool:
 
 
 def _je_lokalno_ime(gostitelj: str) -> bool:
-    g = (gostitelj or "").lower()
-    return g == "localhost" or g.endswith(_LOKALNE_KONCNICE)
+    g = (gostitelj or "").lower().rstrip(".")
+    return g == "localhost" or g.endswith((".localhost", *_LOKALNE_KONCNICE))
 
 
 def _naslovi(gostitelj: str, vrata: int) -> list[str]:

@@ -32,3 +32,9 @@ def test_domaci_streznik_ne_preusmeri_na_metapodatke_ali_ta_racunalnik(cilj, nas
 def test_domaca_preusmeritev_in_zanka_z_zanke_delata():
     assert _skok("http://192.168.1.20/", True, "http://192.168.1.21/x", "192.168.1.21")
     assert _skok("http://127.0.0.1:8096/", True, "http://127.0.0.1:8096/x", "127.0.0.1")
+
+
+@pytest.mark.parametrize("ime", ["nas.local.", "x.localhost"])
+def test_javni_streznik_ne_preusmeri_na_krajevno_ime(ime):
+    with pytest.raises(urllib.error.HTTPError):
+        _skok("http://javen.example/", False, "http://%s/x" % ime, "93.184.215.14")
