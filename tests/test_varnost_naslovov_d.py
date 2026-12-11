@@ -248,3 +248,29 @@ def test_v4_nzb_domacega_indeksatorja_ne_na_zanko():
 def test_v4_plakat_ne_gre_na_vdelano_zanko(streznik, zanka):
     _pot, povezave = _plakat("http://zanka.example/a.png", {"zanka.example": [[zanka]]}, {zanka}, streznik)
     assert povezave == []
+
+
+# ---------------------------------------------------------------- pregled 12. 12.: shema, koncna pika, .local po http
+
+
+@pytest.mark.parametrize("naslov", ["file:///etc/hostname", "data:text/plain,x", "ftp://ftp.example/x"])
+def test_zeton_samo_http_in_https(naslov):
+    with omrezje({"ftp.example": [[JAVNI]]}) as povezave:
+        with pytest.raises(urllib.error.URLError, match="ni dovoljena"):
+            varen_naslov.odpri_z_zetonom(urllib.request.Request(naslov), 3)
+    assert povezave == []
+
+
+@pytest.mark.parametrize("naslovi", [[JAVNI], [DOMAC], [DOMAC, GUA], ["127.0.0.1"]])
+def test_zeton_po_https_javni_domaci_in_ta_racunalnik(naslovi):
+    with omrezje({"strez.example": [naslovi]}) as povezave:
+        with pytest.raises(urllib.error.URLError):
+            varen_naslov.odpri_z_zetonom(urllib.request.Request("https://strez.example/x"), 3)
+    assert povezave == naslovi
+
+
+def test_zeton_po_https_ne_na_povezavno_lokalni():
+    with omrezje({"meta.example": [["169.254.169.254"]]}) as povezave:
+        with pytest.raises(urllib.error.URLError):
+            varen_naslov.odpri_z_zetonom(urllib.request.Request("https://meta.example/x"), 3)
+    assert povezave == []

@@ -274,10 +274,12 @@ def odpri_varno(url, *, glave: Optional[dict] = None, timeout: float = 30, dovol
 def odpri_z_zetonom(zahteva: urllib.request.Request, timeout: float):
     """Zahteva z zetonom ali kljucem: brez preusmeritev. Po http (cistopis) samo v domace omrezje in na pripet naslov;
     https varuje potrdilo."""
-    brez_skoka = lambda _od, _do: False  # noqa: E731
-    if zahteva.type != "http":
-        return urllib.request.build_opener(VarenSkok(dovoli_skok=brez_skoka)).open(zahteva, timeout=timeout)
+    if zahteva.type not in ("http", "https"):   # file://, ftp://, data: bi odprl privzeti urllib
+        raise urllib.error.URLError(f"shema {zahteva.type!r} ni dovoljena (samo http(s))")
+    http_ = zahteva.type == "http"
     try:
-        return odpri_varno(zahteva, timeout=timeout, dovoli_domace=None, dovoli_skok=brez_skoka, samo_domaci=True)
+        # https: potrdilo varuje, domace in javne naslove smemo mesati; 169.254 in poverilnice so zavrnjene povsod.
+        return odpri_varno(zahteva, timeout=timeout, dovoli_domace=None if http_ else True,
+                           dovoli_skok=lambda _od, _do: False, samo_domaci=http_)
     except ZavrnjenNaslov as napaka:
         raise urllib.error.URLError(str(napaka)) from napaka
