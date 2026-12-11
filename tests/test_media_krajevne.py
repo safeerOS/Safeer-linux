@@ -75,6 +75,29 @@ class Krajevne(unittest.TestCase):
         self.assertEqual(sorted(v["naslov"] for v in r["vnosi"]), ["s2", "s3", "s4", "s5"])
         self.assertEqual(r["krajevno"], {"prikazanih": 4, "vseh": 6})
 
+    def test_odpri_sprejme_vse_prikazane_koncnice(self):
+        from core import gostitelj, varuh_procesov
+        for ime in ("v.ogv", "s.avif", "p.ts"):
+            pot = _datoteka(self.glasba, ime)
+            with mock.patch.object(gostitelj, "orodje", return_value="/usr/bin/xdg-open"), \
+                    mock.patch.object(varuh_procesov, "zazeni_program", return_value=1), \
+                    mock.patch("subprocess.Popen"):
+                self.assertTrue(os_media.odpri(str(pot)), ime)
+
+    def test_obvestila_o_meji_ni_pri_radiu_in_tv(self):
+        for i in range(6):
+            _datoteka(self.glasba, "s%d.mp3" % i)
+        with mock.patch.object(os_media, "MAX_FILES", 4), \
+                mock.patch.object(self.center, "_personal_items", return_value=[]), \
+                mock.patch.object(self.center._zakoniti_viri, "get", return_value=[]):
+            for vrsta in ("", "vse", "glasba", "film", "slika"):
+                self.assertTrue(self.center.catalog("", vrsta, samo_lokalno=True)["krajevno"], vrsta)
+            for vrsta in ("vse", "glasba", "film"):
+                self.assertTrue(self.center.catalog("", vrsta)["krajevno"], vrsta)
+            for vrsta in ("radio", "tv-v-zivo"):
+                self.assertEqual(self.center.catalog("", vrsta)["krajevno"], {}, vrsta)
+                self.assertEqual(self.center.catalog("", vrsta, samo_lokalno=True)["krajevno"], {}, vrsta)
+
     def test_nobena_podmapa_se_ne_izgubi(self):
         for i in range(90):
             _datoteka(self.glasba, "m%02d/s%02d.mp3" % (i, i))
