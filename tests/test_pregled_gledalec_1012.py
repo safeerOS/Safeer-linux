@@ -29,6 +29,15 @@ class VrataInVticnica(unittest.TestCase):
         varna.close.assert_called_once()
 
 
+def _control():
+    c = types.SimpleNamespace(_oddaljeni_gledalec=None, _zaslon_zaklepi={}, _seje_rod={}, _zaslon_zahteva=0,
+                              _zaslon_stanje=threading.Lock(), _nova_oddaljena_seja=mock.Mock(),
+                              _ustavi_oddaljeno_sejo=mock.Mock(), _odpri_oddaljeni_gledalec=mock.Mock())
+    for ime in ("_zaklep_zaslona", "_ustavi_ce_velja", "upravljaj_racunalnik"):
+        setattr(c, ime, types.MethodType(getattr(safeer_control.SafeerControl, ime), c))
+    return c
+
+
 def _okno():
     okno = mock.MagicMock()
     okno.zaprto = False
@@ -179,27 +188,40 @@ class TekmeOkna(unittest.TestCase):
         safeer_control.OddaljeniGledalec._nastavi_kazalec(okno, {"viden": False}, mock.Mock())
         okno.dogodki.set_cursor.assert_not_called()
 
-    def test_zamenjano_okno_ne_ustavi_nove_seje(self):
-        okno = _okno()
-        okno.zaprto, okno._sporoci_stop = True, False
-        with mock.patch.object(safeer_control.threading, "Thread") as nit:
-            safeer_control.OddaljeniGledalec._zacni(okno, {})
-        nit.assert_not_called()
+    def test_zakasnjen_stop_ne_konca_nove_seje(self):
+        c = _control()
+        c._seje_rod["a"] = 2
+        c._ustavi_ce_velja("a", 1)
+        c._ustavi_oddaljeno_sejo.assert_not_called()
+        c._ustavi_ce_velja("a", 2)
+        c._ustavi_oddaljeno_sejo.assert_called_once_with("a")
 
-    def test_novo_upravljanje_pocaka_na_staro_nit(self):
-        control = mock.MagicMock()
-        control._oddaljeni_gledalec = None
-        control._zaslon_zaklep = threading.Lock()
-        control._nova_oddaljena_seja.return_value = {"ok": False}
-        control._zaslon_zaklep.acquire()           # stara nit »Povezi znova« se dela
-        nit = threading.Thread(target=safeer_control.SafeerControl.upravljaj_racunalnik,
-                               args=(control, "naprava"), daemon=True)
+    def test_ista_naprava_pocaka_druga_ne(self):
+        c = _control()
+        c._nova_oddaljena_seja.return_value = {"ok": False}
+        c._zaklep_zaslona("a").acquire()           # stara nit »Povezi znova« za a se dela
+        c.upravljaj_racunalnik("b")
+        c._nova_oddaljena_seja.assert_called_once_with("b")
+        nit = threading.Thread(target=c.upravljaj_racunalnik, args=("a",), daemon=True)
         nit.start()
         nit.join(0.3)
-        control._nova_oddaljena_seja.assert_not_called()
-        control._zaslon_zaklep.release()
+        self.assertEqual(c._nova_oddaljena_seja.call_count, 1)
+        c._zaklep_zaslona("a").release()
         nit.join(5)
-        control._nova_oddaljena_seja.assert_called_once_with("naprava")
+        self.assertEqual(c._nova_oddaljena_seja.call_count, 2)
+
+    def test_velja_samo_zadnja_izbira(self):
+        c = _control()
+
+        def seja(naprava):
+            if naprava == "a":
+                c.upravljaj_racunalnik("b")      # drugi klik, medtem ko a se odpira
+            return {"ok": True}
+        c._nova_oddaljena_seja.side_effect = seja
+        with mock.patch.object(safeer_control.GLib, "idle_add") as idle:
+            c.upravljaj_racunalnik("a")
+        self.assertEqual([k.args[1] for k in idle.call_args_list], ["b"])
+        c._ustavi_oddaljeno_sejo.assert_called_once_with("a")
 
 
 if __name__ == "__main__":

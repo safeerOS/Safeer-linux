@@ -918,8 +918,8 @@ class OddaljeniGledalec(Gtk.Window):
         self._crke_dol: set = set()
         self.zvocna_cev = None
         self._ponovi_rod = 0                # samo najnovejsi »Povezi znova« sme odpreti sejo
-        self._ponovi_zaklep = control._zaslon_zaklep    # skupen: stara in nova seja tecejo ena za drugo
-        self._sporoci_stop = True
+        self._ponovi_zaklep = control._zaklep_zaslona(id_naprave)   # na napravo: stara in nova seja po vrsti
+        self._seja_rod = control._seje_rod.get(id_naprave, 0)
         self._pretok_zaklep = threading.Lock()    # gledalec in zvocna_cev se menjata skupaj
         self.sirina_slike = 1920
         self.visina_slike = 1080
@@ -1151,9 +1151,8 @@ class OddaljeniGledalec(Gtk.Window):
 
     def _zacni(self, podatki: dict) -> None:
         if self.zaprto is True:      # okno zaprto med cakanjem na novo dovoljenje: seja se tam ne sme ostati odprta
-            if self._sporoci_stop is False:     # zamenjalo ga je novo okno: stop bi koncal njegovo sejo
-                return
-            threading.Thread(target=self.control._ustavi_oddaljeno_sejo, args=(self.id_naprave,), daemon=True).start()
+            threading.Thread(target=self.control._ustavi_ce_velja, args=(self.id_naprave, self._seja_rod),
+                             daemon=True).start()
             return
         self.napis.set_text("Povezujem ...")
         self.ponovno.set_visible(False)
@@ -1453,7 +1452,6 @@ class OddaljeniGledalec(Gtk.Window):
     def zapri(self, sporoci_stop: bool = True) -> None:
         if self.zaprto:
             return
-        self._sporoci_stop = sporoci_stop
         self.zaprto = True
         self._preklici_obnovo()
         self._ustavi_pretok()
@@ -1461,8 +1459,8 @@ class OddaljeniGledalec(Gtk.Window):
             self.control._oddaljeni_gledalec = None
         self.destroy()
         if sporoci_stop:
-            threading.Thread(target=self.control._ustavi_oddaljeno_sejo,
-                             args=(self.id_naprave,), name="safeer-gledalec-stop", daemon=True).start()
+            threading.Thread(target=self.control._ustavi_ce_velja, args=(self.id_naprave, self._seja_rod),
+                             name="safeer-gledalec-stop", daemon=True).start()
 
 
 # V procesu Safeer OS (core/en_proces.py) je Control Gio.Application: drugi Gtk.Application v istem procesu se ne
@@ -1483,7 +1481,10 @@ class SafeerControl(_OSNOVA):
         self.gledalec: Optional[Gtk.Window] = None
         self._gledalec_naprava = ""          # naprava, katere zaslon okno gledalca trenutno kaže
         self._oddaljeni_gledalec: Optional[OddaljeniGledalec] = None
-        self._zaslon_zaklep = threading.Lock()   # zahtevki za zaslonsko sejo (screen.start/stop) po vrsti
+        self._zaslon_zaklepi: dict = {}      # naprava -> zaklep za screen.start/stop
+        self._seje_rod: dict = {}            # naprava -> stevilka zadnje seje, ki jo je odprl uporabnik
+        self._zaslon_zahteva = 0             # samo zadnja izbira »Upravljaj« odpre okno
+        self._zaslon_stanje = threading.Lock()
         self._koncano = False
         self._koncano_brez_izhoda = False
         self._izhod_v_teku = False
@@ -2393,15 +2394,28 @@ class SafeerControl(_OSNOVA):
         return {"ok": True, "ime": ime, "naslov": str(naprava.get("naslov") or ""), "seja": seja,
                 "vrata_huba": vrata_huba}
 
+    def _zaklep_zaslona(self, id_naprave: str):
+        with self._zaslon_stanje:
+            return self._zaslon_zaklepi.setdefault(id_naprave, threading.Lock())
+
+    def _ustavi_ce_velja(self, id_naprave: str, rod: int) -> None:
+        """Zakasnjen »stop« zaprtega okna: ce je medtem nova seja iste naprave, je ne sme koncati."""
+        with self._zaklep_zaslona(id_naprave):
+            if rod == self._seje_rod.get(id_naprave, 0):
+                self._ustavi_oddaljeno_sejo(id_naprave)
+
     def upravljaj_racunalnik(self, id_naprave: str, celo: bool = False, kako: Optional[dict] = None) -> dict:
         """Pripravi sejo in odpre gledalec v glavnem procesu Controla (`celo`: takoj celozaslonsko - Prostori)."""
         id_naprave = str(id_naprave or "")
         if not id_naprave:
             return {"ok": False, "message": "Naprava ni izbrana."}
         # Metoda se klice iz delovne niti Safeer Linka. GTK spremembe zato prepustimo glavni zanki.
+        with self._zaslon_stanje:
+            self._zaslon_zahteva += 1
+            zahteva = self._zaslon_zahteva
         stari = self._oddaljeni_gledalec
-        koncano = threading.Event()
         if stari is not None:
+            koncano = threading.Event()
 
             def zapri_starega() -> bool:
                 stari.zapri(sporoci_stop=False)
@@ -2410,10 +2424,20 @@ class SafeerControl(_OSNOVA):
 
             GLib.idle_add(zapri_starega)
             koncano.wait(3.0)
-        with self._zaslon_zaklep:         # stara nit »Povezi znova« najprej konca svoj stop/start
-            if stari is not None:
-                self._ustavi_oddaljeno_sejo(stari.id_naprave)
+            if stari.id_naprave != id_naprave:      # druga naprava: na njen odgovor nova ne caka
+                threading.Thread(target=self._ustavi_ce_velja, args=(stari.id_naprave, stari._seja_rod),
+                                 daemon=True).start()
+        with self._zaklep_zaslona(id_naprave):
+            if zahteva != self._zaslon_zahteva:     # uporabnik je medtem izbral drugace
+                return {"ok": True}
+            if stari is not None and stari.id_naprave == id_naprave:
+                self._ustavi_oddaljeno_sejo(id_naprave)
+            self._seje_rod[id_naprave] = self._seje_rod.get(id_naprave, 0) + 1
             zacetna = self._nova_oddaljena_seja(id_naprave)
+            if zahteva != self._zaslon_zahteva:
+                if zacetna.get("ok"):
+                    self._ustavi_oddaljeno_sejo(id_naprave)
+                return {"ok": True}
         if not zacetna.get("ok"):
             return zacetna
         GLib.idle_add(self._odpri_oddaljeni_gledalec, id_naprave, zacetna, celo, kako)
@@ -2424,6 +2448,9 @@ class SafeerControl(_OSNOVA):
         try:
             # Na izbranem monitorju (Zasloni, desni klik): celozaslonsko na njem ali okno na njegovi sredini.
             na_monitorju = bool(kako and kako.get("monitor"))
+            star = self._oddaljeni_gledalec
+            if star is not None:             # nikoli dve okni: prejsnje bi ostalo brez reference in s sejo
+                star.zapri(sporoci_stop=star.id_naprave != id_naprave)
             okno = OddaljeniGledalec(self, id_naprave, podatki, celo=celo and not na_monitorju)
             self._oddaljeni_gledalec = okno
             self._dodaj_okno(okno)
