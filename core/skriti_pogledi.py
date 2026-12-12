@@ -26,10 +26,10 @@ class SkritiPogledi:
         zdaj = self._ura()
         izid = []
         for ime, od in list(self._od.items()):
-            if zdaj - od < self.meja_s:
-                continue
-            if ime in self._zadrzani or zadrzi(ime):
+            if ime in self._zadrzani or zadrzi(ime):      # zadrzan ze pred mejo: cas se osvezi sproti
                 self._od[ime] = zdaj
+                continue
+            if zdaj - od < self.meja_s:
                 continue
             izid.append(ime)
         return izid

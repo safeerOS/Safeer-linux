@@ -54,6 +54,16 @@ class SkritiPogledi_(unittest.TestCase):
         self.ura.t += 1
         self.assertEqual(self.s.za_sprostitev(), ["predvajalnik"])
 
+    def test_zadrzan_pred_mejo_in_konec_igranja_pred_iztekom(self):
+        self.s.skrij("predvajalnik")
+        for _ in range(9):                         # igra 9 min 30 s, tik pred mejo
+            self.ura.t += 60
+            self.assertEqual(self.s.za_sprostitev(lambda ime: True), [])
+        self.ura.t += 30
+        self.assertEqual(self.s.za_sprostitev(), [])        # igranje konec; 600 s od skritja, a mirovanje se steje od konca
+        self.ura.t += 600
+        self.assertEqual(self.s.za_sprostitev(), ["predvajalnik"])
+
     def test_pozabi_odstrani_par(self):
         self.s.skrij("nastavitve")
         self.ura.t += 10_000
