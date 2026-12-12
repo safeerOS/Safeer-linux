@@ -238,6 +238,12 @@ class PreusmeritevKlicateljiTest(unittest.TestCase):
             s.server_close()
         shutil.rmtree(cls.mapa, ignore_errors=True)
 
+    def setUp(self):
+        # Kljuca TMDB ni v kodi: klicatelja TMDB preizkusa dobita lazen kljuc iz okolja (brez njega se zahteva ne naredi).
+        okolje = mock.patch.dict(os.environ, {"SAFEER_TMDB_API_KEY": "ab" * 16})
+        okolje.start()
+        self.addCleanup(okolje.stop)
+
     def _nastavi_preusmeritev_tls(self, zacetna_pot, telo_cilj, vrsta="application/json"):
         self.tls_b.tabela = {"/cilj": (200, {"Content-Type": vrsta}, telo_cilj)}
         self.tls_a.tabela = {zacetna_pot: (302, {"Location": "https://127.0.0.2:%d/cilj" % self.vrata_tls_b}, b"")}

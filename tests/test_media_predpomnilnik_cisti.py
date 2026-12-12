@@ -29,6 +29,12 @@ class _Odgovor:
 
 
 class PredpomnilnikSeCisti(unittest.TestCase):
+    def setUp(self):
+        # Kljuca TMDB ni v kodi: preizkus dobi lazen kljuc iz okolja.
+        okolje = mock.patch.dict(os.environ, {"SAFEER_TMDB_API_KEY": "ab" * 16})
+        okolje.start()
+        self.addCleanup(okolje.stop)
+
     def test_stari_zapisi_izginejo_knjiznice_ostanejo(self):
         with tempfile.TemporaryDirectory() as td:
             c = os_media.MediaCenter(td, roots=[])

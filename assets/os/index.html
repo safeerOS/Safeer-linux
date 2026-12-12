@@ -286,6 +286,7 @@
                   </div>
                 </div>
               </div>
+              <p class="drobno tmdb-namig" id="mediaTmdbNamig" role="status" hidden><span data-t="tmdbNamig"></span> <button type="button" class="gumb" id="mediaTmdbNamigGumb" data-t="tmdbNamigGumb"></button></p>
               <div class="kat-zanri" id="mediaZanri" role="group" hidden></div>
               <div class="kat-seznami" id="mediaSeznami" hidden></div>
               <!-- Glasba s tega racunalnika je del kataloga Glasba (lastnik, 11. 10. 2026), ne svoj razdelek nad njim. -->
@@ -951,6 +952,18 @@
       <h4 id="debridSekcijaNaslov" data-t="debridNaslov"></h4>
       <div class="drobno" id="debridPovzetek" aria-live="polite"></div>
       <button type="button" class="gumb" id="debridOdpriIzVirov" data-t="debridNastavitve"></button>
+    </section>
+    <!-- Kljuc TMDB (plakati in opisi): vsak uporabnik vnese svojega; polje je ob vsakem odprtju prazno, kljuc se ne vrne
+         na stran (core/os_media.tmdb_*, most mediaTmdbKljuc). -->
+    <section class="vgr-sekcija tmdb-sekcija" id="tmdbSekcija" aria-labelledby="tmdbNaslov">
+      <h4 id="tmdbNaslov" data-t="tmdbNaslov"></h4>
+      <p class="drobno vgr-odgovornost" id="tmdbNavodilo" data-t="tmdbNavodilo"></p>
+      <p class="drobno unp-stanje" id="tmdbStanje" role="status" aria-live="polite"></p>
+      <form class="tmdb-obrazec" id="tmdbObrazec" novalidate autocomplete="off">
+        <label class="unp-polje"><span data-t="tmdbPolje"></span><input id="tmdbKljuc" type="password" maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="tmdbNavodilo"></label>
+        <div class="gumbi"><button type="button" class="gumb" id="tmdbOdstrani" data-t="tmdbOdstrani"></button><button type="submit" class="gumb glavni" id="tmdbPreveri" data-t="tmdbPreveri"></button></div>
+        <p class="drobno kat-vir-sporocilo" id="tmdbSporocilo" role="status" aria-live="polite"></p>
+      </form>
     </section>
     <!-- Lasten ponudnik Usenet (naloga 114, core/usenet_vezava.py): geslo gre samo v sistemsko zbirko in se nikoli ne
          vrne na stran (polje je ob vsakem odprtju prazno); »Preveri« samo na klik, izid je koda iz besedila.js. -->
