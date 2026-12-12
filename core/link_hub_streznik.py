@@ -4545,9 +4545,10 @@ def _na_privzetih_vratih_ze_tece_hub(timeout: float = 1.5) -> bool:
     """Ali na tem racunalniku na privzetih vratih ze odgovarja Safeer Hub (pot zdravja, TLS brez preverjanja)."""
     import ssl as _ssl
     import urllib.request as _u
+    from core import varen_url
     try:
         ctx = _ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = _ssl.CERT_NONE
-        with _u.urlopen(_u.Request("https://127.0.0.1:%d/cast/health" % PRIVZETA_VRATA, headers={"Accept": "application/json"}), timeout=timeout, context=ctx) as o:
+        with varen_url.odpri(_u.Request("https://127.0.0.1:%d/cast/health" % PRIVZETA_VRATA, headers={"Accept": "application/json"}), timeout=timeout, context=ctx) as o:
             return o.status == 200
     except Exception as e:  # noqa: BLE001
         return getattr(e, "code", 0) == 401
