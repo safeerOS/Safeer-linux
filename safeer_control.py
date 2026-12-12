@@ -3020,7 +3020,10 @@ class SafeerControl(_OSNOVA):
         try:
             # Namizno okolje (safeer-os) ali aplikacija (safeer-os-app, od 20. 10. 2026): ista razlicica Safeer OS, paket za
             # posodobitev izbere os_posodobitve (aplikacija dobi "deb_app"). Namescen je kvecjemu eden.
-            izpis = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"],
+            dpkg = next((p for p in ("/usr/bin/dpkg-query", "/bin/dpkg-query") if os.path.exists(p)), None)
+            if dpkg is None:
+                raise FileNotFoundError("dpkg-query")     # brez dpkg (ne Debian): ujame spodnji except, kot doslej
+            izpis = subprocess.run([dpkg, "-W", "-f=${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"],
                                    capture_output=True, text=True, timeout=10).stdout
             for vrstica in izpis.splitlines():
                 stanje, _, v = vrstica.partition(" ")
