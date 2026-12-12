@@ -21,10 +21,18 @@ class SkritiPogledi:
         self._od.pop(ime, None)
 
     def za_sprostitev(self, zadrzi=lambda _ime: False) -> list:
-        """Imena skritih parov, ki so skriti vsaj meja_s in jih ne zadrzi ne seznam ne zadrzi(ime)."""
+        """Imena skritih parov, ki so skriti vsaj meja_s in jih ne zadrzi ne seznam ne zadrzi(ime). Zadrzan par dobi nov
+        cas skritja: mirovanje se steje od trenutka, ko ga nic vec ne zadrzuje (pregled agy 12. 12. 2026, najdba 6)."""
         zdaj = self._ura()
-        return [ime for ime, od in self._od.items()
-                if zdaj - od >= self.meja_s and ime not in self._zadrzani and not zadrzi(ime)]
+        izid = []
+        for ime, od in list(self._od.items()):
+            if zdaj - od < self.meja_s:
+                continue
+            if ime in self._zadrzani or zadrzi(ime):
+                self._od[ime] = zdaj
+                continue
+            izid.append(ime)
+        return izid
 
     def pozabi(self, ime: str) -> None:
         self._od.pop(ime, None)

@@ -45,6 +45,15 @@ class SkritiPogledi_(unittest.TestCase):
         self.ura.t += 10_000
         self.assertEqual(self.s.za_sprostitev(zadrzi=lambda ime: True), [])
 
+    def test_zadrzan_par_dobi_nov_cas_skritja(self):
+        self.s.skrij("predvajalnik")
+        self.ura.t += 10_000
+        self.assertEqual(self.s.za_sprostitev(lambda ime: True), [])      # igra: cas se osvezi
+        self.ura.t += 599
+        self.assertEqual(self.s.za_sprostitev(), [])                       # igranje je koncano, mirovanje se steje od zdaj
+        self.ura.t += 1
+        self.assertEqual(self.s.za_sprostitev(), ["predvajalnik"])
+
     def test_pozabi_odstrani_par(self):
         self.s.skrij("nastavitve")
         self.ura.t += 10_000
@@ -115,14 +124,20 @@ class Vezava(unittest.TestCase):
         self.assertIn("self._skriti.pokazi(ime)", py, "ponovno odprtje ponastavi cas")
         self.assertIn("def _sprosti_skrite(self)", py)
         telo = py.split("def _sprosti_skrite(self)")[1].split("\n    def ")[0]
+        ime_telo = py.split("def _sprosti_skrito_ime(self")[1].split("\n    def ")[0]
         self.assertIn("_unici_pogled(pogled)", telo_sprostitve(py), "pogled se sprosti z run_dispose")
-        self.assertIn("self._sprosti_okno_s_pogledom(okno, pogled)", telo)
-        self.assertIn("self.okna_razdelkov.pop(ime", telo, "par izgine iz slovarja, naslednje odprtje ga ustvari znova")
+        self.assertIn("self._sprosti_okno_s_pogledom(okno, pogled)", ime_telo)
+        self.assertIn("self.okna_razdelkov.pop(ime", ime_telo, "par izgine iz slovarja, naslednje odprtje ga ustvari znova")
         self.assertIn("GLib.timeout_add_seconds(60, self._sprosti_skrite)", py)
-        self.assertEqual(py.count('self._skriti.skrij("predvajalnik")'), 2, "obe poti skritja predvajalnika")
+        self.assertEqual(py.count('self._skriti.skrij("predvajalnik")'), 1,
+                         "samo pot delovne povrsine; samostojni Player s Spletom ne sme izgubiti zadnjega okna")
         self.assertIn('self._skriti.pokazi("predvajalnik")', py)
         self.assertIn("kanali.odpni(pogled)", telo_sprostitve(py), "kanali Sporocil se odpnejo, ne unicijo")
         self.assertIn("new Event('pagehide')", py, "Zapiski: stran shrani, preden se sprosti")
+        self.assertIn("finally:\n            okno.destroy()", py, "okno se uniči tudi ob napaki pri pogledu")
+        self.assertIn("self._shrani_pred_sprostitvijo.discard(ime)", py.split("def _sprosti_skrito_ime")[1],
+                      "zastarela zastavica Zapiskov se pocisti")
+        self.assertIn("self._sprosti_skrito_ime(ime)", telo, "napaka pri enem imenu ne ustavi casovnika")
         zadrzan = py.split("def _skrit_zadrzan(self")[1].split("\n    def ")[0]
         self.assertIn("_medijska_plast is not None", zadrzan)
         self.assertIn('"predvaja", "premor"', zadrzan, "predvajalnik z igro ali premorom se ne sprosti")
