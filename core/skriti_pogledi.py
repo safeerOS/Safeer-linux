@@ -5,9 +5,8 @@ Zaprto okno razdelka se samo skrije, pogled pa je do tedaj zivel do konca seje (
 import time
 
 MEJA_S = 600           # 10 min skritega okna
-# Razdelki, ki jih ne sprostimo: Sporocila nosijo vdelane kanale (plasti so vezane na pogled), Zapiski imajo
-# besedilo, za katero Python ne ve, ali je shranjeno. Brez varnega znamenja stanja ostaneta skrita, kot doslej.
-ZADRZANI = frozenset({"sporocila", "zapiski"})
+# Imena, ki se ne sprostijo nikoli (privzeto nobeno): stanje strani presoja gostitelj s pogojem zadrzi (safeer_os._skrit_zadrzan).
+ZADRZANI: frozenset = frozenset()
 
 
 class SkritiPogledi:

@@ -628,6 +628,19 @@ class KanaliSporocil:
             p["sklad"].set_visible(False)
             p["kanal"] = None
 
+    def odpni(self, pogled) -> None:
+        """Pogled strani se sprosti: kanali ostanejo zivi (zivi/gradnik), le odpnemo jih od plasti te strani; naslednji
+        pokazi() jih vstavi v novo plast."""
+        p = self.plasti.pop(id(pogled), None)
+        if p is None:
+            return
+        sklad = p["sklad"]
+        otrok = sklad.get_first_child()
+        while otrok is not None:
+            naslednji = otrok.get_next_sibling()
+            sklad.remove(otrok)
+            otrok = naslednji
+
     def ukaz(self, kid: str, ukaz: str) -> bool:
         z = self.zivi.get(kid)
         if z is None or z.aplikacija is None:

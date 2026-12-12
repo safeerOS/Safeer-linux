@@ -32,11 +32,13 @@ class SkritiPogledi_(unittest.TestCase):
         self.s.pokazi("nastavitve")
         self.assertEqual(self.s.za_sprostitev(), [])
 
-    def test_sporocila_in_zapiski_ostaneta(self):
-        for ime in ("sporocila", "zapiski", "nastavitve"):
+    def test_vsa_imena_se_sprostijo_zadrzi_odloca_gostitelj(self):
+        for ime in ("sporocila", "zapiski", "nastavitve", "predvajalnik"):
             self.s.skrij(ime)
         self.ura.t += 10_000
-        self.assertEqual(self.s.za_sprostitev(), ["nastavitve"])
+        self.assertEqual(sorted(self.s.za_sprostitev()), ["nastavitve", "predvajalnik", "sporocila", "zapiski"])
+        self.assertEqual(sorted(self.s.za_sprostitev(lambda ime: ime == "predvajalnik")),
+                         ["nastavitve", "sporocila", "zapiski"])
 
     def test_zadrzi_pogoj_prepreci_sprostitev(self):
         self.s.skrij("nastavitve")
@@ -50,6 +52,61 @@ class SkritiPogledi_(unittest.TestCase):
         self.assertEqual(self.s.za_sprostitev(), [])
 
 
+class _Gradnik:
+    def __init__(self, ime):
+        self.ime, self.stars = ime, None
+
+
+class _Sklad:
+    """Lazni Gtk.Stack: samo otroci, kot jih bere KanaliSporocil.odpni."""
+    def __init__(self, *otroci):
+        self.otroci = list(otroci)
+        for o in self.otroci:
+            o.stars = self
+
+    def get_first_child(self):
+        return self.otroci[0] if self.otroci else None
+
+    def remove(self, o):
+        self.otroci.remove(o)
+        o.stars = None
+
+
+def _naslednji(o):
+    st = o.stars
+    if st is None:
+        return None
+    i = st.otroci.index(o)
+    return st.otroci[i + 1] if i + 1 < len(st.otroci) else None
+
+
+class OdpniKanale(unittest.TestCase):
+    def test_odpni_odpne_vse_kanale_in_pozabi_plast(self):
+        from core.os_kanali_sporocil import KanaliSporocil
+        a, b = _Gradnik("a"), _Gradnik("b")
+        sklad = _Sklad(a, b)
+        a.get_next_sibling = lambda a=a: _naslednji(a)
+        b.get_next_sibling = lambda b=b: _naslednji(b)
+        pogled = object()
+        k = KanaliSporocil.__new__(KanaliSporocil)
+        k.plasti = {id(pogled): {"sklad": sklad, "pogled": pogled, "kanal": "a"}}
+        k.odpni(pogled)
+        self.assertIsNone(a.stars)
+        self.assertIsNone(b.stars)
+        self.assertEqual(k.plasti, {})
+        k.odpni(pogled)       # ponovni klic ne pade
+
+    def test_odpni_neznan_pogled_ni_napaka(self):
+        from core.os_kanali_sporocil import KanaliSporocil
+        k = KanaliSporocil.__new__(KanaliSporocil)
+        k.plasti = {}
+        k.odpni(object())
+
+
+def telo_sprostitve(py):
+    return py.split("def _sprosti_okno_s_pogledom(self")[1].split("\n    def ")[0]
+
+
 class Vezava(unittest.TestCase):
     def test_safeer_os_skrije_sprosti_in_pokaze(self):
         with open(os.path.join(KOREN, "safeer_os.py"), encoding="utf-8") as f:
@@ -58,9 +115,17 @@ class Vezava(unittest.TestCase):
         self.assertIn("self._skriti.pokazi(ime)", py, "ponovno odprtje ponastavi cas")
         self.assertIn("def _sprosti_skrite(self)", py)
         telo = py.split("def _sprosti_skrite(self)")[1].split("\n    def ")[0]
-        self.assertIn("_unici_pogled(pogled)", telo, "pogled se sprosti z run_dispose")
+        self.assertIn("_unici_pogled(pogled)", telo_sprostitve(py), "pogled se sprosti z run_dispose")
+        self.assertIn("self._sprosti_okno_s_pogledom(okno, pogled)", telo)
         self.assertIn("self.okna_razdelkov.pop(ime", telo, "par izgine iz slovarja, naslednje odprtje ga ustvari znova")
         self.assertIn("GLib.timeout_add_seconds(60, self._sprosti_skrite)", py)
+        self.assertEqual(py.count('self._skriti.skrij("predvajalnik")'), 2, "obe poti skritja predvajalnika")
+        self.assertIn('self._skriti.pokazi("predvajalnik")', py)
+        self.assertIn("kanali.odpni(pogled)", telo_sprostitve(py), "kanali Sporocil se odpnejo, ne unicijo")
+        self.assertIn("new Event('pagehide')", py, "Zapiski: stran shrani, preden se sprosti")
+        zadrzan = py.split("def _skrit_zadrzan(self")[1].split("\n    def ")[0]
+        self.assertIn("_medijska_plast is not None", zadrzan)
+        self.assertIn('"predvaja", "premor"', zadrzan, "predvajalnik z igro ali premorom se ne sprosti")
 
 
 if __name__ == "__main__":
