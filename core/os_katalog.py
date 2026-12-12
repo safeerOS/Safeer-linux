@@ -688,6 +688,8 @@ class Katalog:
         "mediaKnjiznicaOdstrani": "_knjiznica_odstrani", "mediaKnjiznicaObdrzi": "_knjiznica_obdrzi",
         "mediaMotorPreklici": "_motor_preklici", "mediaTokovi": "_tokovi", "mediaDebrid": "_debrid",
         "mediaUsenetPonudnik": "_usenet_ponudnik",
+        # Uporabnikov kljuc TMDB (okno Viri): stanje, shrani, odstrani. Odgovor so samo kode, nikoli kljuc.
+        "mediaTmdbKljuc": "_tmdb_kljuc",
         "mediaPolice": "_police", "mediaOdkrivanje": "_odkrivanje", "mediaPriljubljena": "_priljubljena", "mediaOgledano": "_ogledano",
         "mediaPolicaPredvajaj": "_polica_predvajaj", "mediaPredvajanTok": "_predvajan_tok",
         "mediaNaslednjaPredvajaj": "_naslednja_predvajaj", "mediaNaslednjaPreklici": "_naslednja_preklici",
@@ -1692,6 +1694,21 @@ class Katalog:
     def _debrid(self, a: list) -> Any:
         """Naloga 131: debrid storitve - stanje, izbira ob zvrsteh, kljuci (core/debrid.most)."""
         return debrid.most(self.mc.debrid, list(a or []))
+
+    def _tmdb_kljuc(self, a: list) -> Any:
+        """Kljuc TMDB: [stanje] | [shrani, vnos] | [odstrani]. Vedno slovar s kodo; izjema z naslovom ne sme ven."""
+        a = list(a or [])
+        dejanje = a[0] if a and isinstance(a[0], str) else ""
+        try:
+            if dejanje == "stanje":
+                return {"ok": True, "koda": "", "stanje": self.mc.tmdb_stanje()}
+            if dejanje == "shrani":
+                return self.mc.tmdb_shrani(a[1] if len(a) > 1 else None)
+            if dejanje == "odstrani":
+                return self.mc.tmdb_odstrani()
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "koda": "napaka"}
+        return {"ok": False, "koda": "n_oblika"}
 
     def _usenet_ponudnik(self, a: list) -> Any:
         """Naloga 114: okno »Moji viri -> Usenet ponudnik« (core/usenet_vezava.most: stanje, shrani, preveri, odstrani).
