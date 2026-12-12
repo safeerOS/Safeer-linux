@@ -107,6 +107,7 @@ from core import os_medijska_plast  # noqa: E402
 from core import os_vgrajeni_viri  # noqa: E402
 from core import x11  # noqa: E402
 from core import seja_prikaza  # noqa: E402
+from core.skriti_pogledi import SkritiPogledi  # noqa: E402
 from core.sporocila import vklop as sporocila_vklop  # noqa: E402
 pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom: omrezni procesi WebKita z mejo pomnilnika
 # Globalni model predpomnilnika po profilu PRED prvim lastnim WebContext (strani Safeer OS, Splet): WebProcessCache ga
@@ -2074,6 +2075,9 @@ class SafeerOS(Gtk.Application):
         self.okno_predvajalnik: Optional[Gtk.ApplicationWindow] = None
         #: Okna razdelkov na delovni povrsini (ime -> (okno, pogled)), glej _odpri_okno_razdelka.
         self.okna_razdelkov: dict = {}
+        #: Cas skritja oken razdelkov: po mirovanju se pogled sprosti (core/skriti_pogledi.py), spletni proces vrne pomnilnik.
+        self._skriti = SkritiPogledi()
+        GLib.timeout_add_seconds(60, self._sprosti_skrite)
         self.pogled_predvajalnik = None
         #: Zagon s --predvajalnik: prva aktivacija odpre samo Safeer Player (glavno okno sele naslednja, meni Safeer OS).
         self._zacni_s_predvajalnikom = bool(predvajalnik)
@@ -3106,7 +3110,7 @@ class SafeerOS(Gtk.Application):
             self._na_sredino(okno, sirina, visina)
             okno.set_child(prekrivanje)
             # Zapiranje okno samo skrije: naslednji klic ga takoj vrne (nezapisano besedilo zapiska ostane).
-            okno.connect("close-request", lambda w, *_: (w.set_visible(False), True)[1])
+            okno.connect("close-request", lambda w, *_, i=ime: (w.set_visible(False), self._skriti.skrij(i), True)[2])
             self.okna_razdelkov[ime] = par = (okno, pogled)
             okno.set_visible(True)
             if cilj and cilj != ime:
@@ -3115,7 +3119,30 @@ class SafeerOS(Gtk.Application):
         else:
             okno, pogled = par
             self._js("window.safeerOsPojdi && window.safeerOsPojdi(%s);" % json.dumps(cilj or ime), pogled)
+        self._skriti.pokazi(ime)
         _v_ospredje(par[0])
+        return True
+
+    def _sprosti_skrite(self) -> bool:
+        """Okno razdelka, skrito dlje od meje, sprosti skupaj s pogledom WebKit (run_dispose): spletni proces se konca.
+        Naslednji _odpri_okno_razdelka ga ustvari znova. Sporocila in Zapiski ostanejo (glej core/skriti_pogledi.py)."""
+        for ime in self._skriti.za_sprostitev():
+            self._skriti.pozabi(ime)
+            par = self.okna_razdelkov.get(ime)
+            if par is None or par[0].get_visible():
+                continue
+            okno, pogled = par
+            self.okna_razdelkov.pop(ime, None)
+            prekrivanje = getattr(self, "_prekrivanja", {}).pop(id(pogled), None)
+            try:
+                from core.os_splet import _unici_pogled
+                okno.set_child(None)
+                if prekrivanje is not None:
+                    prekrivanje.set_child(None)
+                _unici_pogled(pogled)
+                okno.destroy()
+            except Exception as e:  # noqa: BLE001 - sprostitev ne sme podreti namizja
+                print("[SafeerOS] sprostitev skritega okna %s: %s" % (ime, e), flush=True)
         return True
 
     # ------------------------------------------------------------------ Safeer Player (Medijski center v svojem oknu)

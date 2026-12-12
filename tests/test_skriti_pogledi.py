@@ -1,0 +1,67 @@
+"""Skrita okna razdelkov se po mirovanju sprostijo (spletni proces vrne pomnilnik); 12. 12. 2026: 4 spletni procesi po 8 dneh."""
+import os
+import unittest
+
+from core.skriti_pogledi import SkritiPogledi
+
+KOREN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class Ura:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+class SkritiPogledi_(unittest.TestCase):
+    def setUp(self):
+        self.ura = Ura()
+        self.s = SkritiPogledi(meja_s=600, ura=self.ura)
+
+    def test_pred_mejo_ni_sprostitve_po_meji_je(self):
+        self.s.skrij("nastavitve")
+        self.ura.t += 599
+        self.assertEqual(self.s.za_sprostitev(), [])
+        self.ura.t += 1
+        self.assertEqual(self.s.za_sprostitev(), ["nastavitve"])
+
+    def test_ponoven_prikaz_ponastavi_cas(self):
+        self.s.skrij("nastavitve")
+        self.ura.t += 700
+        self.s.pokazi("nastavitve")
+        self.assertEqual(self.s.za_sprostitev(), [])
+
+    def test_sporocila_in_zapiski_ostaneta(self):
+        for ime in ("sporocila", "zapiski", "nastavitve"):
+            self.s.skrij(ime)
+        self.ura.t += 10_000
+        self.assertEqual(self.s.za_sprostitev(), ["nastavitve"])
+
+    def test_zadrzi_pogoj_prepreci_sprostitev(self):
+        self.s.skrij("nastavitve")
+        self.ura.t += 10_000
+        self.assertEqual(self.s.za_sprostitev(zadrzi=lambda ime: True), [])
+
+    def test_pozabi_odstrani_par(self):
+        self.s.skrij("nastavitve")
+        self.ura.t += 10_000
+        self.s.pozabi("nastavitve")
+        self.assertEqual(self.s.za_sprostitev(), [])
+
+
+class Vezava(unittest.TestCase):
+    def test_safeer_os_skrije_sprosti_in_pokaze(self):
+        with open(os.path.join(KOREN, "safeer_os.py"), encoding="utf-8") as f:
+            py = f.read()
+        self.assertIn("self._skriti.skrij(i)", py, "zaprtje okna razdelka zabelezi cas skritja")
+        self.assertIn("self._skriti.pokazi(ime)", py, "ponovno odprtje ponastavi cas")
+        self.assertIn("def _sprosti_skrite(self)", py)
+        telo = py.split("def _sprosti_skrite(self)")[1].split("\n    def ")[0]
+        self.assertIn("_unici_pogled(pogled)", telo, "pogled se sprosti z run_dispose")
+        self.assertIn("self.okna_razdelkov.pop(ime", telo, "par izgine iz slovarja, naslednje odprtje ga ustvari znova")
+        self.assertIn("GLib.timeout_add_seconds(60, self._sprosti_skrite)", py)
+
+
+if __name__ == "__main__":
+    unittest.main()
