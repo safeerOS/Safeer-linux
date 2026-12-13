@@ -128,6 +128,15 @@ except ImportError:
     os_jbl = None
 
 
+def _zasebna_pot_posnetka() -> str:
+    """Pot posnetka brez podane poti: lastna mapa (0700, nepredvidljivo ime) namesto skupnega /tmp/safeer-os.png, ki bi ga
+    drug lokalni uporabnik lahko vnaprej pripravil kot povezavo (Suricode 12. 12. 2026). Pot izpisemo."""
+    import tempfile
+    pot = os.path.join(tempfile.mkdtemp(prefix="safeer-os-posnetek-"), "safeer-os.png")
+    print("[SafeerOS] posnetek:", pot, flush=True)
+    return pot
+
+
 def privzeti_brskalnik() -> str:
     """Ime privzetega brskalnika sistema (za https), npr. "Opera"; prazno, ce ga ni."""
     try:
@@ -8952,7 +8961,7 @@ def main() -> int:
     posnetek = ""
     if "--posnetek" in sys.argv[1:]:
         i = sys.argv.index("--posnetek")
-        posnetek = sys.argv[i + 1] if i + 1 < len(sys.argv) else "/tmp/safeer-os.png"
+        posnetek = sys.argv[i + 1] if i + 1 < len(sys.argv) else _zasebna_pot_posnetka()
     # Ob vklopljenem Safeer Cinnamon je namizje delovna povrsina: Safeer OS iz menija se odpre kot okno
     # (ne cez cel zaslon in brez skrivanja Mintovega pulta).
     cinnamon = _safeer_cinnamon_vklopljen()
