@@ -8,6 +8,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import re
 import unittest
 from unittest import mock
 
@@ -97,7 +98,11 @@ class UkazZajema(unittest.TestCase):
                                      vhod=portal_zaslon.vhod_ffmpeg(1280, 720, 30))
         self.assertNotIn("x11grab", ff)
         self.assertIn("rawvideo", ff)
-        self.assertNotIn("scale=", " ".join(ff))         # GStreamer je sliko ze pomanjsal
+        # GStreamer je sliko ze pomanjsal: prepovedano je vsako pomanjsevanje (scale= z dimenzijami), dovoljena je samo
+        # pretvorba barvnega razpona (scale=in_range=...:out_range=...) brez dimenzij (commit »celoten barvni razpon«).
+        for del_ in re.findall(r"scale=([^,\s]*)", " ".join(ff)):
+            self.assertTrue(del_.startswith("in_range="), "pomanjsevanje v poti PipeWire: scale=" + del_)
+            self.assertNotRegex(del_, r"(^|:)(w|h|width|height)=|^\d")
         ukaz, dodatno = portal_zaslon.ukaz_zajema(s, 1280, 720, 30, ff)
         self.assertEqual(ukaz[1:3], ["-m", "core.zajem_pipewire"])
         self.assertEqual(ukaz[ukaz.index("--fd") + 1], "7")
