@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from typing import Callable, List, Optional
 
-from core import root_ukaz
+from core import dpkg_pot, root_ukaz
 
 FLATHUB = ("flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo")
 
@@ -56,7 +56,10 @@ SNAP_SKRIPTA = ("rm -f /etc/apt/preferences.d/nosnap.pref && apt-get update -qq 
 
 
 def _apt_namescen(paket: str, tek: Callable) -> bool:
-    koda, izpis = tek(["dpkg-query", "-W", "-f=${Status}", paket], 20)
+    dpkg = dpkg_pot.dpkg_query()
+    if not dpkg:
+        return False
+    koda, izpis = tek([dpkg, "-W", "-f=${Status}", paket], 20)
     return koda == 0 and "install ok installed" in izpis
 
 

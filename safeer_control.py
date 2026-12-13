@@ -32,7 +32,7 @@ KOREN = os.path.dirname(os.path.abspath(__file__))
 if KOREN not in sys.path:
     sys.path.insert(0, KOREN)
 
-from core import urejen_izhod  # noqa: E402
+from core import dpkg_pot, urejen_izhod  # noqa: E402
 urejen_izhod.namesti_zgodnje_signale("safeer-control")
 
 import json
@@ -3020,7 +3020,7 @@ class SafeerControl(_OSNOVA):
         try:
             # Namizno okolje (safeer-os) ali aplikacija (safeer-os-app, od 20. 10. 2026): ista razlicica Safeer OS, paket za
             # posodobitev izbere os_posodobitve (aplikacija dobi "deb_app"). Namescen je kvecjemu eden.
-            dpkg = next((p for p in ("/usr/bin/dpkg-query", "/bin/dpkg-query") if os.path.exists(p)), None)
+            dpkg = dpkg_pot.dpkg_query()
             if dpkg is None:
                 raise FileNotFoundError("dpkg-query")     # brez dpkg (ne Debian): ujame spodnji except, kot doslej
             izpis = subprocess.run([dpkg, "-W", "-f=${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"],

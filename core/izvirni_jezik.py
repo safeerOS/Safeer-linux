@@ -25,6 +25,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Collection, Dict, Iterable, List, NamedTuple, Optional
 
+from core import varen_url
+
 _dnevnik = logging.getLogger("safeer")
 
 
@@ -235,7 +237,7 @@ class IzvirniJeziki:
                  ura: Callable[[], float] = time.time):
         self._datoteka = str(datoteka)
         self._agent = "SafeerOS/%s (https://safeer.si)" % (razlicica or "1.0")
-        self._odpri = odpri or urllib.request.urlopen
+        self._odpri = odpri or varen_url.odpri
         self._ura = ura
         self._zapisi: Dict[str, str] = {}
         self._nalozeno = False

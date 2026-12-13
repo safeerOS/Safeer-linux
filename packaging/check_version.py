@@ -10,14 +10,15 @@ ne preverjamo -- te so pravilno stare.
 import os
 import re
 import sys
-import xml.etree.ElementTree as ET  # samo lastne datoteke repozitorija (Suricode: Harden Runtime XML Parsing)
 from pathlib import Path
 
 r = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(r))
+from core import varen_xml  # noqa: E402 - varen razclenjevalnik (Suricode: Harden Runtime XML Parsing)
 v = (r / "packaging/VERSION").read_text().strip()
 
 assert re.fullmatch(r"\d+\.\d+\.\d+(?:[.+~-][\w.-]+)?", v), v
-assert ET.parse(r / "io.github.memelandfaner.SafeerBrowser.metainfo.xml") \
+assert varen_xml.fromstring((r / "io.github.memelandfaner.SafeerBrowser.metainfo.xml").read_bytes()) \
     .find("releases/release").get("version") == v, "AppStream version differs"
 
 # --- Safeer OS: najnovejsa izdaja v AppStream = packaging/VERSION_OS ---------------
@@ -25,7 +26,7 @@ assert ET.parse(r / "io.github.memelandfaner.SafeerBrowser.metainfo.xml") \
 # (GNOME Software, Mintova Upravitelj programov) bi uporabniku pokazale napacno razlicico in opombe.
 v_os = (r / "packaging/VERSION_OS").read_text().strip()
 v_control = (r / "packaging/VERSION_CONTROL").read_text().strip()
-os_izdaja = ET.parse(r / "io.github.memelandfaner.SafeerOS.metainfo.xml").find("releases/release")
+os_izdaja = varen_xml.fromstring((r / "io.github.memelandfaner.SafeerOS.metainfo.xml").read_bytes()).find("releases/release")
 assert os_izdaja is not None and os_izdaja.get("version") == v_os, \
     "Safeer OS AppStream version differs from packaging/VERSION_OS (%s)" % v_os
 os_opis = "".join(os_izdaja.itertext())

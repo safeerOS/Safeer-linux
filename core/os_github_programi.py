@@ -20,6 +20,8 @@ import urllib.request
 import uuid
 from typing import Callable, Dict, List, Optional
 
+from core import varen_url
+
 API = "https://api.github.com"
 AGENT = "SafeerOS"
 _REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
@@ -30,7 +32,7 @@ LINUX = (".deb", ".appimage", ".flatpak", ".flatpakref", ".rpm", ".snap", ".tar.
 NAJVEC_MB = 4096
 
 
-def _beri(url: str, odpri: Callable = urllib.request.urlopen, cas: float = 15) -> object:
+def _beri(url: str, odpri: Callable = varen_url.odpri, cas: float = 15) -> object:
     zahteva = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/vnd.github+json"})
     with odpri(zahteva, timeout=cas) as o:
         return json.loads(o.read(4 * 1024 * 1024).decode("utf-8"))
@@ -78,7 +80,7 @@ def sistem_datoteke(ime: str) -> str:
     return "drugo"
 
 
-def isci(niz: str, odpri: Callable = urllib.request.urlopen) -> dict:
+def isci(niz: str, odpri: Callable = varen_url.odpri) -> dict:
     """Javni repozitoriji, ki ustrezajo nizu (najvec 20, po zvezdicah)."""
     n = str(niz or "").strip()[:100]
     if not n:
@@ -123,7 +125,7 @@ def za_ta_racunalnik(ime: str, stroj: str = "") -> bool:
     return not any(o in n for o in tuje)
 
 
-def izdaje(repo: str, odpri: Callable = urllib.request.urlopen) -> dict:
+def izdaje(repo: str, odpri: Callable = varen_url.odpri) -> dict:
     """Zadnje izdaje repozitorija (najvec 5) z datotekami: ime, velikost, prenosi, naslov."""
     if not _REPO.match(str(repo or "")):
         return {"ok": False, "napaka": "neveljaven"}

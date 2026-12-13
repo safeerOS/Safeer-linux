@@ -15,7 +15,8 @@ class Suricode1212(unittest.TestCase):
     def test_dpkg_query_z_absolutno_potjo(self):
         py = beri("safeer_control.py")
         self.assertNotIn('subprocess.run(["dpkg-query"', py)
-        self.assertIn('"/usr/bin/dpkg-query"', py)
+        self.assertIn("dpkg_pot.dpkg_query()", py)
+        self.assertIn('"/usr/bin/dpkg-query"', beri("core/dpkg_pot.py"))
 
     def test_posnetek_brez_poti_ni_skupni_tmp(self):
         py = beri("safeer_os.py")

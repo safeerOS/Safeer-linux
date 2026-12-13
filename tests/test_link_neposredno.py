@@ -749,7 +749,7 @@ def test_agent_objavi_oglas_v_prisotnosti(monkeypatch):
     def urlopen(z, timeout=0):
         poslano["telo"] = json.loads(z.data)
         return Odg()
-    monkeypatch.setattr(link_rele.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(link_rele.varen_url, "odpri", urlopen)
     monkeypatch.setattr(link_rele, "podpisane_glave", lambda *a, **k: {})
     monkeypatch.setattr(link_krog, "javni_kljuc_b64", lambda: base64.b64encode(b"k" * 91).decode())
     agent = link_rele.AgentHuba(vrata=lambda: 1, vklopljen=lambda: True, krog_json=lambda: {},

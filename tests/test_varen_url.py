@@ -63,3 +63,45 @@ def test_link_poti_gredo_skozi_varen_url(monkeypatch):
     from core import link_hub_streznik
     link_hub_streznik._na_privzetih_vratih_ze_tece_hub()
     assert len(klici) == 3, klici
+
+
+# --- ECC pregled 13. 12. 2026: preusmeritev se preveri ponovno ---------------------------------------------------
+def _streznik_preusmeritev(cilj):
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302); self.send_header("Location", cilj); self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    s = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+@pytest.mark.parametrize("cilj,napaka", [("ftp://127.0.0.1:1/x", ValueError),    # urllib sam sledi na ftp:
+                                         ("file:///etc/passwd", OSError), ("http:///x", OSError)])  # HTTPError (URLError)
+def test_odpri_zavrne_preusmeritev_na_drugo_shemo(cilj, napaka):
+    s = _streznik_preusmeritev(cilj)
+    try:
+        with pytest.raises(napaka):
+            varen_url.odpri("http://127.0.0.1:%d/" % s.server_port, timeout=5)
+    finally:
+        s.shutdown(); s.server_close()
+
+
+def test_odpri_sledi_preusmeritvi_na_http():
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"cilj")
+
+        def log_message(self, *a):
+            pass
+    cilj = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=cilj.serve_forever, daemon=True).start()
+    s = _streznik_preusmeritev("http://127.0.0.1:%d/" % cilj.server_port)
+    try:
+        with varen_url.odpri("http://127.0.0.1:%d/" % s.server_port, timeout=5) as r:
+            assert r.read() == b"cilj"
+    finally:
+        for x in (s, cilj):
+            x.shutdown(); x.server_close()
