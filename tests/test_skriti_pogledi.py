@@ -56,12 +56,13 @@ class SkritiPogledi_(unittest.TestCase):
 
     def test_zadrzan_pred_mejo_in_konec_igranja_pred_iztekom(self):
         self.s.skrij("predvajalnik")
-        for _ in range(9):                         # igra 9 min 30 s, tik pred mejo
+        for _ in range(10):                        # igra 10 min: zadnji klic je natanko na meji (600 s od skritja)
             self.ura.t += 60
             self.assertEqual(self.s.za_sprostitev(lambda ime: True), [])
-        self.ura.t += 30
-        self.assertEqual(self.s.za_sprostitev(), [])        # igranje konec; 600 s od skritja, a mirovanje se steje od konca
-        self.ura.t += 600
+        self.assertEqual(self.s.za_sprostitev(), [])        # igranje konec na meji: brez osvezitve bi se ze sprostil
+        self.ura.t += 599
+        self.assertEqual(self.s.za_sprostitev(), [])
+        self.ura.t += 1
         self.assertEqual(self.s.za_sprostitev(), ["predvajalnik"])
 
     def test_pozabi_odstrani_par(self):
@@ -147,7 +148,13 @@ class Vezava(unittest.TestCase):
                       "sprosceni pogled ne sme ostati v seznamu pogledov (uhajanje, razposiljanje dogodkov uniceni pogled)")
         self.assertIn("new Event('pagehide')", py, "Zapiski: stran shrani, preden se sprosti")
         self.assertIn("finally:\n            okno.destroy()", py, "okno se uniči tudi ob napaki pri pogledu")
-        self.assertIn("self._shrani_pred_sprostitvijo.discard(ime)", py.split("def _sprosti_skrito_ime")[1],
+        self.assertIn("self._shrani_pred_sprostitvijo.discard(i), True)[3]", py,
+                      "zaprtje okna razdelka zahteva nov pagehide Zapiskov pred sprostitvijo")
+        self.assertIn("imena = self._skriti.za_sprostitev(self._skrit_zadrzan)\n        except Exception", py,
+                      "napaka v pogoju zadrzi ne ustavi casovnika")
+        self.assertLess(telo_sprostitve(py).index("try:"), telo_sprostitve(py).index("kanali.odpni(pogled)"),
+                        "odpenjanje kanalov je v try: okno se unici tudi ob napaki")
+        self.assertIn("self._shrani_pred_sprostitvijo.discard(ime)", py.split("def _sprosti_skrito_ime")[1].split("\n    def ")[0],
                       "zastarela zastavica Zapiskov se pocisti")
         self.assertIn("self._sprosti_skrito_ime(ime)", telo, "napaka pri enem imenu ne ustavi casovnika")
         zadrzan = py.split("def _skrit_zadrzan(self")[1].split("\n    def ")[0]

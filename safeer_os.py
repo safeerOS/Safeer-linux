@@ -3111,7 +3111,8 @@ class SafeerOS(Gtk.Application):
             self._na_sredino(okno, sirina, visina)
             okno.set_child(prekrivanje)
             # Zapiranje okno samo skrije: naslednji klic ga takoj vrne (nezapisano besedilo zapiska ostane).
-            okno.connect("close-request", lambda w, *_, i=ime: (w.set_visible(False), self._skriti.skrij(i), True)[2])
+            okno.connect("close-request", lambda w, *_, i=ime: (w.set_visible(False), self._skriti.skrij(i),
+                                                                 self._shrani_pred_sprostitvijo.discard(i), True)[3])
             self.okna_razdelkov[ime] = par = (okno, pogled)
             okno.set_visible(True)
             if cilj and cilj != ime:
@@ -3136,15 +3137,15 @@ class SafeerOS(Gtk.Application):
     def _sprosti_okno_s_pogledom(self, okno, pogled) -> None:
         """Pogled WebKit okna se sprosti (run_dispose: spletni proces se konca), okno se uniči. Kanali Sporocil ostanejo
         zivi, le odpnemo jih od plasti pogleda."""
-        prekrivanje = getattr(self, "_prekrivanja", {}).pop(id(pogled), None)
-        kanali = getattr(self, "_kanali_sporocil", None)
-        if kanali is not None:
-            kanali.odpni(pogled)
-        if self._katalog_pogled is pogled:
-            self._katalog_pogled = None
-        from core.os_splet import _unici_pogled
         self.pogledi[:] = [p for p in self.pogledi if p is not pogled]   # uniceni pogled ne sme vec prejemati dogodkov
         try:
+            prekrivanje = getattr(self, "_prekrivanja", {}).pop(id(pogled), None)
+            kanali = getattr(self, "_kanali_sporocil", None)
+            if kanali is not None:
+                kanali.odpni(pogled)
+            if self._katalog_pogled is pogled:
+                self._katalog_pogled = None
+            from core.os_splet import _unici_pogled
             okno.set_child(None)
             if prekrivanje is not None:
                 prekrivanje.set_child(None)
@@ -3156,7 +3157,12 @@ class SafeerOS(Gtk.Application):
         """Okno razdelka ali Safeer Player, skrito dlje od meje, se sprosti skupaj s pogledom WebKit. Naslednje odprtje
         ga ustvari znova. Zapiski: najprej pagehide (stran shrani, kar caka), sprostitev sele ob naslednjem koraku.
         Napaka pri enem imenu ne sme ustaviti casovnika (vedno True)."""
-        for ime in self._skriti.za_sprostitev(self._skrit_zadrzan):
+        try:
+            imena = self._skriti.za_sprostitev(self._skrit_zadrzan)
+        except Exception as e:  # noqa: BLE001 - casovnik mora ostati
+            print("[SafeerOS] skrita okna: %s" % e, flush=True)
+            return True
+        for ime in imena:
             try:
                 self._sprosti_skrito_ime(ime)
             except Exception as e:  # noqa: BLE001 - sprostitev ne sme podreti namizja
