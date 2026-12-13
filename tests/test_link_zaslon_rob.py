@@ -49,17 +49,17 @@ class Ukaz(unittest.TestCase):
 
     def test_vaapi_procesor(self):
         u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 30, "8M", VAAPI, rob=10)
-        self.assertEqual(vf(u), FILTER_10 + ",format=nv12,hwupload")
+        self.assertEqual(vf(u), FILTER_10 + ",scale=in_range=full:out_range=full,format=nv12,hwupload")
 
     def test_vaapi_gpu_brez_pad_vaapi_na_procesor(self):
         u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 30, "8M", VAAPI, gpu=True, rob=10)
-        self.assertEqual(vf(u), FILTER_10 + ",format=nv12,hwupload")
+        self.assertEqual(vf(u), FILTER_10 + ",scale=in_range=full:out_range=full,format=nv12,hwupload")
         self.assertFalse(link_zaslon.ukaz_pomanjsa_gpu(u))
 
     def test_barve444_z_robom_ni_mogoc(self):
         """4:4:4 je samo brez pomanjsave; z robom se slika pomanjsa, zato 4:2:0 z okvirjem."""
         u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 30, "8M", VAAPI, kodek="hevc", barve444=True, rob=10)
-        self.assertEqual(vf(u), FILTER_10 + ",format=nv12,hwupload")
+        self.assertEqual(vf(u), FILTER_10 + ",scale=in_range=full:out_range=full,format=nv12,hwupload")
         self.assertEqual(u[u.index("-profile:v") + 1], "main")
 
     def test_pomanjsava_in_rob(self):
@@ -69,7 +69,7 @@ class Ukaz(unittest.TestCase):
     def test_pipewire_vhod(self):
         vhod = ["-f", "rawvideo", "-pix_fmt", "bgr0", "-video_size", "1920x1080", "-i", "pipe:0"]
         u = link_zaslon.ukaz_ffmpeg("", 1920, 1080, 1920, 1080, 30, "8M", VAAPI, vhod=vhod, rob=10)
-        self.assertEqual(vf(u), FILTER_10 + ",format=nv12,hwupload")
+        self.assertEqual(vf(u), FILTER_10 + ",scale=in_range=full:out_range=full,format=nv12,hwupload")
 
     def test_brezizgubno(self):
         u = link_zaslon_profil.ukaz_brezizgubno("ffmpeg", ":0", 1920, 1080, 60, (0, 0), rob=10)
@@ -97,10 +97,10 @@ class Ukaz(unittest.TestCase):
         u = lambda iz, vaapi, **p: vf(link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, iz[0], iz[1], 30, "8M", vaapi, **p))
         self.assertEqual(u((1920, 1080), None), "scale=in_range=full:out_range=full,format=yuv420p")
         self.assertEqual(u((2560, 1440), None), "scale=1920:1080:flags=lanczos,scale=in_range=full:out_range=full,format=yuv420p")
-        self.assertEqual(u((1920, 1080), VAAPI), "format=nv12,hwupload")
+        self.assertEqual(u((1920, 1080), VAAPI), "scale=in_range=full:out_range=full,format=nv12,hwupload")
         self.assertEqual(u((2560, 1440), VAAPI, gpu=True),
                          "hwupload,scale_vaapi=1920:1080:format=nv12:mode=default")
-        self.assertEqual(u((1920, 1080), VAAPI, kodek="hevc", barve444=True), "format=vuyx,hwupload")
+        self.assertEqual(u((1920, 1080), VAAPI, kodek="hevc", barve444=True), "scale=in_range=full:out_range=full,format=vuyx,hwupload")
         self.assertEqual(vf(link_zaslon_profil.ukaz_brezizgubno("ffmpeg", ":0", 1920, 1080, 60)), "format=bgr0")
 
 
@@ -196,7 +196,7 @@ class Seja(unittest.TestCase):
         seja = self.z.zacni("tv", rob=10)
         self.assertEqual(seja["rob"], 10)
         posluh, ctx, ukaz, st, sestavi, kms, display = self.zajeto[-1]
-        self.assertEqual(vf(ukaz), FILTER_10 + ",format=nv12,hwupload")
+        self.assertEqual(vf(ukaz), FILTER_10 + ",scale=in_range=full:out_range=full,format=nv12,hwupload")
         self.assertIsNone(kms, "KMS pomocnik okvirja ne zna: z robom x11grab")
         self.assertIn(FILTER_10, vf(sestavi("h264", link_zaslon.KAKOVOSTI["visoka"])))
         po = self.z._po_profilu({"kodek": "h264rgb"}, link_zaslon.KAKOVOSTI["najvisja"], "h264")

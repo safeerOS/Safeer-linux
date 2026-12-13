@@ -85,7 +85,7 @@ class Ukazi(unittest.TestCase):
         u = lz.ukaz_ffmpeg(":0", 2560, 1440, 2560, 1440, 60, "24M", "/dev/dri/renderD128", "ffmpeg", 16,
                            kodek="hevc", kazalec_v_sliki=False, barve444=True)
         self.assertEqual(u[u.index("-draw_mouse") + 1], "0")
-        self.assertEqual(u[u.index("-vf") + 1], "format=vuyx,hwupload")
+        self.assertEqual(u[u.index("-vf") + 1], "scale=in_range=full:out_range=full,format=vuyx,hwupload")
         self.assertEqual(u[u.index("-profile:v") + 1], "rext")
         # 4:4:4 samo brez pomanjsave in samo HEVC; privzeto kazalec v sliki (stari gledalci).
         u2 = lz.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "24M", "/dev/dri/renderD128", "ffmpeg", 16,

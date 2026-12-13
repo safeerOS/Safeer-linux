@@ -641,13 +641,13 @@ class PomanjsavaNaGraficni(unittest.TestCase):
         self.assertEqual(self._vf(enako), "hwupload,scale_vaapi=1920:1080:format=nv12:mode=default")
         self.assertTrue(link_zaslon.ukaz_pomanjsa_gpu(enako))
         cpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 60, "8M", self.VAAPI, gpu=False)
-        self.assertEqual(self._vf(cpu), "format=nv12,hwupload")
+        self.assertEqual(self._vf(cpu), "scale=in_range=full:out_range=full,format=nv12,hwupload")
         self.assertFalse(link_zaslon.ukaz_pomanjsa_gpu(cpu))
         procesor = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", None, gpu=True)
         self.assertIn("libx264", procesor)
         self.assertNotIn("scale_vaapi", " ".join(procesor))
         prej = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI)
-        self.assertEqual(self._vf(prej), "scale=1920:1080:flags=lanczos,format=nv12,hwupload")
+        self.assertEqual(self._vf(prej), "scale=1920:1080:flags=lanczos,scale=in_range=full:out_range=full,format=nv12,hwupload")
 
     def test_vaapi_kodirnik_ne_drzi_dveh_slik_v_vrsti(self):
         # async_depth privzeto 2: izhod caka, da se vrsta napolni = ena slika zamika (izmerjeno 87 -> 75 ms).

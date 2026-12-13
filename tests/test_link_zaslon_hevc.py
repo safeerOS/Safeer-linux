@@ -349,7 +349,7 @@ def test_hevc_vaapi_mozen_preizkus_in_spomin():
 H264_VAAPI_4K_V_1080 = [
     'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'x11grab', '-draw_mouse', '1', '-framerate',
     '60', '-video_size', '3840x2160', '-i', ':0', '-vaapi_device', '/dev/dri/renderD128', '-vf',
-    'scale=1920:1080:flags=lanczos,format=nv12,hwupload', '-c:v', 'h264_vaapi', '-profile:v', 'high', '-rc_mode',
+    'scale=1920:1080:flags=lanczos,scale=in_range=full:out_range=full,format=nv12,hwupload', '-c:v', 'h264_vaapi', '-profile:v', 'high', '-rc_mode',
     'CQP', '-qp', '16', '-color_range', 'pc', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-async_depth', '1', '-g', '60', '-bf', '0', '-flags', '+low_delay', '-f', 'h264', '-']
 H264_X264_1080 = [
     'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'x11grab', '-draw_mouse', '1', '-framerate',
@@ -368,7 +368,7 @@ def test_ukaz_hevc_vaapi_4k():
     u = ukaz_ffmpeg(":0", 3840, 2160, 3840, 2160, 60, "24M", VAAPI, "ffmpeg", 16, "hevc")
     assert u[u.index("-c:v") + 1] == "hevc_vaapi"
     assert u[u.index("-profile:v") + 1] == "main"
-    assert u[u.index("-vf") + 1] == "format=nv12,hwupload"          # brez lestvice pri 4K izvoru
+    assert u[u.index("-vf") + 1] == "scale=in_range=full:out_range=full,format=nv12,hwupload"          # brez lestvice pri 4K izvoru
     assert u[-3:] == ["-f", "hevc", "-"]
     assert u[u.index("-qp") + 1] == "16" and u[u.index("-bf") + 1] == "0" and u[u.index("-g") + 1] == "60"
     # Razen kodirnika, profila in oblike enako kot H.264 (zajem, CQP, GOP, brez B-slik).

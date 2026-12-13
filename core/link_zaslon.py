@@ -732,6 +732,9 @@ _GPU: Dict[str, bool] = {}
 _GPU_ODPOVED = "odpoved"
 #: Pomanjsava na graficni (enaka v preizkusu in v seji): izmerjeno 10. 10. 2026 - glej ukaz_ffmpeg.
 SCALE_VAAPI = "scale_vaapi={sirina}:{visina}:format=nv12:mode=default"
+#: Pretvorba RGB zajema v polni razpon PC pred strojnim nalaganjem (VAAPI): brez nje je izid omejen razpon (izmerjeno 13. 12. 2026:
+#: bela 235, crna 16), tok pa nosi oznake polnega razpona (BSF) - metapodatki bi lagali (svetovalec, najdba VAAPI, kot N1).
+POLNI_RAZPON = "scale=in_range=full:out_range=full"
 BSF_H264 = "h264_metadata=aud=insert:video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
 BSF_HEVC = "hevc_metadata=aud=insert:video_full_range_flag=1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"
 
@@ -1141,11 +1144,11 @@ def ukaz_ffmpeg(display: str, sirina: int, visina: int, izvor_sirina: int, izvor
         if rob_na_gpu:
             filter_slike = filter_roba_gpu(sirina, visina, rob)
         elif barve444:
-            filter_slike = "format=vuyx,hwupload"
+            filter_slike = f"{POLNI_RAZPON},format=vuyx,hwupload"
         elif gpu:
             filter_slike = f"hwupload,{SCALE_VAAPI.format(sirina=sirina, visina=visina)}"
         else:
-            filter_slike = f"{filter_lestvica}format=nv12,hwupload"
+            filter_slike = f"{filter_lestvica}{POLNI_RAZPON},format=nv12,hwupload"
         u += ["-vaapi_device", vaapi,
               "-vf", filter_slike,
               "-c:v", "hevc_vaapi" if hevc else "h264_vaapi",
