@@ -31,12 +31,16 @@ from typing import Callable, Dict, Optional, Tuple
 from urllib.parse import quote, urlparse
 
 from core import gneca
+from core import link_delta
 from core import link_tls
 
 KAKOVOST_JPEG = 60
 NAJVEC_PX = 1280
 #: Najvecji odgovor oddaljenega huba, ki ga preberemo (enako kot HubPairing/OmejenoBranje na TV).
 MEJA_ODGOVORA = 1024 * 1024
+#: Najvecja datoteka pri prevzemu: dvakrat najvecja zakonita (link_delta.NAJVEC_VELIKOST, 4 GiB). Namen ni omejiti uporabnika,
+#: ampak ustaviti neskoncen tok iz pokvarjene ali zlonamerne naprave, preden napolni disk (lastnik 13. 12. 2026).
+NAJVEC_PREJEM = 2 * link_delta.NAJVEC_VELIKOST
 RAZMIK_S = 0.25          # ~4 okvirji/s: dovolj za pogled, prijazno do procesorja
 UTRIP_S = 4.0            # zadnji okvir ponovimo, da Hub ve, da še živimo
 KOS = 64 * 1024
@@ -402,12 +406,23 @@ def _prevzem_enkrat(gostitelj: str, vrata: int, odtis: str, pot_huba: str, delno
         else:
             nacin = "wb"                      # sredisce Range ne zna (ali ga ni bilo): od zacetka
         pricakovan = pricakovan_odtis or (odgovor.getheader("x-safeer-sha256") or "")
+        zacetek = imamo if nacin == "ab" else 0
+        napoved = odgovor.getheader("Content-Length")
+        if napoved and napoved.isdigit() and zacetek + int(napoved) > NAJVEC_PREJEM:
+            _odstrani(delno)                  # napovedana velikost preseze mejo: ne beremo nic
+            return "koncno", "datoteka je prevelika", 0
+        skupaj = zacetek
         try:
             with open(delno, nacin) as f:
                 while True:
                     kos = odgovor.read(KOS)
                     if not kos:
                         break
+                    skupaj += len(kos)
+                    if skupaj > NAJVEC_PREJEM:    # brez napovedi ali napovedi so lagale: prekini
+                        f.close()
+                        _odstrani(delno)
+                        return "koncno", "datoteka je prevelika", 0
                     f.write(kos)
                     h.update(kos)
         except (OSError, http.client.HTTPException) as e:
