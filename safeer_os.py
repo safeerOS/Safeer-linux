@@ -3143,6 +3143,7 @@ class SafeerOS(Gtk.Application):
         if self._katalog_pogled is pogled:
             self._katalog_pogled = None
         from core.os_splet import _unici_pogled
+        self.pogledi[:] = [p for p in self.pogledi if p is not pogled]   # uniceni pogled ne sme vec prejemati dogodkov
         try:
             okno.set_child(None)
             if prekrivanje is not None:

@@ -143,6 +143,8 @@ class Vezava(unittest.TestCase):
                          "samo pot delovne povrsine; samostojni Player s Spletom ne sme izgubiti zadnjega okna")
         self.assertIn('self._skriti.pokazi("predvajalnik")', py)
         self.assertIn("kanali.odpni(pogled)", telo_sprostitve(py), "kanali Sporocil se odpnejo, ne unicijo")
+        self.assertIn("self.pogledi[:] = [p for p in self.pogledi if p is not pogled]", telo_sprostitve(py),
+                      "sprosceni pogled ne sme ostati v seznamu pogledov (uhajanje, razposiljanje dogodkov uniceni pogled)")
         self.assertIn("new Event('pagehide')", py, "Zapiski: stran shrani, preden se sprosti")
         self.assertIn("finally:\n            okno.destroy()", py, "okno se uniči tudi ob napaki pri pogledu")
         self.assertIn("self._shrani_pred_sprostitvijo.discard(ime)", py.split("def _sprosti_skrito_ime")[1],
