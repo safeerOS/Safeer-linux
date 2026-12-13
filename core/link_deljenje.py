@@ -41,6 +41,10 @@ MEJA_ODGOVORA = 1024 * 1024
 #: Najvecja datoteka pri prevzemu: dvakrat najvecja zakonita (link_delta.NAJVEC_VELIKOST, 4 GiB). Namen ni omejiti uporabnika,
 #: ampak ustaviti neskoncen tok iz pokvarjene ali zlonamerne naprave, preden napolni disk (lastnik 13. 12. 2026).
 NAJVEC_PREJEM = 2 * link_delta.NAJVEC_VELIKOST
+#: Najmanjsa povprecna hitrost prevzema, merjena v drsecem oknu (lastnik 13. 12. 2026): tok, ki le kaplja (bajt na 29 s), bi sicer
+#: obsel rok 30 s brez podatkov in nikoli ne koncal. Nizka, da zakonita pocasna povezava ne pade; pri 8 GiB je zgornja meja ~1,6 dneva.
+NAJMANJSA_HITROST = 32 * 1024
+OKNO_HITROSTI_S = 120.0       # tudi obdobje milosti: pred prvim polnim oknom se hitrost ne preverja
 RAZMIK_S = 0.25          # ~4 okvirji/s: dovolj za pogled, prijazno do procesorja
 UTRIP_S = 4.0            # zadnji okvir ponovimo, da Hub ve, da še živimo
 KOS = 64 * 1024
@@ -412,6 +416,8 @@ def _prevzem_enkrat(gostitelj: str, vrata: int, odtis: str, pot_huba: str, delno
             _odstrani(delno)                  # napovedana velikost preseze mejo: ne beremo nic
             return "koncno", "datoteka je prevelika", 0
         skupaj = zacetek
+        zacetek_ure = time.monotonic()
+        vzorci = [(zacetek_ure, skupaj)]          # najvec en vzorec na sekundo, starejse od okna se opuscajo
         try:
             with open(delno, nacin) as f:
                 while True:
@@ -419,6 +425,16 @@ def _prevzem_enkrat(gostitelj: str, vrata: int, odtis: str, pot_huba: str, delno
                     if not kos:
                         break
                     skupaj += len(kos)
+                    zdaj = time.monotonic()
+                    if zdaj - vzorci[-1][0] >= 1.0:
+                        vzorci.append((zdaj, skupaj))
+                    while len(vzorci) > 1 and zdaj - vzorci[1][0] >= OKNO_HITROSTI_S:
+                        vzorci.pop(0)
+                    if zdaj - zacetek_ure >= OKNO_HITROSTI_S and zdaj - vzorci[0][0] >= OKNO_HITROSTI_S * 0.9 \
+                            and (skupaj - vzorci[0][1]) / (zdaj - vzorci[0][0]) < NAJMANJSA_HITROST:
+                        f.close()
+                        _odstrani(delno)
+                        return "koncno", "prenos prepocasen", 0
                     if skupaj > NAJVEC_PREJEM:    # brez napovedi ali napovedi so lagale: prekini
                         f.close()
                         _odstrani(delno)
