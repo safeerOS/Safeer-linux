@@ -1158,7 +1158,9 @@ def ukaz_ffmpeg(display: str, sirina: int, visina: int, izvor_sirina: int, izvor
               "-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
               "-async_depth", "1"]
     elif nvenc:
-        u += ["-vf", f"{filter_lestvica}format=yuv420p", *moznosti_nvenc(bitrate)]
+        # Enako kot libx264: tok nosi oznake polnega razpona (BSF), zato tudi piksli in oznake kodirnika.
+        u += ["-vf", f"{filter_lestvica}scale=in_range=full:out_range=full,format=yuv420p", *moznosti_nvenc(bitrate),
+              "-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
     else:
         u += ["-vf", f"{filter_lestvica}scale=in_range=full:out_range=full,format=yuv420p" if filter_lestvica else "scale=in_range=full:out_range=full,format=yuv420p",
               "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-profile:v", "high",

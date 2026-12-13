@@ -171,6 +171,13 @@ class Nvenc(unittest.TestCase):
         self.assertEqual((u[u.index("-c:v") + 1], link_zaslon.kodirnik_ukaza(u, True)), ("h264_nvenc", "h264_nvenc"))
         self.assertNotIn("libx264", u)
 
+    def test_nvenc_polni_razpon_kot_x264(self):
+        """Tok z -bsf video_full_range_flag=1 mora imeti tudi piksle in oznake polnega razpona (BT.709), ne le metapodatkov (N1)."""
+        u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 60, "24M", None, nvenc=True)
+        for k, v in (("-color_range", "pc"), ("-colorspace", "bt709"), ("-color_primaries", "bt709"), ("-color_trc", "bt709")):
+            self.assertEqual(u[u.index(k) + 1], v, k)
+        self.assertEqual(u[u.index("-vf") + 1], "scale=in_range=full:out_range=full,format=yuv420p")
+
 
 class IzbiraSeje(unittest.TestCase):
     def test_gledalec_poslje_kakovost_in_monitor(self):

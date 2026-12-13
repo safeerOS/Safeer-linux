@@ -6,9 +6,9 @@ RemoteDesktop, sestava ukaza zajema, izbira poti v link_zaslon/link_deljenje in 
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
-import re
 import unittest
 from unittest import mock
 
