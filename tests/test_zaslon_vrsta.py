@@ -93,6 +93,9 @@ def test_kodirnik_doda_meje_za_varno_izpuscanje(kodek):
     bsf = ukaz[ukaz.index('-bsf:v') + 1]
     assert bsf == (z.BSF_HEVC if kodek == 'hevc' else z.BSF_H264)
     assert bsf.startswith(kodek + '_metadata=aud=insert:')
+    # Izrecno, neodvisno od konstante: brez teh oznak bi test spustil izbrisane barvne oznake (svetovalec 13. 12. 2026).
+    for oznaka in ('video_full_range_flag=1', 'colour_primaries=1', 'transfer_characteristics=1', 'matrix_coefficients=1'):
+        assert oznaka in bsf
 
 
 def test_stevca_v_obstojeci_vrstici_meritev(capsys):

@@ -55,9 +55,6 @@ class MejaOdgovora(unittest.TestCase):
         self.assertEqual(r[0], "ok")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class _Tok:
     """Odgovor GET: status 200, neskoncen tok ali napovedana velikost."""
@@ -152,3 +149,7 @@ class NajmanjsaHitrost(unittest.TestCase):
         r, obstaja, _ = self._prevzem(40 * 1024)           # 40 KiB/s > 32 KiB/s
         self.assertEqual(r[0], "ok")
         self.assertTrue(obstaja)
+
+
+if __name__ == "__main__":
+    unittest.main()

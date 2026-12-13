@@ -2795,6 +2795,9 @@ class Zaslon:
             if "-c" in ukaz and "-c:v" not in ukaz:
                 ukaz += ["-p", "aud=1"]
             elif "-bsf:v" not in ukaz:
+                # NAMERNO samo AUD, brez barvnih oznak: te poti (profil, KMS, wf-recorder) ne nastanejo v ukaz_ffmpeg, kjer je
+                # zagotovljena pretvorba v polni razpon (scale=in_range=full:out_range=full). Oznaka polnega razpona na
+                # omejenih pikslih bi lagala (napaka N1). Pogoj za spremembo: dokaz razpona po poti (svetovalec 13. 12. 2026).
                 ukaz[-1:-1] = ["-bsf:v", "hevc_metadata=aud=insert" if kodek_seje == "hevc"
                                else "h264_metadata=aud=insert"]
             kodirnik = kodirnik_ukaza(ukaz, self._strojno)
