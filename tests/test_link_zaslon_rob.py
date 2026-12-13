@@ -44,7 +44,7 @@ class Pravilo(unittest.TestCase):
 class Ukaz(unittest.TestCase):
     def test_libx264(self):
         u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 30, "8M", None, rob=10)
-        self.assertEqual(vf(u), FILTER_10 + ",format=yuv420p")
+        self.assertEqual(vf(u), FILTER_10 + ",scale=in_range=full:out_range=full,format=yuv420p")
         self.assertIn("libx264", u)
 
     def test_vaapi_procesor(self):
@@ -64,7 +64,7 @@ class Ukaz(unittest.TestCase):
 
     def test_pomanjsava_in_rob(self):
         u = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 30, "8M", None, rob=10)
-        self.assertEqual(vf(u), FILTER_10 + ",format=yuv420p")
+        self.assertEqual(vf(u), FILTER_10 + ",scale=in_range=full:out_range=full,format=yuv420p")
 
     def test_pipewire_vhod(self):
         vhod = ["-f", "rawvideo", "-pix_fmt", "bgr0", "-video_size", "1920x1080", "-i", "pipe:0"]
@@ -95,8 +95,8 @@ class Ukaz(unittest.TestCase):
     def test_rob_nic_filtri_kot_pred_spremembo(self):
         """Zlati filtri ukaza pred dodajanjem roba (commit 0a954275) - brez roba se nic ne spremeni."""
         u = lambda iz, vaapi, **p: vf(link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, iz[0], iz[1], 30, "8M", vaapi, **p))
-        self.assertEqual(u((1920, 1080), None), "format=yuv420p")
-        self.assertEqual(u((2560, 1440), None), "scale=1920:1080:flags=lanczos,format=yuv420p")
+        self.assertEqual(u((1920, 1080), None), "scale=in_range=full:out_range=full,format=yuv420p")
+        self.assertEqual(u((2560, 1440), None), "scale=1920:1080:flags=lanczos,scale=in_range=full:out_range=full,format=yuv420p")
         self.assertEqual(u((1920, 1080), VAAPI), "format=nv12,hwupload")
         self.assertEqual(u((2560, 1440), VAAPI, gpu=True),
                          "hwupload,scale_vaapi=1920:1080:format=nv12:mode=default")

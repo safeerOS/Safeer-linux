@@ -350,11 +350,11 @@ H264_VAAPI_4K_V_1080 = [
     'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'x11grab', '-draw_mouse', '1', '-framerate',
     '60', '-video_size', '3840x2160', '-i', ':0', '-vaapi_device', '/dev/dri/renderD128', '-vf',
     'scale=1920:1080:flags=lanczos,format=nv12,hwupload', '-c:v', 'h264_vaapi', '-profile:v', 'high', '-rc_mode',
-    'CQP', '-qp', '16', '-async_depth', '1', '-g', '60', '-bf', '0', '-flags', '+low_delay', '-f', 'h264', '-']
+    'CQP', '-qp', '16', '-color_range', 'pc', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-async_depth', '1', '-g', '60', '-bf', '0', '-flags', '+low_delay', '-f', 'h264', '-']
 H264_X264_1080 = [
     'ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'x11grab', '-draw_mouse', '1', '-framerate',
-    '60', '-video_size', '1920x1080', '-i', ':0', '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast',
-    '-tune', 'zerolatency', '-profile:v', 'high', '-b:v', '24M', '-maxrate', '24M', '-bufsize', '1M', '-g', '60',
+    '60', '-video_size', '1920x1080', '-i', ':0', '-vf', 'scale=in_range=full:out_range=full,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast',
+    '-tune', 'zerolatency', '-profile:v', 'high', '-color_range', 'pc', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-b:v', '24M', '-maxrate', '24M', '-bufsize', '1M', '-g', '60',
     '-bf', '0', '-flags', '+low_delay', '-f', 'h264', '-']
 
 
@@ -374,7 +374,7 @@ def test_ukaz_hevc_vaapi_4k():
     # Razen kodirnika, profila in oblike enako kot H.264 (zajem, CQP, GOP, brez B-slik).
     h = ukaz_ffmpeg(":0", 3840, 2160, 3840, 2160, 60, "24M", VAAPI, "ffmpeg", 16)
     zamenjave = {"h264_vaapi": "hevc_vaapi", "high": "main", "h264": "hevc",
-                 "h264_metadata=aud=insert": "hevc_metadata=aud=insert"}
+                 lz.BSF_H264: lz.BSF_HEVC}
     assert [zamenjave.get(x, x) for x in h] == u
 
 
@@ -722,7 +722,7 @@ def _bez_aud(ukaz):
         return ukaz
     izhod, i = [], 0
     while i < len(ukaz):
-        if ukaz[i] == "-bsf:v" and i + 1 < len(ukaz) and str(ukaz[i + 1]).endswith("_metadata=aud=insert"):
+        if ukaz[i] == "-bsf:v" and i + 1 < len(ukaz) and "_metadata=aud=insert" in str(ukaz[i + 1]):
             i += 2
             continue
         if ukaz[i] == "-p" and i + 1 < len(ukaz) and ukaz[i + 1] == "aud=1":
