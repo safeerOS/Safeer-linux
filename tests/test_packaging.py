@@ -619,7 +619,7 @@ class DebWebkitTests(unittest.TestCase):
         self.assertNotIn('ninja',nadaljuj.replace('build.ninja',''))
         self.assertIn('SAFEER_BOLT_PREDBOLT',bolt)
         self.assertEqual(posel.count('key: webkit-deb-predbolt-safeer-webkit-${{ needs.webkit-kljuc.outputs.profil }}'),2)
-        self.assertIn("if: always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true'"
+        self.assertIn("if: github.event_name != 'pull_request' && always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true'"
                       " && hashFiles('build/webkit-predbolt.tar.zst') != ''",posel)
         self.assertIn('bash packaging/webkit-deb/nadaljuj.sh /usr/lib/safeer-webkit build/safeer-webkit.tar.zst',posel)
         self.assertIn("'packaging/webkit-deb/nadaljuj.sh'",kljuc_wk)
@@ -1887,12 +1887,12 @@ sys.exit("neznan ukaz")
         preveri=posel.index('run: zstd -q -t build/safeer-webkit.tar.zst')
         shrani=posel.index('- name: Save our WebKitGTK')
         self.assertLess(preveri,shrani)
-        self.assertIn("if: success() && steps.wk.outputs.cache-hit != 'true' && needs.webkit-kljuc.outputs.webkit_run == ''\n",
+        self.assertIn("if: github.event_name != 'pull_request' && success() && steps.wk.outputs.cache-hit != 'true' && needs.webkit-kljuc.outputs.webkit_run == ''\n",
                       posel[shrani:])
         # always() samo za stanje pred BOLT (nadaljevanje po padcu BOLT): bolt.sh ga zapise pod koncnim imenom sele po
         # zstd -t, zato prirezan arhiv ne pride v predpomnilnik.
-        self.assertEqual(posel.count('if: always()'),1)
-        self.assertIn("if: always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true'"
+        self.assertEqual(posel.count('&& always()'),1)
+        self.assertIn("if: github.event_name != 'pull_request' && always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true'"
                       " && hashFiles('build/webkit-predbolt.tar.zst') != ''",posel)
         bolt=(ROOT/'packaging/webkit-deb/bolt.sh').read_text()
         self.assertLess(bolt.index('-cf "$ARHIV.del"'),bolt.index('zstd -q -t "$ARHIV.del" && mv "$ARHIV.del" "$ARHIV"'))

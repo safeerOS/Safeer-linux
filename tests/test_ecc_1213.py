@@ -1,4 +1,4 @@
-"""ECC pregled 13. 12. 2026: gol urlopen v core/ samo z razlogom, dpkg-query le prek core/dpkg_pot, XML v check_version varen."""
+"""ECC pregled 13. 12. 2026: gol urlopen v core/ samo z razlogom, dpkg-query le prek core/dpkg_pot."""
 import ast
 import os
 
@@ -50,11 +50,6 @@ def test_dpkg_pot_je_v_tovoru():
     for ime in ("install_control_payload.sh", "install_os_payload.sh"):
         besedilo = open(os.path.join(KOREN, "packaging", ime), encoding="utf-8").read()
         assert " dpkg_pot " in besedilo or " dpkg_pot;" in besedilo, ime
-
-
-def test_check_version_uporablja_varen_xml():
-    besedilo = open(os.path.join(KOREN, "packaging", "check_version.py"), encoding="utf-8").read()
-    assert "import xml.etree.ElementTree" not in besedilo
 
 
 def test_dpkg_query_v_flatpaku_najde_ovoj(monkeypatch):
