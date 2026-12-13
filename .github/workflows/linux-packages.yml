@@ -46,9 +46,13 @@ jobs:
   ruff-nova-koda:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: ruff (samo nove in spremenjene vrstice)
         run: |
@@ -82,6 +86,8 @@ jobs:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
     container:
       image: ubuntu:24.04
       options: --privileged
@@ -104,20 +110,26 @@ jobs:
           # Spletnega pogona v hitrih vratih ni: nobena odvisnost ga ne sme pripeljati tiho.
           if dpkg-query -W -f '${Package}\n' | grep -E '^(libwebkit|libjavascriptcoregtk|gir1\.2-(webkit|javascriptcoregtk|soup))'; then echo "::error::v hitrih vratih je WebKitGTK ali libsoup GI"; exit 1; fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
       - name: PySide6 (QML shell) - the same wheels as the package and the Flatpak
         run: python3 packaging/pyside6_vendor.py build/vendor
+      - name: Branch key for the failed-tests cache (hash, not the raw branch name)
+        # Svetovalec 13. 12. 2026: ime veje v kljucu je lahko predpona kljuca druge veje (a / a-vrata-1), vsebuje »/« in je
+        # lahko dolgo; zgoscena vrednost je vedno enako dolga in brez posebnih znakov.
+        run: echo "PADLI_VEJA=$(printf %s "$GITHUB_REF_NAME" | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
       - name: Failed tests of the previous run of this branch (this part)
         # Lastnik 25. 10. 2026 (»nadaljuj od tam, kjer je preizkus padel«): seznam padlih preizkusov tega dela iz
         # prejsnjega teka iste veje (tudi »Re-run failed jobs«); predpomnilnik veje, datoteka JSON z node id.
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/padli.json
-          key: padli-${{ github.ref_name }}-vrata-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: padli-${{ env.PADLI_VEJA }}-vrata-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            padli-${{ github.ref_name }}-vrata-${{ matrix.del }}-
+            padli-${{ env.PADLI_VEJA }}-vrata-${{ matrix.del }}-
       - name: Previously failed tests first (part ${{ matrix.del }} of 6)
         # Samo prej padli preizkusi tega dela (zbere le njihove datoteke): ce padejo znova, del pade v sekundah, ne po
         # celem teku. Sele ko uspejo, tece cel del (naslednji korak).
@@ -169,11 +181,11 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Failed tests for the next run of this branch (this part)
-        if: always() && hashFiles('build/padli.json') != ''
+        if: github.event_name != 'pull_request' && always() && hashFiles('build/padli.json') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/padli.json
-          key: padli-${{ github.ref_name }}-vrata-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: padli-${{ env.PADLI_VEJA }}-vrata-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
   # ---- Nas WebKit enkrat na kljuc (lastnik 25. 10. 2026) ---------------------------------------------------------------
   # actions/cache vidi samo predpomnilnik svoje veje in privzete veje (main): vsaka nova veja je WebKit prevedla znova
   # (oktober 2026: 243 gradenj WebKita, 468 h; isti kljuc 46e9abaa... so zgradile izdaja-132, zdruzi-132b in v1.0.132).
@@ -186,6 +198,7 @@ jobs:
   webkit-kljuc:
     needs: [ruff-nova-koda, hitra-vrata]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -199,6 +212,8 @@ jobs:
       webkit_nalozi: ${{ steps.webkit.outputs.nalozi }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Keys of our WebKitGTK (all build and training files; the cache keys of webkit-deb-profil and webkit-deb)
         id: kljuc
         run: |
@@ -253,6 +268,8 @@ jobs:
           apt-get update -q
           apt-get install -y -q --no-install-recommends ca-certificates zstd git
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: PGO profile with this key from a trusted run (artifact of main or of this branch)
         if: needs.webkit-kljuc.outputs.profil_run != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -284,7 +301,7 @@ jobs:
         if: needs.webkit-kljuc.outputs.profil_run == '' && steps.profil.outputs.cache-hit != 'true'
         run: bash packaging/webkit-deb/ucni_tek.sh /usr/lib/safeer-webkit build/pgo/profraw
       - name: Save the PGO profile
-        if: needs.webkit-kljuc.outputs.profil_run == '' && steps.profil.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && needs.webkit-kljuc.outputs.profil_run == '' && steps.profil.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/pgo/profraw
@@ -343,6 +360,8 @@ jobs:
           apt-get update -q
           apt-get install -y -q --no-install-recommends ca-certificates zstd
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Our WebKitGTK with this key from a trusted run (artifact, all branches)
         if: needs.webkit-kljuc.outputs.webkit_run != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -403,7 +422,7 @@ jobs:
               bash packaging/webkit-deb/zgradi.sh /usr/lib/safeer-webkit build/safeer-webkit.tar.zst
           fi
       - name: Save the pre-BOLT state of our WebKitGTK (also when BOLT failed)
-        if: always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true' && hashFiles('build/webkit-predbolt.tar.zst') != ''
+        if: github.event_name != 'pull_request' && always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true' && hashFiles('build/webkit-predbolt.tar.zst') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/webkit-predbolt.tar.zst
@@ -414,7 +433,7 @@ jobs:
       - name: Save our WebKitGTK
         # Samo po uspesni gradnji in preverbi arhiva (prej always(): prirezan arhiv bi ostal pod koncnim kljucem za vedno).
         # Arhiv iz artefakta drugega teka ne gre v predpomnilnik veje (prostor 10 GB je za Flatpak).
-        if: success() && steps.wk.outputs.cache-hit != 'true' && needs.webkit-kljuc.outputs.webkit_run == ''
+        if: github.event_name != 'pull_request' && success() && steps.wk.outputs.cache-hit != 'true' && needs.webkit-kljuc.outputs.webkit_run == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/safeer-webkit.tar.zst
@@ -531,8 +550,13 @@ jobs:
     # GStreamer 1.24 kot Linux Mint 22) z rustup runnerja (cargo iz apt noble je prestar); ~1 min, nato iz predpomnilnika.
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Restore dav1ddec (built earlier from the same script)
         id: dav1d
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -546,7 +570,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdav1d-dev pkg-config
           bash packaging/webkit-deb/dav1d.sh build/dav1d
       - name: Save dav1ddec
-        if: steps.dav1d.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.dav1d.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/dav1d
@@ -569,8 +593,13 @@ jobs:
     # predpomnilnika s kljucem iz skripte.
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Restore gtk4paintablesink (built earlier from the same script)
         id: gtk4sink
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -584,7 +613,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev pkg-config
           bash packaging/webkit-deb/gtk4sink.sh build/gtk4sink
       - name: Save gtk4paintablesink
-        if: steps.gtk4sink.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.gtk4sink.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/gtk4sink
@@ -608,8 +637,13 @@ jobs:
     # viru ali popravku (kljuc), preizkus brez IPv6 ob vsakem teku.
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Tools (musl for the build, seccomp for the test without IPv6)
         run: |
           sudo apt-get update -q
@@ -624,7 +658,7 @@ jobs:
         if: steps.rqbit.outputs.cache-hit != 'true'
         run: python3 packaging/rqbit/rqbit_paket.py zgradi build/rqbit
       - name: Save rqbit
-        if: success() && steps.rqbit.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && success() && steps.rqbit.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/rqbit
@@ -652,6 +686,9 @@ jobs:
     needs: webkit-deb
     # Preizkus brskalnika (packaging/smoke_brskalnik.py): stran, prenos, nastavitve in vstavitev Safeer DRM v okno.
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
     container:
       image: ubuntu:24.04
       options: --privileged
@@ -665,6 +702,8 @@ jobs:
           apt-get install -y ca-certificates curl git sudo dbus python3-cryptography python3-pytest python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-webkit-6.0 gir1.2-soup-3.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl desktop-file-utils appstream dpkg-dev glib-networking xvfb x11-utils bubblewrap file libglib2.0-bin libglib2.0-dev-bin binutils patchelf libx11-6 zstd
           [ "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.39' ]
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: safeer-webkit
@@ -740,6 +779,9 @@ jobs:
     # rqbit iz rqbit-deb je v /usr/lib/safeer-os/rqbit.
     needs: [webkit-deb, rqbit-deb]
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
     container:
       image: ubuntu:24.04
       options: --privileged
@@ -753,6 +795,8 @@ jobs:
           apt-get install -y ca-certificates curl git sudo python3-cryptography python3-qrcode python3-zeroconf python3-ifaddr python3-pytest python3-gi python3-gi-cairo python3-pil python3-numpy gir1.2-gtk-4.0 gir1.2-webkit-6.0 gir1.2-soup-3.0 gir1.2-secret-1 gir1.2-atspi-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl desktop-file-utils appstream dpkg-dev glib-networking xvfb xdotool bubblewrap file libglib2.0-bin libglib2.0-dev-bin binutils patchelf libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libegl1 libfontconfig1 libdbus-1-3 zstd dbus gcc gobject-introspection
           [ "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.39' ]
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: safeer-webkit
@@ -959,6 +1003,9 @@ jobs:
     # Linux Mint 22), paket z apt --no-install-recommends (kot GDebi) in ldd vticnika brez »not found«.
     needs: [webkit-deb, safeer-os]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
     container:
       image: ubuntu:24.04
     env:
@@ -966,6 +1013,8 @@ jobs:
       TZ: UTC
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: safeer-os
@@ -987,6 +1036,9 @@ jobs:
     # very files that go into the release (tools/mint_namestitev).
     needs: [brskalnik, safeer-os]
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -995,6 +1047,8 @@ jobs:
         mint: ['22', '22.3']
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: brskalnik
@@ -1045,6 +1099,9 @@ jobs:
     # knjiznica nasega WebKita se najde in WebKit se nalozi (pregled Gemini 1.0.131: trditev opomb mora preveriti CI).
     needs: [brskalnik, safeer-os]
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -1079,6 +1136,7 @@ jobs:
     # Koren verige Flatpak: caka na hitra vrata (napaka preizkusa ustavi tek, preden se zacnejo ure gradnje).
     needs: [ruff-nova-koda, hitra-vrata]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -1088,6 +1146,8 @@ jobs:
       osvezi: ${{ steps.profil.outputs.osvezi }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Clang/LLVM 22 (the Flatpak SDK extension that builds our WebKitGTK)
         run: |
           sudo apt-get update
@@ -1123,8 +1183,12 @@ jobs:
     if: needs.webkit-pgo-profil.outputs.run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 340
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Free disk space for the WebKitGTK build
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
@@ -1157,7 +1221,7 @@ jobs:
           echo "::notice::predpomnilnik flatpak-builder: $(du -sh .flatpak-builder/cache .flatpak-builder/downloads | cut -f1 | paste -sd ' ')"
       - name: Save flatpak-builder cache (instrumented WebKitGTK)
         # Samo po uspesni instrumentirani gradnji (pregled N6); padec ucnega teka kasneje gradnje ne izgubi.
-        if: steps.pgo-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.pgo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -1208,6 +1272,8 @@ jobs:
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Free disk space for the WebKitGTK build
         # Nas WebKitGTK (packaging/webkit) potrebuje okoli 10 GB za gradnjo; runner jih brez tega nima dovolj.
         run: |
@@ -1297,7 +1363,7 @@ jobs:
       - name: Save flatpak-builder cache (WebKitGTK with PGO)
         # Takoj po gradnji (tudi ce kasnejsi preizkus pade), da se WebKitGTK ne gradi znova ob vsakem pushu. Samo po uspesni
         # gradnji (pregleda M13, N6): nepopoln predpomnilnik ob padcu ali preklicu bi zaprl koncni kljuc.
-        if: steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
+        if: github.event_name != 'pull_request' && steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -1442,6 +1508,8 @@ jobs:
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Free disk space for the WebKitGTK build
         # Nas WebKitGTK (packaging/webkit) potrebuje okoli 10 GB za gradnjo; runner jih brez tega nima dovolj.
         run: |
@@ -1530,7 +1598,7 @@ jobs:
       - name: Save flatpak-builder cache (WebKitGTK with PGO)
         # Takoj po gradnji (tudi ce kasnejsi preizkus pade), da se WebKitGTK ne gradi znova ob vsakem pushu. Samo po uspesni
         # gradnji (pregleda M13, N6): nepopoln predpomnilnik ob padcu ali preklicu bi zaprl koncni kljuc.
-        if: steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
+        if: github.event_name != 'pull_request' && steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -1651,8 +1719,13 @@ jobs:
     # Ta posel zato Scit pozene na pravih: dva vsebnika, »usmerjevalnik« in »racunalnik« (tools/scit_lab).
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Build the lab images
         run: bash tools/scit_lab/lab.sh zgradi
       - name: Shield against a real systemd-resolved and NetworkManager
@@ -1667,6 +1740,9 @@ jobs:
     # drug profil PGO), artefakta ne nalozi - tak tek ni vir izdaje.
     needs: [brskalnik, safeer-os, flatpak, flatpak-brskalnik]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1723,6 +1799,8 @@ jobs:
     needs: webkit-deb
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
     container:
       image: ubuntu:24.04
       options: --privileged
@@ -1742,6 +1820,8 @@ jobs:
           apt-get install -y -q ca-certificates curl git sudo python3-cryptography python3-qrcode python3-zeroconf python3-ifaddr python3-pytest python3-yaml python3-gi python3-gi-cairo python3-pil python3-numpy gir1.2-gtk-4.0 gir1.2-secret-1 gir1.2-atspi-2.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl desktop-file-utils appstream dpkg-dev glib-networking xvfb xdotool bubblewrap file libglib2.0-bin libglib2.0-dev-bin binutils patchelf libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libegl1 libfontconfig1 libdbus-1-3 zstd dbus gcc gobject-introspection x11-utils shellcheck gtk-update-icon-cache
           [ "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.39' ]
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: safeer-webkit
@@ -1759,15 +1839,19 @@ jobs:
           node-version: '22'
       - name: PySide6 (QML shell) - the same wheels as the package and the Flatpak
         run: python3 packaging/pyside6_vendor.py build/vendor
+      - name: Branch key for the failed-tests cache (hash, not the raw branch name)
+        # Svetovalec 13. 12. 2026: ime veje v kljucu je lahko predpona kljuca druge veje (a / a-vrata-1), vsebuje »/« in je
+        # lahko dolgo; zgoscena vrednost je vedno enako dolga in brez posebnih znakov.
+        run: echo "PADLI_VEJA=$(printf %s "$GITHUB_REF_NAME" | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
       - name: Failed tests of the previous run of this branch (this part)
         # Lastnik 25. 10. 2026 (»nadaljuj od tam, kjer je preizkus padel«): seznam padlih preizkusov tega dela iz
         # prejsnjega teka iste veje (tudi »Re-run failed jobs«); predpomnilnik veje, datoteka JSON z node id.
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/padli.json
-          key: padli-${{ github.ref_name }}-webkit-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: padli-${{ env.PADLI_VEJA }}-webkit-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            padli-${{ github.ref_name }}-webkit-${{ matrix.del }}-
+            padli-${{ env.PADLI_VEJA }}-webkit-${{ matrix.del }}-
       - name: Previously failed tests first (part ${{ matrix.del }} of 2)
         # Samo prej padli preizkusi tega dela (zbere le njihove datoteke): ce padejo znova, del pade v sekundah, ne po
         # celem teku. Sele ko uspejo, tece cel del (naslednji korak).
@@ -1824,16 +1908,17 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Failed tests for the next run of this branch (this part)
-        if: always() && hashFiles('build/padli.json') != ''
+        if: github.event_name != 'pull_request' && always() && hashFiles('build/padli.json') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/padli.json
-          key: padli-${{ github.ref_name }}-webkit-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: padli-${{ env.PADLI_VEJA }}-webkit-${{ matrix.del }}-${{ github.run_id }}-${{ github.run_attempt }}
   release:
     # Beta oznake (v1.0.128-beta.1) gredo v posel beta-izdaja (osnutek predizdaje), nikoli v stabilno izdajo.
     # Brez needs: ob oznaki se nic ne gradi; paketi so iz zelenega teka veje istega commita (tools/ci_izdaja.py).
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta.')
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     concurrency:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -1845,6 +1930,7 @@ jobs:
       # (docs/pregledi/<oznaka>.md) in z odprtimi kriticnimi/visokimi najdbami izdaja ne nastane.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Independent review by another vendor (tools/preveri_pregled.py)
         env:
@@ -1928,6 +2014,7 @@ jobs:
     # ko je beta seznam (razlicice-beta.json, tools/beta_seznam.py) podpisan in na safeer.si.
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-beta.')
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     concurrency:
       group: release-${{ github.ref_name }}
       cancel-in-progress: false
@@ -1944,6 +2031,7 @@ jobs:
       # (docs/pregledi/<oznaka>.md) in z odprtimi kriticnimi/visokimi najdbami izdaja ne nastane.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Independent review by another vendor (tools/preveri_pregled.py)
         env:

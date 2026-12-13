@@ -164,11 +164,14 @@ class DelovniTok(unittest.TestCase):
                 obnovi, shrani = p["steps"][i_obnovi], p["steps"][i_shrani]
                 self.assertEqual(obnovi["with"]["path"], shrani["with"]["path"])       # sicer predpomnilnik ne ujame
                 self.assertEqual(obnovi["with"]["key"], shrani["with"]["key"])
-                self.assertIn("${{ github.ref_name }}", obnovi["with"]["key"])         # iste veje, ne main
+                self.assertIn("${{ env.PADLI_VEJA }}", obnovi["with"]["key"])         # iste veje (zgoscena), ne main
+                nastavi = [i for i, k in enumerate(p["steps"]) if "PADLI_VEJA=" in k.get("run", "") and "GITHUB_ENV" in k.get("run", "")]
+                self.assertEqual(len(nastavi), 1)                                      # brez koraka bi bil kljuc prazen, veje bi si delile
+                self.assertLess(nastavi[0], i_obnovi)
                 self.assertIn("${{ matrix.del }}", obnovi["with"]["key"])
                 self.assertIn("${{ github.run_attempt }}", obnovi["with"]["key"])      # tudi »Re-run failed jobs«
                 self.assertTrue(obnovi["with"]["restore-keys"].strip().endswith("-${{ matrix.del }}-"))
-                self.assertTrue(shrani["if"].startswith("always()"))
+                self.assertTrue(shrani["if"].startswith("github.event_name != 'pull_request' && always()"))  # PR ne zapisuje (Suricode 13. 12. 2026)
                 najprej = p["steps"][i_najprej]["run"]
                 self.assertIn("--safeer-najprej-padli", najprej)
                 self.assertIn("--safeer-webkit=%s --safeer-del=${{ matrix.del }}/%d" % (nacin, deli), najprej)

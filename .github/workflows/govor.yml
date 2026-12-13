@@ -13,6 +13,9 @@ permissions:
 jobs:
   zgradi:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     container:
       image: ubuntu:22.04
     strategy:
@@ -24,6 +27,8 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git cmake g++ make curl binutils
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: Zgradi
         run: bash tools/govor/zgradi.sh ${{ matrix.razlicica }} izhod
       - name: Preizkus (model tiny, posnetek iz whisper.cpp)
@@ -45,6 +50,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/govor-')
     needs: zgradi
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
