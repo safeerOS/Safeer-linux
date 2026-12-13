@@ -48,6 +48,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.139" date="2026-12-13"><description><p>Less memory in Safeer OS: a closed section window now releases its web view and process after 10 minutes (before: they lived until the end of the session), and the fixes from the independent review.</p></description></release>
     <release version="1.0.138" date="2026-12-12"><description><p>Fixes after the independent reviews: stricter checks of media server addresses, a remote screen window that no longer opens late, and steadier error handling in the viewer.</p></description></release>
     <release version="1.0.137" date="2026-12-11"><description><p>Pairing with a 6-digit code or QR, remote screen over Global Link without the phone limit, media center, programs and files fixes, and many security fixes.</p></description></release>
     <release version="1.0.136" date="2026-11-23"><description><p>Screen sharing to a TV: audio and video are matched with sync marks, 4K HEVC streams keep full quality, stricter sign-in on the hub.</p></description></release>

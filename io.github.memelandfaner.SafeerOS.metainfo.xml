@@ -36,6 +36,7 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.99" date="2026-12-13"><description><p>Less memory in Safeer OS: a closed section window now releases its web view and process after 10 minutes (before: they lived until the end of the session), and the fixes from the independent review.</p></description></release>
     <release version="0.4.98" date="2026-12-12"><description><p>Fixes after the independent reviews: stricter checks of media server addresses, a remote screen window that no longer opens late, and steadier error handling in the viewer.</p></description></release>
     <release version="0.4.97" date="2026-12-11"><description><p>Pairing with a 6-digit code or QR, remote screen over Global Link without the phone limit, media center, programs and files fixes, and many security fixes.</p></description></release>
     <release version="0.4.96" date="2026-11-25"><description><p>Fixes the screen guard added in 0.4.95: it failed at start, so the desktop could move to an external screen that shows no picture. The desktop, panel and dock now stay on the computer's own screen.</p></description></release>
