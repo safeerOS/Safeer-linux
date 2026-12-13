@@ -3138,13 +3138,13 @@ class SafeerOS(Gtk.Application):
         """Pogled WebKit okna se sprosti (run_dispose: spletni proces se konca), okno se uniči. Kanali Sporocil ostanejo
         zivi, le odpnemo jih od plasti pogleda."""
         self.pogledi[:] = [p for p in self.pogledi if p is not pogled]   # uniceni pogled ne sme vec prejemati dogodkov
+        if self._katalog_pogled is pogled:
+            self._katalog_pogled = None
         try:
             prekrivanje = getattr(self, "_prekrivanja", {}).pop(id(pogled), None)
             kanali = getattr(self, "_kanali_sporocil", None)
             if kanali is not None:
                 kanali.odpni(pogled)
-            if self._katalog_pogled is pogled:
-                self._katalog_pogled = None
             from core.os_splet import _unici_pogled
             okno.set_child(None)
             if prekrivanje is not None:
