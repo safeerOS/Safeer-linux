@@ -131,9 +131,18 @@ def strezi(vrsta, telo, tip):
         allow_reuse_address = True
         daemon_threads = True
 
-    s6 = S6(("::1", 0), H)
-    vrata = s6.server_address[1]
-    s4 = S4(("127.0.0.1", vrata), H)
+    # OS zagotovi prosta vrata samo na ::1; isto stevilko na 127.0.0.1 lahko ze drzi drug proces (CI, vzporedni preizkusi):
+    # takrat zapremo in poskusimo z novimi vrati.
+    for poskus in range(20):
+        s6 = S6(("::1", 0), H)
+        vrata = s6.server_address[1]
+        try:
+            s4 = S4(("127.0.0.1", vrata), H)
+            break
+        except OSError:
+            s6.server_close()
+            if poskus == 19:
+                raise
     for s in (s6, s4):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     return vrata
