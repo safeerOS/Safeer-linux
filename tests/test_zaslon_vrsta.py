@@ -89,7 +89,10 @@ def test_seja_ne_nastavi_medpomnilnika():
 @pytest.mark.parametrize('kodek', ['h264', 'hevc'])
 def test_kodirnik_doda_meje_za_varno_izpuscanje(kodek):
     ukaz = z.ukaz_ffmpeg(':0', 1280, 720, 1280, 720, 60, '8M', '/dev/dri/renderD128', kodek=kodek)
-    assert ukaz[ukaz.index('-bsf:v') + 1] == kodek + '_metadata=aud=insert'
+    # Meje (AUD) ostanejo; od 1819a402 isti filter nosi se oznake polnega razpona PC in BT.709 (link_zaslon.BSF_*).
+    bsf = ukaz[ukaz.index('-bsf:v') + 1]
+    assert bsf == (z.BSF_HEVC if kodek == 'hevc' else z.BSF_H264)
+    assert bsf.startswith(kodek + '_metadata=aud=insert:')
 
 
 def test_stevca_v_obstojeci_vrstici_meritev(capsys):
