@@ -109,3 +109,46 @@ class MejaPrejema(unittest.TestCase):
 
     def test_meja_je_nad_najvecjo_zakonito_velikostjo(self):
         self.assertGreater(link_deljenje.NAJVEC_PREJEM, link_deljenje.link_delta.NAJVEC_VELIKOST)
+
+
+class _PocasenTok:
+    """Tok s stalno hitrostjo; ura skoci za sekundo pri vsakem branju (lazna ura, preizkus ne caka)."""
+    status = 200
+
+    def __init__(self, ura, bajtov_na_sekundo, trajanje_s):
+        self.ura, self.bps, self.ostalo = ura, bajtov_na_sekundo, trajanje_s
+        self.prebrano = 0
+
+    def getheader(self, ime, privzeto=None):
+        return privzeto
+
+    def read(self, n=None):
+        if self.ostalo <= 0:
+            return b""
+        self.ostalo -= 1
+        self.ura[0] += 1.0
+        self.prebrano += self.bps
+        return b"x" * self.bps
+
+
+class NajmanjsaHitrost(unittest.TestCase):
+    def _prevzem(self, bps, trajanje_s=600):
+        ura = [1000.0]
+        tok = _PocasenTok(ura, bps, trajanje_s)
+        with tempfile.TemporaryDirectory() as d:
+            delno = os.path.join(d, "delno")
+            with mock.patch.object(link_deljenje.link_tls, "_PripetaHttps", lambda *a, **k: _GetPovezava(tok)), \
+                    mock.patch.object(link_deljenje.time, "monotonic", lambda: ura[0]):
+                r = link_deljenje._prevzem_enkrat("h", 1, "o", "/p", delno, "")
+            return r, os.path.exists(delno), ura[0] - 1000.0
+
+    def test_tok_pod_mejo_se_prekine_z_razlogom_in_delno_zavrze(self):
+        r, obstaja, trajalo = self._prevzem(1024)          # 1 KiB/s
+        self.assertEqual(r[:2], ("koncno", "prenos prepocasen"))
+        self.assertFalse(obstaja)
+        self.assertLess(trajalo, 200)                       # prekinitev po oknu, ne po koncu toka
+
+    def test_tok_tik_nad_mejo_pride_skozi(self):
+        r, obstaja, _ = self._prevzem(40 * 1024)           # 40 KiB/s > 32 KiB/s
+        self.assertEqual(r[0], "ok")
+        self.assertTrue(obstaja)
