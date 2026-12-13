@@ -8990,6 +8990,7 @@
       narisiZanre();
       naloziSeznamePredvajanja();
       naloziKnjiznico();
+      if (tmdb.stanje === null) naloziTmdbStanje(); else tmdbNamig();
     }
     var zahteva = vec ? kat.zahteva : ++kat.zahteva, stran = vec ? kat.page + 1 : 1;
     kat.nalagaVec = !!vec; kat.napakaVec = false;
@@ -9971,12 +9972,71 @@ function narisiKatViri() {
     klic("mediaUsenetPonudnik", ["odstrani"]).then(function (r) { unpOdgovor(r, true); },
       function () { unp.dela = false; unpGumbi(); unpSporocilo("napaka"); });
   }
+  // Kljuc TMDB (okno Viri): polje je ob vsakem odprtju prazno, kljuc se ne vrne iz jedra; odgovor mostu je samo koda.
+  // Namig v katalogu (filmi, serije, vse) izhaja iz stanja mostu, ne iz predpomnjenega kataloga.
+  var tmdb = { stanje: null, dela: false };
+  function tmdbNamig() {
+    var n = $("mediaTmdbNamig"); if (!n) return;
+    n.hidden = !(tmdb.stanje && !tmdb.stanje.nastavljen && kat.filter && ["vse", "video", "film", "serija"].indexOf(kat.filter) >= 0);
+  }
+  function tmdbSporocilo(koda, besedilo) {
+    $("tmdbSporocilo").textContent = besedilo || (koda ? t("tmdbKoda_" + koda) : "");
+  }
+  function tmdbPonastaviOdstrani() {
+    var g = $("tmdbOdstrani");
+    if (g.classList.contains("potrdi")) { g.classList.remove("potrdi"); g.textContent = t("tmdbOdstrani"); }
+  }
+  function tmdbNarisi(s, pocisti) {
+    tmdb.stanje = s || { nastavljen: false, okolje: false };
+    var st = $("tmdbStanje"), n = tmdb.stanje.nastavljen;
+    st.textContent = t(n ? (tmdb.stanje.okolje ? "tmdbNastavljenOkolje" : "tmdbNastavljen") : "tmdbNiNastavljen");
+    st.classList.toggle("dobro", !!n); st.classList.toggle("slabo", !n);
+    if (pocisti) $("tmdbKljuc").value = "";      // vneseni kljuc ostane, dokler ni shranjen (popravek tipkarske napake)
+    $("tmdbKljuc").placeholder = n ? t("tmdbShranjenPlaceholder") : "";
+    $("tmdbOdstrani").disabled = tmdb.dela || !n;
+    $("tmdbPreveri").disabled = tmdb.dela;
+    tmdbPonastaviOdstrani();
+    tmdbNamig();
+  }
+  function tmdbOdgovor(r) {
+    tmdb.dela = false;
+    tmdbNarisi(r && r.stanje ? r.stanje : tmdb.stanje, !!(r && r.ok));
+    tmdbSporocilo((r && r.koda) || "napaka");
+  }
+  function naloziTmdb() {
+    tmdbSporocilo("");
+    klic("mediaTmdbKljuc", ["stanje"]).then(function (r) { tmdbNarisi(r && r.stanje ? r.stanje : null, true); },
+      function () { tmdbSporocilo("napaka"); });
+  }
+  function naloziTmdbStanje() {
+    klic("mediaTmdbKljuc", ["stanje"]).then(function (r) { if (r && r.stanje) { tmdb.stanje = r.stanje; tmdbNamig(); } },
+      function () {});
+  }
+  function tmdbShrani(event) {
+    if (event) event.preventDefault();
+    if (tmdb.dela) return;
+    tmdb.dela = true; tmdbNarisi(tmdb.stanje); tmdbSporocilo("", t("tmdbPreverjam"));
+    var vnos = $("tmdbKljuc").value;
+    klic("mediaTmdbKljuc", ["shrani", vnos]).then(tmdbOdgovor,
+      function () { tmdb.dela = false; tmdbNarisi(tmdb.stanje); tmdbSporocilo("napaka"); });
+  }
+  // Odstrani: drugi klik potrdi (kot Pozabi pri ponudniku Usenet).
+  function tmdbOdstrani() {
+    var g = $("tmdbOdstrani");
+    if (tmdb.dela) return;
+    if (!g.classList.contains("potrdi")) { g.classList.add("potrdi"); g.textContent = t("tmdbOdstraniPotrdi"); return; }
+    tmdbPonastaviOdstrani();
+    tmdb.dela = true; tmdbNarisi(tmdb.stanje);
+    klic("mediaTmdbKljuc", ["odstrani"]).then(tmdbOdgovor,
+      function () { tmdb.dela = false; tmdbNarisi(tmdb.stanje); tmdbSporocilo("napaka"); });
+  }
   function odpriKatViri() {
     $("katVirSporocilo").textContent = "";
     $("slojKatViri").classList.add("viden");
     naloziKatViri();
     naloziVgrajene();
     naloziUsenetPonudnik();
+    naloziTmdb();
     klic("mediaDebrid", []).then(narisiDebridPovzetek).catch(function () {});
     $("mediaStreznikUrl").focus();
   }
@@ -10068,6 +10128,10 @@ function narisiKatViri() {
     ob("unpObrazec", "submit", unpShrani);
     ob("unpPreveri", "click", unpPreveri);
     ob("unpPozabi", "click", unpPozabi);
+    ob("tmdbObrazec", "submit", tmdbShrani);
+    ob("tmdbOdstrani", "click", tmdbOdstrani);
+    ob("tmdbOdstrani", "blur", tmdbPonastaviOdstrani);
+    ob("mediaTmdbNamigGumb", "click", odpriKatViri);
     ob("unpPozabi", "blur", unpPozabiPonastavi);
     ob("unpTls", "change", function () { $("unpBrezTlsPotrdi").checked = false; unpGumbi(); });
     ob("katZasebno", "click", preklopiZasebno);

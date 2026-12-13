@@ -80,7 +80,10 @@ MAX_SOURCE_ITEMS = 1500
 MAX_KANALOV_SEZNAMA = 5000
 MAX_DOWNLOAD = 6 * 1024 * 1024
 TRACKING_QUERY = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"}
-TMDB_API_KEY = os.environ.get("SAFEER_TMDB_API_KEY", "844dba0bfd8f3a4f3799f6130ef9e335")
+# Kljuca TMDB ni v kodi (12. 12. 2026): okolje SAFEER_TMDB_API_KEY ali uporabnikov, shranjen v tmdb-kljuc.json (0600).
+TMDB_KLJUC_OKOLJE = "SAFEER_TMDB_API_KEY"
+TMDB_KLJUC_DATOTEKA = "tmdb-kljuc.json"
+TMDB_KLJUC_VZOREC = re.compile(r"[0-9A-Fa-f]{32}")
 TMDB_API = "https://api.themoviedb.org/3"
 TMDB_IMAGE = "https://image.tmdb.org/t/p"
 
@@ -5651,9 +5654,60 @@ class MediaCenter:
                 result.append((source, parsed, host))
         return result
 
+    def tmdb_kljuc(self) -> str:
+        """Okolje ima prednost pred uporabnikovim shranjenim kljucem; brez obeh prazen niz (zahteve ne gradimo)."""
+        iz_okolja = os.environ.get(TMDB_KLJUC_OKOLJE, "").strip()
+        if iz_okolja:
+            return iz_okolja
+        shranjen = shramba_json.preberi_slovar(str(self.config_dir / TMDB_KLJUC_DATOTEKA)) or {}
+        kljuc = shranjen.get("kljuc")
+        return kljuc if isinstance(kljuc, str) and TMDB_KLJUC_VZOREC.fullmatch(kljuc) else ""
+
+    def tmdb_stanje(self) -> dict:
+        """Samo ali je kljuc nastavljen in ali je iz okolja - vrednosti ne dobi nihce."""
+        return {"nastavljen": bool(self.tmdb_kljuc()), "okolje": bool(os.environ.get(TMDB_KLJUC_OKOLJE, "").strip())}
+
+    def tmdb_shrani(self, vnos: Any) -> dict:
+        """Preveri (en klic) in shrani uporabnikov kljuc TMDB. Odgovor je samo koda; izjeme z naslovom (api_key je v
+        poizvedbi) ne gredo ven. Shrani se samo, ce je TMDB kljuc potrdil."""
+        kljuc = vnos.strip() if isinstance(vnos, str) else ""
+        if not TMDB_KLJUC_VZOREC.fullmatch(kljuc):
+            return {"ok": False, "koda": "n_oblika", "stanje": self.tmdb_stanje()}
+        try:
+            with odpri_varno(TMDB_API + "/configuration?" + urllib.parse.urlencode({"api_key": kljuc}),
+                             glave={"User-Agent": "SafeerOS/1.0", "Accept": "application/json"}, timeout=10) as odgovor:
+                odgovor.read(4096)
+        except urllib.error.HTTPError as e:
+            koda = "ne_velja" if e.code in (401, 403) else "omrezje"
+            return {"ok": False, "koda": koda, "stanje": self.tmdb_stanje()}
+        except Exception:  # noqa: BLE001 - besedilo izjeme bi lahko nosilo naslov s kljucem
+            return {"ok": False, "koda": "omrezje", "stanje": self.tmdb_stanje()}
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        shramba_json.zapisi_atomsko(self.config_dir / TMDB_KLJUC_DATOTEKA, {"kljuc": kljuc})
+        self._tmdb_spremenjen()
+        return {"ok": True, "koda": "shranjen", "stanje": self.tmdb_stanje()}
+
+    def tmdb_odstrani(self) -> dict:
+        try:
+            (self.config_dir / TMDB_KLJUC_DATOTEKA).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return {"ok": False, "koda": "napaka", "stanje": self.tmdb_stanje()}
+        self._tmdb_spremenjen()
+        return {"ok": True, "koda": "odstranjen", "stanje": self.tmdb_stanje()}
+
+    def _tmdb_spremenjen(self) -> None:
+        """Drug kljuc ali brez njega: predpomnjeni odgovori in shranjeni pogledi kataloga se ne smejo vec kazati."""
+        self._tmdb_cache.clear()
+        self.ozastari_predpomnilnik()
+
     def _tmdb(self, endpoint: str, params: Optional[dict] = None) -> dict:
+        kljuc = self.tmdb_kljuc()
+        if not kljuc:
+            raise OSError("tmdb: ni kljuca")      # klicatelji ujamejo izjemo; zahteve brez kljuca ni
         query = dict(params or {})
-        query.update({"api_key": TMDB_API_KEY, "language": "sl-SI", "include_adult": "false"})
+        query.update({"api_key": kljuc, "language": "sl-SI", "include_adult": "false"})
         url = TMDB_API + endpoint + "?" + urllib.parse.urlencode(query)
         cached = self._tmdb_cache.get(url)
         if cached and time.time() - cached[0] < 2 * 60 * 60:
@@ -5699,7 +5753,10 @@ class MediaCenter:
         cached = self._tmdb_cache.get(key)
         if cached and time.time() - cached[0] < 7 * 24 * 60 * 60:
             return cached[1]
-        query = urllib.parse.urlencode({"api_key": TMDB_API_KEY, "language": locale})
+        kljuc = self.tmdb_kljuc()
+        if not kljuc:
+            return cached[1] if cached else {"regions": []}
+        query = urllib.parse.urlencode({"api_key": kljuc, "language": locale})
         # L1, naloga 2: kot _tmdb - fiksen https, preusmeritev zdaj preveri odpri_varno.
         try:
             with odpri_varno(TMDB_API + "/watch/providers/regions?" + query,

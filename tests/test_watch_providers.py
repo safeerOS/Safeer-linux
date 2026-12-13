@@ -82,6 +82,10 @@ class TestWatchCountry(unittest.TestCase):
 
 class TestMediaWhereToWatch(unittest.TestCase):
     def setUp(self):
+        # Kljuca TMDB ni v kodi: preizkus dobi lazen kljuc iz okolja.
+        okolje = mock.patch.dict("os.environ", {"SAFEER_TMDB_API_KEY": "ab" * 16})
+        okolje.start()
+        self.addCleanup(okolje.stop)
         self.center = MediaCenter(_zacasna_mapa(self))
         self.center.resolve = lambda _item_id, **_k: {
             "id": "catalog:gladiator", "tmdb_id": 98, "vrsta": "film", "naslov": "Gladiator"
