@@ -284,7 +284,7 @@ jobs:
         if: needs.webkit-kljuc.outputs.profil_run == '' && steps.profil.outputs.cache-hit != 'true'
         run: bash packaging/webkit-deb/ucni_tek.sh /usr/lib/safeer-webkit build/pgo/profraw
       - name: Save the PGO profile
-        if: needs.webkit-kljuc.outputs.profil_run == '' && steps.profil.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && needs.webkit-kljuc.outputs.profil_run == '' && steps.profil.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/pgo/profraw
@@ -403,7 +403,7 @@ jobs:
               bash packaging/webkit-deb/zgradi.sh /usr/lib/safeer-webkit build/safeer-webkit.tar.zst
           fi
       - name: Save the pre-BOLT state of our WebKitGTK (also when BOLT failed)
-        if: always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true' && hashFiles('build/webkit-predbolt.tar.zst') != ''
+        if: github.event_name != 'pull_request' && always() && steps.wk.outputs.cache-hit != 'true' && steps.predbolt.outputs.cache-hit != 'true' && hashFiles('build/webkit-predbolt.tar.zst') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/webkit-predbolt.tar.zst
@@ -414,7 +414,7 @@ jobs:
       - name: Save our WebKitGTK
         # Samo po uspesni gradnji in preverbi arhiva (prej always(): prirezan arhiv bi ostal pod koncnim kljucem za vedno).
         # Arhiv iz artefakta drugega teka ne gre v predpomnilnik veje (prostor 10 GB je za Flatpak).
-        if: success() && steps.wk.outputs.cache-hit != 'true' && needs.webkit-kljuc.outputs.webkit_run == ''
+        if: github.event_name != 'pull_request' && success() && steps.wk.outputs.cache-hit != 'true' && needs.webkit-kljuc.outputs.webkit_run == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/safeer-webkit.tar.zst
@@ -546,7 +546,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdav1d-dev pkg-config
           bash packaging/webkit-deb/dav1d.sh build/dav1d
       - name: Save dav1ddec
-        if: steps.dav1d.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.dav1d.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/dav1d
@@ -584,7 +584,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev pkg-config
           bash packaging/webkit-deb/gtk4sink.sh build/gtk4sink
       - name: Save gtk4paintablesink
-        if: steps.gtk4sink.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.gtk4sink.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/gtk4sink
@@ -624,7 +624,7 @@ jobs:
         if: steps.rqbit.outputs.cache-hit != 'true'
         run: python3 packaging/rqbit/rqbit_paket.py zgradi build/rqbit
       - name: Save rqbit
-        if: success() && steps.rqbit.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && success() && steps.rqbit.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: build/rqbit
@@ -1157,7 +1157,7 @@ jobs:
           echo "::notice::predpomnilnik flatpak-builder: $(du -sh .flatpak-builder/cache .flatpak-builder/downloads | cut -f1 | paste -sd ' ')"
       - name: Save flatpak-builder cache (instrumented WebKitGTK)
         # Samo po uspesni instrumentirani gradnji (pregled N6); padec ucnega teka kasneje gradnje ne izgubi.
-        if: steps.pgo-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.pgo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -1297,7 +1297,7 @@ jobs:
       - name: Save flatpak-builder cache (WebKitGTK with PGO)
         # Takoj po gradnji (tudi ce kasnejsi preizkus pade), da se WebKitGTK ne gradi znova ob vsakem pushu. Samo po uspesni
         # gradnji (pregleda M13, N6): nepopoln predpomnilnik ob padcu ali preklicu bi zaprl koncni kljuc.
-        if: steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
+        if: github.event_name != 'pull_request' && steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -1530,7 +1530,7 @@ jobs:
       - name: Save flatpak-builder cache (WebKitGTK with PGO)
         # Takoj po gradnji (tudi ce kasnejsi preizkus pade), da se WebKitGTK ne gradi znova ob vsakem pushu. Samo po uspesni
         # gradnji (pregleda M13, N6): nepopoln predpomnilnik ob padcu ali preklicu bi zaprl koncni kljuc.
-        if: steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
+        if: github.event_name != 'pull_request' && steps.webkit-cache.outputs.cache-hit != 'true' && steps.fb.outputs.run_id == ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
