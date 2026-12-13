@@ -36,7 +36,8 @@ class Ukaz(unittest.TestCase):
     def test_brez_skaliranja_kadar_je_slika_ze_prava(self):
         """Prevzorcenje zmehca besedilo; kadar je zaslon ze prave velikosti, ga ne delamo."""
         enako = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 30, "8M", "/dev/dri/renderD128")
-        self.assertNotIn("scale=", " ".join(enako))
+        # Pomanjsevanja (scale=<sirina>:<visina>) ni; scale=in_range=... je samo pretvorba barvnega razpona (polni razpon, VAAPI).
+        self.assertNotRegex(" ".join(enako), r"scale=\d")
         manjse = link_zaslon.ukaz_ffmpeg(":0", 1280, 720, 1920, 1080, 30, "4M", "/dev/dri/renderD128")
         self.assertIn("scale=1280:720", " ".join(manjse))
 
