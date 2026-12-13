@@ -35,6 +35,8 @@ from core import link_tls
 
 KAKOVOST_JPEG = 60
 NAJVEC_PX = 1280
+#: Najvecji odgovor oddaljenega huba, ki ga preberemo (enako kot HubPairing/OmejenoBranje na TV).
+MEJA_ODGOVORA = 1024 * 1024
 RAZMIK_S = 0.25          # ~4 okvirji/s: dovolj za pogled, prijazno do procesorja
 UTRIP_S = 4.0            # zadnji okvir ponovimo, da Hub ve, da še živimo
 KOS = 64 * 1024
@@ -232,7 +234,11 @@ def _oddaja(gostitelj: str, vrata: int, odtis: str, zeton: str, cilj_pot: str, p
             odgovor = povezava.getresponse()
         except Exception as e:  # noqa: BLE001
             return "napaka", 0, {"napaka": str(prekinjeno or e)}
-        telo = odgovor.read().decode("utf-8", "replace")
+        # Odgovor oddaljenega huba je nezaupan: meja 1 MiB (TV: OmejenoBranje.kt, najdba F3); vecji odgovor je napaka.
+        surovo = odgovor.read(MEJA_ODGOVORA + 1)
+        if len(surovo) > MEJA_ODGOVORA:
+            return "napaka", 0, {"napaka": "odgovor huba je prevelik"}
+        telo = surovo.decode("utf-8", "replace")
         try:
             j = json.loads(telo) if telo else {}
         except json.JSONDecodeError:
