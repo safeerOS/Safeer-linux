@@ -9,6 +9,7 @@ CORE = os.path.join(KOREN, "core")
 IZJEME_URLOPEN = {
     "varen_url.py": "ovoj sam: shema in vsaka preusmeritev preverjeni pred odpiranjem",
     "uvoz_seznama.py": "vsi klici so fiksni https naslovi (youtube.com, open.spotify.com); koda YouTuba se ne spreminja",
+    "izvirni_jezik.py": "fiksen https naslov Wikidata; modul je skupen z Windows in ne sme uvoziti drugih delov Safeerja (test_jezik_vsebine)",
     "youtube_fast.py": "fiksen https naslov YouTube; koda YouTuba se ne spreminja",
 }
 

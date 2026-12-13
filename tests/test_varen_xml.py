@@ -11,8 +11,6 @@ KOREN = Path(__file__).resolve().parent.parent
 #: dovoljene metode in oznaka zascite, ki mora biti v datoteki). Vse drugo mora skozi varen_xml.
 DOVOLJEN_GOLI_RAZCLENJEVALNIK = {
     "core/usenet_nzb": ({"XMLPullParser"}, "_besedilo"),
-    # build-time preverjanje lastnih metainfo datotek repozitorija (ne nezaupan vhod); skript se kopira brez core/.
-    "packaging/check_version": ({"parse"}, "lastne datoteke repozitorija"),
 }
 NEVARNI_KLICI = {"fromstring", "parse", "XMLPullParser", "parseString", "XML", "iterparse"}
 GOLI_MODULI = ("ET", "ElementTree", "minidom", "expat", "pulldom", "sax")
