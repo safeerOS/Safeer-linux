@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+
+# Safeer Cinnamon: varen ponovni zagon Cinnamona s Ctrl+Alt+Esc.
+# Izpeljano iz Mintovega /usr/bin/cinnamon-killer-daemon (linuxmint/cinnamon, GPL-2.0-or-later) z eno spremembo:
+# najvec en ponovni zagon na RAZMIK_ZAGONOV sekund. safeer-cinnamon ga ob vklopu postavi namesto Mintovega
+# (~/.local/share/applications/cinnamon-killer-daemon.desktop), ob izklopu vrne Mintovega.
+
+""" Creates a keybinding that allows cinnamon to be restarted by pressing Ctrl + Alt + Esc,
+and runs in the background to detect that keybinding
+"""
+
+import subprocess
+import syslog
+import time
+from setproctitle import setproctitle
+
+import gi
+gi.require_version('Keybinder', '3.0')  # noqa
+gi.require_version('Gtk', '3.0')  # noqa
+from gi.repository import Keybinder
+from gi.repository import Gtk, Gio
+
+SETTINGS_SCHEMA = 'org.cinnamon.desktop.keybindings.media-keys'
+SETTINGS_KEY = 'restart-cinnamon'
+# Najkrajsi razmik med dvema ponovnima zagonoma Cinnamona (zagon traja ~3 s, padec v rezervno namizje do ~10 s).
+RAZMIK_ZAGONOV = 20.0
+
+
+def dovoli_zagon(zadnji, zdaj, razmik=RAZMIK_ZAGONOV):
+    return zadnji is None or zdaj - zadnji >= razmik
+
+
+class KillerDaemon:
+
+    def __init__(self):
+        Keybinder.init()
+        self.zadnji_zagon = None
+        self.bindings = None
+        self.settings = Gio.Settings(schema_id=SETTINGS_SCHEMA)
+        self.apply_bindings()
+        self.settings.connect('changed::' + SETTINGS_KEY, self.apply_bindings)
+
+    def apply_bindings(self, settings=None, key=None):
+        # Ubind the previous bindings
+        try:
+            if self.bindings is not None:
+                for binding in self.bindings:
+                    Keybinder.unbind(binding)
+        except Exception as detail:
+            syslog.syslog(detail)
+
+        # Get the new ones
+        self.bindings = self.settings.get_strv(SETTINGS_KEY)
+
+        # Bind them
+        try:
+            if self.bindings is not None:
+                for binding in self.bindings:
+                    if Keybinder.bind(binding, self.restart_cinnamon, None):
+                        syslog.syslog("Bound Cinnamon restart to %s." % binding)
+        except Exception as detail:
+            syslog.syslog(detail)
+
+    def restart_cinnamon(self, keystring, data):
+        # Safeer: ob zamrznitvi uporabnik tipko pritisne veckrat; vsak pritisk je zagnal svoj cinnamon-launcher,
+        # zagoni so se med seboj izrinili in Cinnamon se je sesul (14. 12. 2026: 7 zagonov v 2 s).
+        zdaj = time.monotonic()
+        if not dovoli_zagon(self.zadnji_zagon, zdaj):
+            syslog.syslog("Cinnamon restart ignored: another restart started %.1f s ago." % (zdaj - self.zadnji_zagon))
+            return
+        self.zadnji_zagon = zdaj
+        subprocess.Popen(["/usr/bin/nemo", "-n"], start_new_session=True)  # restart nemo if it's not running already
+        subprocess.Popen(["/usr/bin/cinnamon-launcher"], start_new_session=True)
+
+
+if __name__ == '__main__':
+    setproctitle("cinnamon-killer-daemon")
+    daemon = KillerDaemon()
+    Gtk.main()

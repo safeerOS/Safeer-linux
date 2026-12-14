@@ -45,6 +45,8 @@ for tema in Safeer-Cinnamon Safeer-Cinnamon-Kontrast; do
 done
 install -m 755 "$T/safeer-cinnamon" "$ROOT/usr/bin/safeer-cinnamon"
 install -m 755 "$T/izbira" "$ROOT/usr/lib/safeer-cinnamon/izbira"
+# Varen ponovni zagon (Ctrl+Alt+Esc najvec enkrat na 20 s); safeer-cinnamon ga ob vklopu postavi namesto Mintovega.
+install -m 755 "$T/varen-ponovni-zagon" "$ROOT/usr/lib/safeer-cinnamon/varen-ponovni-zagon"
 install -m 644 "$T/plank/dock.theme" "$ROOT/usr/share/safeer-cinnamon/plank/dock.theme"
 install -m 644 "$T"/ozadje/*.jpg "$T/ozadje/safeer-gore-3840x2160.png" "$T/ozadje/safeer-gore-16-9.svg" "$ROOT/usr/share/backgrounds/safeer/"
 install -m 644 "$T/safeer-cinnamon-ozadje.xml" "$ROOT/usr/share/cinnamon-background-properties/safeer-cinnamon.xml"
