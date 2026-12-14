@@ -5839,13 +5839,13 @@ class SafeerOS(Gtk.Application):
             try:
                 # Absolutna pot po PATH okolja otroka, kot v varuhu procesov (Suricode 14. 12. 2026); nenajdenega ne zazenemo.
                 okolje = zasebni_webkit.okolje_za_zunanje()
-                gsettings = shutil.which("gsettings", path=okolje.get("PATH"))
+                gsettings = shutil.which("gsettings", path=okolje.get("PATH") or os.defpath)
                 if gsettings:
-                    subprocess.run([gsettings, "set", "org.nemo.desktop", "show-desktop-icons", "true"],
+                    subprocess.run([gsettings, "set", "org.nemo.desktop", "show-desktop-icons", "true"], env=okolje,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
                 from core import varuh_procesov
                 pid = varuh_procesov.zazeni_program(["nemo-desktop"], okolje)
-                nemo = None if pid else shutil.which("nemo-desktop", path=okolje.get("PATH"))
+                nemo = None if pid else shutil.which("nemo-desktop", path=okolje.get("PATH") or os.defpath)
                 if nemo:
                     subprocess.Popen([nemo], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, start_new_session=True, env=okolje)
@@ -8840,6 +8840,13 @@ def main() -> int:
     if "--version" in sys.argv[1:]:
         print("Safeer OS", RAZLICICA)
         return 0
+    if "--posnetek" in sys.argv[1:]:
+        i = sys.argv.index("--posnetek")
+        if i + 1 >= len(sys.argv) or not sys.argv[i + 1].strip() or sys.argv[i + 1].startswith("-"):
+            # Brez privzete poti v skupnem /tmp: stalno ime bi lahko vnaprej ustvaril drug uporabnik (Suricode 14. 12. 2026).
+            # Pred vsem drugim (predaja tekocemu, dnevnik, popravki po sesutju): napaka uporabe nicesar ne spremeni, sporocilo gre v terminal.
+            print("safeer-os: --posnetek zahteva pot datoteke PNG", file=sys.stderr)
+            return 2
     magnet = ""
     zastavica = "--magnet-naprava" if "--magnet-naprava" in sys.argv[1:] else "--magnet"
     if zastavica in sys.argv[1:]:
@@ -8971,11 +8978,7 @@ def main() -> int:
     posnetek = ""
     if "--posnetek" in sys.argv[1:]:
         i = sys.argv.index("--posnetek")
-        if i + 1 >= len(sys.argv):
-            # Brez privzete poti v skupnem /tmp: stalno ime bi lahko vnaprej ustvaril drug uporabnik (Suricode 14. 12. 2026).
-            print("safeer-os: --posnetek zahteva pot datoteke PNG", file=sys.stderr)
-            return 2
-        posnetek = sys.argv[i + 1]
+        posnetek = sys.argv[i + 1]   # preverjeno na zacetku main()
     # Ob vklopljenem Safeer Cinnamon je namizje delovna povrsina: Safeer OS iz menija se odpre kot okno
     # (ne cez cel zaslon in brez skrivanja Mintovega pulta).
     cinnamon = _safeer_cinnamon_vklopljen()
