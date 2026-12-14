@@ -3146,6 +3146,14 @@ class SafeerOS(Gtk.Application):
             if kanali is not None:
                 kanali.odpni(pogled)
             from core.os_splet import _unici_pogled
+            # Brez tega WebProcessCache drzi spletni proces do 30 min (testni PC 14. 12. 2026: 183 MiB po sprostitvi).
+            # Strani Safeer OS ne delijo procesa: brez related-view, vsak pogled svoj proces (meritev, core/splet_spanje.py).
+            # Oznaka zaprt prepreci obnovo ob padcu.
+            os_stabilnost.oznaci_zaprt(pogled)
+            try:
+                pogled.terminate_web_process()
+            except Exception as e:  # noqa: BLE001 - pogled se vseeno sprosti (run_dispose spodaj)
+                print("[SafeerOS] konec spletnega procesa: %s" % e, flush=True)
             okno.set_child(None)
             if prekrivanje is not None:
                 prekrivanje.set_child(None)

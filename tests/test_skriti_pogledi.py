@@ -163,5 +163,45 @@ class Vezava(unittest.TestCase):
         self.assertIn('"predvaja", "premor"', zadrzan, "predvajalnik z igro ali premorom se ne sprosti")
 
 
+class SprostitevKoncaProces(unittest.TestCase):
+    """Preizkus 14. 12. 2026 (testni PC, 0.4.99): okno Nastavitve se je po 10 min sprostilo, njegov spletni proces (183 MiB)
+    pa je ostal - WebProcessCache ga drzi do 30 min. Sprostitev mora proces koncati takoj, pred run_dispose."""
+
+    def test_proces_se_konca_pred_dispose_in_brez_obnove(self):
+        import sys
+        from types import SimpleNamespace
+        if KOREN not in sys.path:
+            sys.path.insert(0, KOREN)
+        import safeer_os
+        klici = []
+
+        class Pogled:
+            def terminate_web_process(self):
+                klici.append(("konec", getattr(self, "_safeer_zaprt", False)))
+
+            def stop_loading(self):
+                klici.append(("stop", None))
+
+            def run_dispose(self):
+                klici.append(("dispose", None))
+
+        class Okno:
+            def set_child(self, _o):
+                pass
+
+            def destroy(self):
+                klici.append(("unici", None))
+
+        pogled = Pogled()
+        gost = SimpleNamespace(pogledi=[pogled], _katalog_pogled=None, _prekrivanja={}, _kanali_sporocil=None)
+        safeer_os.SafeerOS._sprosti_okno_s_pogledom(gost, Okno(), pogled)
+        imena = [k for k, _ in klici]
+        self.assertIn("konec", imena, "spletni proces sproscenega okna se mora koncati (ne cakati v WebProcessCache)")
+        self.assertLess(imena.index("konec"), imena.index("dispose"), "po run_dispose pogleda ni vec mogoce klicati")
+        self.assertTrue(dict(klici)["konec"], "pogled je oznacen zaprt pred koncem: obnova ob padcu ga ne nalozi znova")
+        self.assertEqual(imena[-1], "unici")
+        self.assertNotIn(pogled, gost.pogledi)
+
+
 if __name__ == "__main__":
     unittest.main()
