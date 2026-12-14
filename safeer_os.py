@@ -8840,13 +8840,15 @@ def main() -> int:
     if "--version" in sys.argv[1:]:
         print("Safeer OS", RAZLICICA)
         return 0
+    posnetek = ""
     if "--posnetek" in sys.argv[1:]:
-        i = sys.argv.index("--posnetek")
+        i = sys.argv.index("--posnetek", 1)
         if i + 1 >= len(sys.argv) or not sys.argv[i + 1].strip() or sys.argv[i + 1].startswith("-"):
             # Brez privzete poti v skupnem /tmp: stalno ime bi lahko vnaprej ustvaril drug uporabnik (Suricode 14. 12. 2026).
             # Pred vsem drugim (predaja tekocemu, dnevnik, popravki po sesutju): napaka uporabe nicesar ne spremeni, sporocilo gre v terminal.
             print("safeer-os: --posnetek zahteva pot datoteke PNG", file=sys.stderr)
             return 2
+        posnetek = sys.argv[i + 1]
     magnet = ""
     zastavica = "--magnet-naprava" if "--magnet-naprava" in sys.argv[1:] else "--magnet"
     if zastavica in sys.argv[1:]:
@@ -8975,10 +8977,6 @@ def main() -> int:
         # Prejsnji zagon se ni koncal (sesutje, OOM, izklop): pult je bil se skrit. Vrnemo ga zdaj in
         # ga spodaj po potrebi skrijemo znova - tako je zapis v shrambi vedno resnicen.
         os_stabilnost.zapisi("safeer-os", "prejsnji zagon se ni koncal: Mintov pult vrnjen pred zagonom")
-    posnetek = ""
-    if "--posnetek" in sys.argv[1:]:
-        i = sys.argv.index("--posnetek")
-        posnetek = sys.argv[i + 1]   # preverjeno na zacetku main()
     # Ob vklopljenem Safeer Cinnamon je namizje delovna povrsina: Safeer OS iz menija se odpre kot okno
     # (ne cez cel zaslon in brez skrivanja Mintovega pulta).
     cinnamon = _safeer_cinnamon_vklopljen()

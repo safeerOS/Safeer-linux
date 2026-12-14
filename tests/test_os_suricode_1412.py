@@ -47,7 +47,7 @@ class PosnetekBrezPoti(unittest.TestCase):
 class NazajVMintAbsolutnePoti(unittest.TestCase):
     OKOLJE = {"PATH": "/pot/otroka"}
 
-    def _nazaj(self, najdi, pid=0):
+    def _nazaj(self, najdi, pid=0, okolje=None):
         import safeer_os
         iskano = []
 
@@ -56,13 +56,14 @@ class NazajVMintAbsolutnePoti(unittest.TestCase):
             return najdi(ime)
         gost = SimpleNamespace(_straza_zaslona=None, shramba=None, _koncaj=lambda: None)
         with mock.patch.object(safeer_os, "videz_cinnamon", return_value={"naVoljo": True}), \
-                mock.patch.object(safeer_os.zasebni_webkit, "okolje_za_zunanje", return_value=dict(self.OKOLJE)), \
+                mock.patch.object(safeer_os.zasebni_webkit, "okolje_za_zunanje", return_value=dict(self.OKOLJE if okolje is None else okolje)), \
                 mock.patch.object(safeer_os.shutil, "which", side_effect=which), \
                 mock.patch.object(safeer_os.subprocess, "run") as run, \
                 mock.patch.object(safeer_os.subprocess, "Popen") as popen, \
-                mock.patch("core.varuh_procesov.zazeni_program", return_value=pid), \
+                mock.patch("core.varuh_procesov.zazeni_program", return_value=pid) as zazeni, \
                 mock.patch.object(safeer_os.GLib, "timeout_add"):
             safeer_os.SafeerOS._nazaj_v_mint(gost, False)
+        self.zazeni = zazeni
         return run, popen, iskano
 
     def test_pomozna_programa_z_absolutno_potjo_in_okoljem_otroka(self):
@@ -80,12 +81,15 @@ class NazajVMintAbsolutnePoti(unittest.TestCase):
         popen.assert_not_called()
 
     def test_brez_path_v_okolju_ne_isce_po_nasih_poteh(self):
-        self.OKOLJE = {}
-        _, _, iskano = self._nazaj(lambda ime: None)
-        self.assertEqual({p for _, p in iskano}, {os.defpath}, "brez PATH otroka sistemska privzeta, ne PATH Safeer OS")
+        for okolje in ({}, {"PATH": ""}):
+            _, _, iskano = self._nazaj(lambda ime: None, okolje=okolje)
+            self.assertEqual(iskano, [("gsettings", os.defpath), ("nemo-desktop", os.defpath)],
+                             "brez PATH otroka sistemska privzeta, ne PATH Safeer OS")
 
     def test_varuh_zazene_nemo_brez_pomozne_poti(self):
         run, popen, iskano = self._nazaj(lambda ime: "/usr/bin/" + ime, pid=1234)
+        self.zazeni.assert_called_once_with(["nemo-desktop"], self.OKOLJE)
+        run.assert_called_once()
         popen.assert_not_called()
         self.assertEqual([i for i, _ in iskano], ["gsettings"])
 
