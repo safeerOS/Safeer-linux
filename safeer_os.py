@@ -5837,14 +5837,18 @@ class SafeerOS(Gtk.Application):
             nazaj_na_cinnamon(self.shramba, pocakaj=False)
         elif videz_cinnamon()["naVoljo"]:
             try:
-                subprocess.run(["gsettings", "set", "org.nemo.desktop", "show-desktop-icons", "true"],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                # Absolutna pot po PATH okolja otroka, kot v varuhu procesov (Suricode 14. 12. 2026); nenajdenega ne zazenemo.
+                okolje = zasebni_webkit.okolje_za_zunanje()
+                gsettings = shutil.which("gsettings", path=okolje.get("PATH"))
+                if gsettings:
+                    subprocess.run([gsettings, "set", "org.nemo.desktop", "show-desktop-icons", "true"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
                 from core import varuh_procesov
-                pid = varuh_procesov.zazeni_program(["nemo-desktop"], zasebni_webkit.okolje_za_zunanje())
-                if not pid:
-                    subprocess.Popen(["nemo-desktop"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, start_new_session=True,
-                                     env=zasebni_webkit.okolje_za_zunanje())
+                pid = varuh_procesov.zazeni_program(["nemo-desktop"], okolje)
+                nemo = None if pid else shutil.which("nemo-desktop", path=okolje.get("PATH"))
+                if nemo:
+                    subprocess.Popen([nemo], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True, env=okolje)
             except Exception as e:  # noqa: BLE001 - Safeer OS se zapre v vsakem primeru
                 print("[SafeerOS] nazaj v Mint:", e)
         GLib.timeout_add(250, lambda: (self._koncaj(), False)[1])
@@ -8967,7 +8971,11 @@ def main() -> int:
     posnetek = ""
     if "--posnetek" in sys.argv[1:]:
         i = sys.argv.index("--posnetek")
-        posnetek = sys.argv[i + 1] if i + 1 < len(sys.argv) else "/tmp/safeer-os.png"
+        if i + 1 >= len(sys.argv):
+            # Brez privzete poti v skupnem /tmp: stalno ime bi lahko vnaprej ustvaril drug uporabnik (Suricode 14. 12. 2026).
+            print("safeer-os: --posnetek zahteva pot datoteke PNG", file=sys.stderr)
+            return 2
+        posnetek = sys.argv[i + 1]
     # Ob vklopljenem Safeer Cinnamon je namizje delovna povrsina: Safeer OS iz menija se odpre kot okno
     # (ne cez cel zaslon in brez skrivanja Mintovega pulta).
     cinnamon = _safeer_cinnamon_vklopljen()
