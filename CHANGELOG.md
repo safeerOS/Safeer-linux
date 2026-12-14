@@ -6,6 +6,7 @@ Najprej najnovejše izdaje. Celotne opombe vseh različic so v [docs/releases/](
 
 ## Safeer Browser for Linux · Safeer OS · Safeer Control
 
+- **1.0.141** — Safeer Browser for Linux 1.0.141 · Safeer OS 0.4.101 (with Safeer Control 2.1.96) — Safeer OS: a released hidden window now ends its web process at once (before: up to 30 minutes, measured 183 MiB); two fixes from the security scan (screenshot option needs a path, Back to Mint starts helpers by full path). · [notes](docs/releases/RELEASE_NOTES_1.0.141.md)
 - **1.0.140** — Safeer Browser for Linux 1.0.140 · Safeer OS 0.4.100 (with Safeer Control 2.1.95) — Safeer OS: a released hidden window now ends its web process at once (before: the engine kept it alive for up to 30 minutes, measured 183 MiB). · [notes](docs/releases/RELEASE_NOTES_1.0.140.md)
 - **1.0.139** — Safeer Browser for Linux 1.0.139 · Safeer OS 0.4.99 (with Safeer Control 2.1.94) — Less memory in Safeer OS: a closed section window now releases its web view and process after 10 minutes (before: they lived until the end of the session), and the fixes from the independent review. · [notes](docs/releases/RELEASE_NOTES_1.0.139.md)
 - **1.0.138** — Safeer Browser for Linux 1.0.138 · Safeer OS 0.4.98 (with Safeer Control 2.1.93) — Fixes after the independent reviews: stricter checks of media server addresses, a remote screen window that no longer opens late, and steadier error handling in the viewer. · [notes](docs/releases/RELEASE_NOTES_1.0.138.md)
