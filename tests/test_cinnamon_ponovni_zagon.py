@@ -82,6 +82,37 @@ class Demon(unittest.TestCase):
         self.d.restart_cinnamon("<Control><Alt>Escape", None)
         self.assertIn(["/usr/bin/cinnamon-launcher"], self.zagoni)
 
+    def test_neuspel_nemo_ne_ustavi_launcherja(self):
+        # Pregled agy 1.0.142: OSError pri nemo je prekinil zagon cinnamon-launcher, razmik 20 s pa je ze tekel.
+        def popen(args, **kw):
+            if args[0] == "/usr/bin/nemo":
+                raise OSError("ni nema")
+            self.zagoni.append(list(args))
+        self.m.subprocess = types.SimpleNamespace(Popen=popen)
+        self.m.syslog = types.SimpleNamespace(syslog=lambda s: self.assertIsInstance(s, str))
+        self.d.restart_cinnamon("<Control><Alt>Escape", None)
+        self.assertEqual(self._launcherji(), 1)
+
+    def test_neuspel_launcher_ne_zaklene_razmika(self):
+        def popen(args, **kw):
+            raise OSError("ni launcherja")
+        self.m.subprocess = types.SimpleNamespace(Popen=popen)
+        self.m.syslog = types.SimpleNamespace(syslog=lambda s: self.assertIsInstance(s, str))
+        self.d.restart_cinnamon("<Control><Alt>Escape", None)
+        self.assertIsNone(self.d.zadnji_zagon)
+
+    def test_napaka_vezave_v_syslog_kot_besedilo(self):
+        # Pregled agy 1.0.142: syslog.syslog(izjema) v Pythonu 3 sprozi TypeError in demon pade.
+        zapisi = []
+        self.m.syslog = types.SimpleNamespace(syslog=lambda s: (self.assertIsInstance(s, str), zapisi.append(s)))
+        def napaka(*a):
+            raise RuntimeError("vezava")
+        self.m.Keybinder = types.SimpleNamespace(unbind=napaka, bind=napaka)
+        self.d.bindings = ["<Control><Alt>Escape"]
+        self.d.settings = types.SimpleNamespace(get_strv=lambda k: ["<Control><Alt>Escape"])
+        self.d.apply_bindings()
+        self.assertEqual(len(zapisi), 2)
+
 
 class SafeerCinnamon(unittest.TestCase):
     def setUp(self):
@@ -133,6 +164,13 @@ class SafeerCinnamon(unittest.TestCase):
         self.assertIn("Exec=moj-demon", self._vsebina())
         self._ukaz("--izklopi")
         self.assertIn("Exec=moj-demon", self._vsebina())
+
+    def test_simbolne_povezave_ne_prepise(self):
+        # Pregled agy 1.0.142: pokvarjeno simbolno povezavo je [ -e ] spregledal in mv jo je prepisal.
+        os.makedirs(os.path.dirname(self.pot))
+        os.symlink(os.path.join(self.tmp.name, "ne-obstaja.desktop"), self.pot)
+        self._ukaz("--profil", "videz")
+        self.assertTrue(os.path.islink(self.pot))
 
     def test_brez_demona_v_paketu_nic(self):
         os.remove(self.demon)
