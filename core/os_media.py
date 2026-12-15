@@ -1628,6 +1628,8 @@ class MediaCenter:
         self._predpomnilnik_lock = threading.RLock()
         self._predpomnilnik_casovnik: Optional[threading.Timer] = None
         self._osvezujem: set[str] = set()
+        # Rod pogledov: ob brisanju (odstranjen vir, drug kljuc TMDB) +1; delo, zacela prej, pogleda ne shrani vec.
+        self._rod_kataloga = 0
         # Kanali seznamov IPTV: prikazemo samo tiste, ki oddajajo (core/kanali_iptv.py; lastnik, 25. 10. 2026).
         self.kanali = kanali_iptv.PreverbaKanalov(self.config_dir / "kanali-preverba.json")
         self.kanali.ob_spremembi = self._kanali_spremenjeni
@@ -1993,6 +1995,7 @@ class MediaCenter:
             katalog = self._nalozi_predpomnilnik()["katalog"]
             if izbrisi:
                 katalog.clear()
+                self._rod_kataloga += 1
             else:
                 for zapis in katalog.values():
                     if isinstance(zapis, dict):
@@ -2014,10 +2017,13 @@ class MediaCenter:
             kljuc.append("radio-drzava:" + _drzava_radia(drzava_radia))
         return json.dumps(kljuc, ensure_ascii=False)
 
-    def _zapomni_katalog(self, kljuc: str, rezultat: dict, cas: Optional[float] = None) -> None:
+    def _zapomni_katalog(self, kljuc: str, rezultat: dict, cas: Optional[float] = None,
+                         rod: Optional[int] = None) -> None:
         shranjeno = {k: v for k, v in rezultat.items() if k not in ("viri", "mape", "kljuc", "iz_predpomnilnika", "osvezujem")}
         zdaj = time.time()
         with self._predpomnilnik_lock:
+            if rod is not None and rod != self._rod_kataloga:
+                return          # pogled je bil izracunan pred brisanjem predpomnilnika
             self._nalozi_predpomnilnik()["katalog"][kljuc] = {"cas": zdaj if cas is None else cas, "uporabljeno": zdaj,
                                                               "rezultat": shranjeno}
         self._shrani_predpomnilnik()
@@ -2060,6 +2066,7 @@ class MediaCenter:
                             kljuc=kljuc, iz_predpomnilnika=True, osvezujem=osvezi)
             # Pogled, shranjen pred to izdajo ali preden je bil dodatek spoznan kot zaseben, ga ne pokaze.
             return self._brez_zasebnih_rezultat(rezultat, kind)
+        rod = self._rod_kataloga
         self._iskanje_nit.cakajoci = cakajoci = []
         try:
             rezultat = self.catalog(query, kind, genre, page, **moznosti)
@@ -2069,12 +2076,12 @@ class MediaCenter:
             # Pocasni viri se niso odgovorili: pokazemo, kar je (prvi zadetki takoj), ostalo stran dobi z dogodkom.
             # Delni pogled shranimo kot zastarel, da ga naslednje odprtje osvezi.
             if rezultat.get("vnosi"):
-                self._zapomni_katalog(kljuc, rezultat, cas=0.0)
-            self._dokoncaj_v_ozadju(kljuc, cakajoci, rezultat, query, kind, genre, page, ob_osvezitvi, moznosti)
+                self._zapomni_katalog(kljuc, rezultat, cas=0.0, rod=rod)
+            self._dokoncaj_v_ozadju(kljuc, cakajoci, rezultat, query, kind, genre, page, ob_osvezitvi, moznosti, rod)
             return dict(self._brez_zasebnih_rezultat(rezultat, kind), kljuc=kljuc, iz_predpomnilnika=False,
                         osvezujem=True)
         if rezultat.get("vnosi"):
-            self._zapomni_katalog(kljuc, rezultat)
+            self._zapomni_katalog(kljuc, rezultat, rod=rod)
         return dict(self._brez_zasebnih_rezultat(rezultat, kind), kljuc=kljuc, iz_predpomnilnika=False, osvezujem=False)
 
     #: Najdlje toliko sekund cakamo v ozadju na pocasne vire iskanja (zahteve imajo svoj rok 10 s, dodatek z vec
@@ -2082,8 +2089,9 @@ class MediaCenter:
     DOKONCAJ_S = 45.0
 
     def _dokoncaj_v_ozadju(self, kljuc: str, cakajoci: list, delni: dict, query: str, kind: str, genre: str,
-                           page: int, ob_osvezitvi, moznosti: dict) -> None:
+                           page: int, ob_osvezitvi, moznosti: dict, rod: Optional[int] = None) -> None:
         drzava = self.izbrana_drzava
+        rod = self._rod_kataloga if rod is None else rod
 
         def delo() -> None:
             from concurrent.futures import wait
@@ -2095,9 +2103,9 @@ class MediaCenter:
                 svez = self.catalog(query, kind, genre, page, **(moznosti or {}))
             except Exception:  # noqa: BLE001
                 return
-            if not svez.get("vnosi"):
+            if not svez.get("vnosi") or rod != self._rod_kataloga:
                 return
-            self._zapomni_katalog(kljuc, svez)
+            self._zapomni_katalog(kljuc, svez, rod=rod)
             if ob_osvezitvi is not None and self._odtis_vnosov(svez) != self._odtis_vnosov(delni):
                 ob_osvezitvi(kljuc, dict(self._brez_zasebnih_rezultat(svez, kind), kljuc=kljuc, iz_predpomnilnika=False,
                                          osvezujem=False))
@@ -2116,6 +2124,7 @@ class MediaCenter:
                 return
             self._osvezujem.add(kljuc)
             drzava = self.izbrana_drzava
+            rod = self._rod_kataloga
 
         def delo() -> None:
             try:
@@ -2127,7 +2136,9 @@ class MediaCenter:
                 if not svez.get("vnosi"):
                     return  # brez omrezja ali napaka vira: raje ohranimo zadnji dober pogled
                 spremenjeno = self._odtis_vnosov(svez) != self._odtis_vnosov(star)
-                self._zapomni_katalog(kljuc, svez)
+                if rod != self._rod_kataloga:
+                    return      # medtem izbrisan predpomnilnik: star izracun se ne shrani in ne pokaze
+                self._zapomni_katalog(kljuc, svez, rod=rod)
                 if spremenjeno and ob_osvezitvi is not None:
                     ob_osvezitvi(kljuc, dict(self._brez_zasebnih_rezultat(svez, kind), kljuc=kljuc,
                                              iz_predpomnilnika=False, osvezujem=False))
@@ -2149,10 +2160,11 @@ class MediaCenter:
                 if time.time() - float(zapis.get("cas") or 0) < self.SVEZE_SEKUND:
                     continue
                 try:
+                    rod = self._rod_kataloga
                     self._iskanje_nit.rok = None    # predgretje v ozadju: vsi viri
                     rezultat = self.catalog("", vrsta, "", 1)
                     if rezultat.get("vnosi"):
-                        self._zapomni_katalog(kljuc, rezultat)
+                        self._zapomni_katalog(kljuc, rezultat, rod=rod)
                 except Exception:
                     continue
         threading.Thread(target=delo, name="media-prednalozi", daemon=True).start()
