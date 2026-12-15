@@ -101,6 +101,18 @@ class Demon(unittest.TestCase):
         self.d.restart_cinnamon("<Control><Alt>Escape", None)
         self.assertIsNone(self.d.zadnji_zagon)
 
+    def test_neuspel_launcher_ne_zazene_nema(self):
+        # Pregled agy 1.0.142, 2. krog: pri neuspelem launcherju se je nemo zagnal ob vsakem pritisku (razmik ne velja).
+        def popen(args, **kw):
+            self.zagoni.append(list(args))
+            if args[0] == "/usr/bin/cinnamon-launcher":
+                raise OSError("ni launcherja")
+        self.m.subprocess = types.SimpleNamespace(Popen=popen)
+        self.m.syslog = types.SimpleNamespace(syslog=lambda s: None)
+        for _ in range(5):
+            self.d.restart_cinnamon("<Control><Alt>Escape", None)
+        self.assertNotIn(["/usr/bin/nemo", "-n"], self.zagoni)
+
     def test_napaka_vezave_v_syslog_kot_besedilo(self):
         # Pregled agy 1.0.142: syslog.syslog(izjema) v Pythonu 3 sprozi TypeError in demon pade.
         zapisi = []
