@@ -48,6 +48,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.142" date="2026-12-16"><description><p>Web engine WebKitGTK 2.54.5 (security update).</p></description></release>
     <release version="1.0.141" date="2026-12-14"><description><p>Safeer OS: a released hidden window now ends its web process at once (before: up to 30 minutes, measured 183 MiB); two fixes from the security scan (screenshot option needs a path, Back to Mint starts helpers by full path).</p></description></release>
     <release version="1.0.140" date="2026-12-14"><description><p>Safeer OS: a released hidden window now ends its web process at once (before: the engine kept it alive for up to 30 minutes, measured 183 MiB).</p></description></release>
     <release version="1.0.139" date="2026-12-13"><description><p>Less memory in Safeer OS: a closed section window now releases its web view and process after 10 minutes (before: they lived until the end of the session), and the fixes from the independent review.</p></description></release>
