@@ -1,13 +1,5 @@
 --- a/Source/WebKit/NetworkProcess/soup/NetworkDataTaskSoup.cpp
 +++ b/Source/WebKit/NetworkProcess/soup/NetworkDataTaskSoup.cpp
-@@ -42,6 +42,7 @@
- #include <WebCore/NetworkStorageSession.h>
- #include <WebCore/OriginAccessPatterns.h>
- #include <WebCore/PublicSuffixStore.h>
-+#include <WebCore/RegistrableDomain.h>
- #include <WebCore/SharedBuffer.h>
- #include <WebCore/ShouldRelaxThirdPartyCookieBlocking.h>
- #include <WebCore/SoupNetworkSession.h>
 @@ -799,8 +800,10 @@
          if (body && !body->isEmpty() && !equalLettersIgnoringASCIICase(m_lastHTTPMethod, "get"_s))
              request.setHTTPBody(WTF::move(body));

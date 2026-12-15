@@ -85,6 +85,7 @@ sources:
   # prek odjemalca namesto preusmeritve (CORS, preflight, Authorization), zastavica istega mesta tudi v preflightu in predpomnilniku.
   - type: patch
     path: hsts-subresource-upgrade.patch
-  # 19. 11. 2026: WebKitGTK 2.54.3 se na GTK < 4.22 ne prevede (WebKitWebViewBase.cpp:3849, const referenca); gorvodno popravljeno v main.
-  - type: patch
-    path: gtk4-kazalec-kopija-slike.patch
+  # 15. 12. 2026: 2.54.5 sam doda #include <WebCore/RegistrableDomain.h>, zato je prvi kos popravka odstranjen (sicer patch
+  # vidi popravek kot ze nanesen in preskoci vso datoteko NetworkDataTaskSoup.cpp - CI tek 49529697358).
+  # 15. 12. 2026: popravek kazalca na GTK < 4.22 (gtk4-kazalec-kopija-slike.patch, 19. 11.) je v 2.54.5 gorvodno
+  # (WebKitWebViewBase.cpp:3823, kopija namesto reference) - odstranjen.
