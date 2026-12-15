@@ -68,17 +68,17 @@ class KillerDaemon:
         if not dovoli_zagon(self.zadnji_zagon, zdaj):
             syslog.syslog("Cinnamon restart ignored: another restart started %.1f s ago." % (zdaj - self.zadnji_zagon))
             return
+        # Safeer: najprej Cinnamon; razmik velja samo za zagon, ki se je res zacel, nemo pa samo po njem.
+        try:
+            subprocess.Popen(["/usr/bin/cinnamon-launcher"], start_new_session=True)
+        except OSError as detail:
+            syslog.syslog("Cinnamon restart failed: %s" % detail)
+            return
+        self.zadnji_zagon = zdaj
         try:
             subprocess.Popen(["/usr/bin/nemo", "-n"], start_new_session=True)  # restart nemo if it's not running already
         except OSError as detail:
             syslog.syslog("Nemo not started: %s" % detail)
-        try:
-            subprocess.Popen(["/usr/bin/cinnamon-launcher"], start_new_session=True)
-        except OSError as detail:
-            # Safeer: razmik velja samo za zagon, ki se je res zacel; neuspel zagon ne zaklene naslednjega pritiska.
-            syslog.syslog("Cinnamon restart failed: %s" % detail)
-            return
-        self.zadnji_zagon = zdaj
 
 
 if __name__ == '__main__':
