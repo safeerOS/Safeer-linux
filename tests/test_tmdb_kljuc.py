@@ -324,3 +324,40 @@ def test_stran_nov_vnos_med_shranjevanjem_ostane():
     izpisi(function () { return $("tmdbKljuc").value; });
     """ % (LAZEN, DRUGI_LAZEN))
     assert izid == DRUGI_LAZEN
+
+
+def test_pogled_iz_dela_pred_spremembo_kljuca_se_ne_shrani(mc, omrezje):
+    """Katalog, izracunan pred odstranitvijo kljuca in shranjen po njej, ne sme priti v predpomnilnik."""
+    mc.tmdb_shrani(LAZEN)
+    vnosi = {"vnosi": [{"id": "catalog:gladiator", "naslov": "Gladiator"}]}
+
+    def katalog_med_katerim_odstranimo(*a, **k):
+        mc.tmdb_odstrani()               # uporabnik odstrani kljuc, medtem ko se katalog se racuna
+        return dict(vnosi)
+
+    mc.catalog = katalog_med_katerim_odstranimo
+    mc.catalog_hitro("", "film")
+    with mc._predpomnilnik_lock:
+        assert mc._nalozi_predpomnilnik()["katalog"] == {}
+
+
+def test_osvezitev_v_ozadju_pred_spremembo_kljuca_se_ne_shrani(mc, omrezje):
+    mc.tmdb_shrani(LAZEN)
+    kljuc = mc.kljuc_kataloga("", "film", "", 1)
+    mc._zapomni_katalog(kljuc, {"vnosi": [{"id": "star"}]}, cas=0.0)
+    koncano = threading.Event()
+
+    def katalog_med_katerim_odstranimo(*a, **k):
+        mc.tmdb_odstrani()
+        return {"vnosi": [{"id": "catalog:gladiator"}]}
+
+    mc.catalog = katalog_med_katerim_odstranimo
+    mc._osvezi_v_ozadju(kljuc, "", "film", "", 1, ob_osvezitvi=lambda *a: koncano.set())
+    koncano.wait(2)
+    for _ in range(100):                 # nit se konca v finally
+        with mc._predpomnilnik_lock:
+            if kljuc not in mc._osvezujem:
+                break
+        threading.Event().wait(0.02)
+    with mc._predpomnilnik_lock:
+        assert mc._nalozi_predpomnilnik()["katalog"] == {}
