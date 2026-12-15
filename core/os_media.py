@@ -2018,15 +2018,16 @@ class MediaCenter:
         return json.dumps(kljuc, ensure_ascii=False)
 
     def _zapomni_katalog(self, kljuc: str, rezultat: dict, cas: Optional[float] = None,
-                         rod: Optional[int] = None) -> None:
+                         rod: Optional[int] = None) -> bool:
         shranjeno = {k: v for k, v in rezultat.items() if k not in ("viri", "mape", "kljuc", "iz_predpomnilnika", "osvezujem")}
         zdaj = time.time()
         with self._predpomnilnik_lock:
             if rod is not None and rod != self._rod_kataloga:
-                return          # pogled je bil izracunan pred brisanjem predpomnilnika
+                return False    # pogled je bil izracunan pred brisanjem predpomnilnika
             self._nalozi_predpomnilnik()["katalog"][kljuc] = {"cas": zdaj if cas is None else cas, "uporabljeno": zdaj,
                                                               "rezultat": shranjeno}
         self._shrani_predpomnilnik()
+        return True
 
     def catalog_hitro(self, query: str = "", kind: str = "vse", genre: str = "", page: int = 1,
                       ob_osvezitvi=None, razvrsti: str = "", izklopljeni: Iterable[str] = (),
@@ -2103,9 +2104,9 @@ class MediaCenter:
                 svez = self.catalog(query, kind, genre, page, **(moznosti or {}))
             except Exception:  # noqa: BLE001
                 return
-            if not svez.get("vnosi") or rod != self._rod_kataloga:
+            # shortcut: brisanje po shranjevanju lahko se enkrat pokaze ta izid; naslednje odprtje je sveze.
+            if not svez.get("vnosi") or not self._zapomni_katalog(kljuc, svez, rod=rod):
                 return
-            self._zapomni_katalog(kljuc, svez, rod=rod)
             if ob_osvezitvi is not None and self._odtis_vnosov(svez) != self._odtis_vnosov(delni):
                 ob_osvezitvi(kljuc, dict(self._brez_zasebnih_rezultat(svez, kind), kljuc=kljuc, iz_predpomnilnika=False,
                                          osvezujem=False))
@@ -2136,9 +2137,8 @@ class MediaCenter:
                 if not svez.get("vnosi"):
                     return  # brez omrezja ali napaka vira: raje ohranimo zadnji dober pogled
                 spremenjeno = self._odtis_vnosov(svez) != self._odtis_vnosov(star)
-                if rod != self._rod_kataloga:
+                if not self._zapomni_katalog(kljuc, svez, rod=rod):
                     return      # medtem izbrisan predpomnilnik: star izracun se ne shrani in ne pokaze
-                self._zapomni_katalog(kljuc, svez, rod=rod)
                 if spremenjeno and ob_osvezitvi is not None:
                     ob_osvezitvi(kljuc, dict(self._brez_zasebnih_rezultat(svez, kind), kljuc=kljuc,
                                              iz_predpomnilnika=False, osvezujem=False))
