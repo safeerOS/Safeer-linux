@@ -600,10 +600,18 @@ class DebWebkitTests(unittest.TestCase):
         smoke=(ROOT/'packaging/smoke_webkit_deb.py').read_text()
         self.assertIn('"\\nbolt: da (" not in gradnja',smoke)
         self.assertIn('b"BOLT revision"',smoke)
-        # Poskusi (obe knjiznici, nato vsaka sama), JavaScriptCore brez zbirnika LLInt, sklad klicev ob padcu (gdb).
-        for niz in ('webkit jsc;webkit;jsc','llintPCRangeStart','llintPCRangeEnd','--skip-funcs=','gdb -q -batch',
-                    'brez BOLT','obnovi'):
+        # Privzeto samo poskus z obema knjiznicama: poskus z eno knjiznico da paket, ki ga varovalo »brez BOLT« zavrne, a ga
+        # je CI 49532562892 (15. 12. 2026) pred tem shranil v predpomnilnik pod koncnim kljucem. JavaScriptCore brez
+        # zbirnika LLInt, sklad klicev ob padcu (gdb).
+        self.assertIn('"${SAFEER_BOLT_POSKUSI:-webkit jsc}"',bolt)
+        self.assertNotIn('webkit jsc;webkit;jsc',bolt)
+        for niz in ('llintPCRangeStart','llintPCRangeEnd','--skip-funcs=','gdb -q -batch','brez BOLT','obnovi'):
             self.assertIn(niz,bolt)
+        # llvm-bolt -instrument za libwebkitgtk (208543 funkcij, 2.54.5) je bil na runnerju ubit (Killed) - izmenjalni
+        # prostor pred gradnjo, tako kot na testnem PC 10. 11. 2026.
+        gradnja=posel.index('name: WebKitGTK and libsoup for /usr/lib/safeer-webkit')
+        self.assertIn('swapon',posel[:gradnja])
+        self.assertIn('/gostitelj/dotnet/safeer.swap',posel[:gradnja])
         self.assertIn('xauth dbus procps git gdb\n',posel)
         self.assertIn('"; %s brez BOLT" % os.path.basename(os.path.realpath(pot)) in gradnja',smoke)
         # Lastnik 10. 11. 2026: knjiznica brez BOLT ustavi paket (prej samo opozorilo, zaupni tek 42580203997).
