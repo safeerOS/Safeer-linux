@@ -393,7 +393,7 @@ html.kavc .kat-katalog { grid-template-columns: repeat(auto-fill, minmax(180px, 
 .tmdb-obrazec .gumb:focus-visible, .tmdb-namig .gumb:focus-visible { outline: 2px solid var(--fokus); outline-offset: 2px; }
 .tmdb-namig { margin: 6px 0; color: var(--opozorilo); }
 .tmdb-namig[hidden] { display: none; }
-.unp-obrazec .gumb.potrdi { background: var(--rdeca); color: var(--zelena-temna); }
+.unp-obrazec .gumb.potrdi, .tmdb-obrazec .gumb.potrdi { background: var(--rdeca); color: var(--zelena-temna); }
 @media (max-width: 720px) { .unp-obrazec { grid-template-columns: 1fr; } }
 /* Spotify v Medijskem centru (core/spotify_racun.py): trenutna skladba in upravljanje skritega Safeer DRM. */
 .kat-sp-racun h4 { margin: 6px 0 0; font-size: 16px; color: var(--medlo); }

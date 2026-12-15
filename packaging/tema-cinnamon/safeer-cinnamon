@@ -491,10 +491,11 @@ varen_ponovni_zagon() {   # $1 = dodaj | odstrani
     local dat="${XDG_DATA_HOME:-$HOME/.local/share}/applications/cinnamon-killer-daemon.desktop"
     local demon="$KOREN/usr/lib/safeer-cinnamon/varen-ponovni-zagon" oznaka="X-Safeer-Cinnamon=varen-ponovni-zagon"
     if [ "$1" = odstrani ]; then
-        [ -f "$dat" ] && grep -qx "$oznaka" "$dat" && rm -f "$dat"
+        [ ! -L "$dat" ] && [ -f "$dat" ] && grep -qx "$oznaka" "$dat" && rm -f "$dat"
         return 0
     fi
     [ -x "$demon" ] || return 0
+    [ -L "$dat" ] && return 0   # simbolna povezava je uporabnikova: ne prepisi je (pregled agy 1.0.142)
     [ -e "$dat" ] && ! grep -qx "$oznaka" "$dat" && return 0
     mkdir -p "${dat%/*}"
     printf '%s\n' "[Desktop Entry]" "Name=Cinnamon Killer Daemon" \
