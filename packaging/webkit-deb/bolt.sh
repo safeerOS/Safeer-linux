@@ -25,8 +25,9 @@
 #   4. merge-fdata in llvm-bolt z moznostmi za deljene knjiznice (preverjeno z LLVM 22.1.8 18. 10. 2026 na preizkusni
 #      knjiznici: instrumentacija prek DT_INIT/DT_FINI, dve instrumentirani knjiznici v enem procesu, strip po BOLT).
 #   5. preverba: isti tek z optimiziranimi knjiznicami mora dati veljaven rezultat Speedometra.
-# Poskusi (SAFEER_BOLT_POSKUSI, locilo »;«): najprej obe knjiznici, nato samo libwebkitgtk, nato samo JavaScriptCore -
-# vsak z izvirnima knjiznicama; knjiznica brez BOLT je v povzetku oznacena (»... brez BOLT«).
+# Poskusi (SAFEER_BOLT_POSKUSI, locilo »;«, vsak z izvirnima knjiznicama): privzeto samo obe knjiznici - lastnik
+# 10. 11. 2026 zahteva BOLT za obe, poskus z eno knjiznico pa je CI 49532562892 (15. 12. 2026) shranil v predpomnilnik
+# kot gotov arhiv, ki ga je varovalo »brez BOLT« sele nato zavrnilo. Knjiznica zunaj poskusa je v povzetku »... brez BOLT«.
 # Povzetek (DELO/povzetek.txt) zgradi.sh doda v gradnja.txt (vrstica »bolt: ...«).
 # ==============================================================================
 set -euo pipefail
@@ -212,7 +213,7 @@ for ime in $VSE; do
 done
 obnovi() { for f in "$DELO"/izvirnik/*; do cp -p "$f" "$PREDPONA/lib/$(basename "$f")"; done; }
 
-IFS=';' read -r -a POSKUSI <<< "${SAFEER_BOLT_POSKUSI:-webkit jsc;webkit;jsc}"
+IFS=';' read -r -a POSKUSI <<< "${SAFEER_BOLT_POSKUSI:-webkit jsc}"
 for poskus in "${POSKUSI[@]}"; do
     obnovi
     echo "=== bolt.sh: poskus $poskus ==="

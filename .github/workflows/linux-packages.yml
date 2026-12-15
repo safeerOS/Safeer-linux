@@ -408,6 +408,17 @@ jobs:
         run: |
           bash packaging/webkit-deb/odvisnosti.sh
           apt-get install -y -q --no-install-recommends python3-gi gir1.2-gtk-4.0 xvfb xauth dbus procps git gdb
+      - name: Swap for llvm-bolt (host disk under /gostitelj/dotnet)
+        # CI 49532562892 (15. 12. 2026, WebKitGTK 2.54.5, 208543 funkcij): llvm-bolt -instrument za libwebkitgtk ubit
+        # (Killed) v obeh poskusih; na testnem PC je 10. 11. 2026 uspel sele z izmenjalnim prostorom. Datoteka je na
+        # disku gostitelja (prekrivni datotecni sistem vsebnika swapon ne podpira); vsebnik je --privileged.
+        if: needs.webkit-kljuc.outputs.webkit_run == '' && steps.wk.outputs.cache-hit != 'true'
+        run: |
+          fallocate -l 16G /gostitelj/dotnet/safeer.swap
+          chmod 600 /gostitelj/dotnet/safeer.swap
+          mkswap /gostitelj/dotnet/safeer.swap
+          swapon /gostitelj/dotnet/safeer.swap
+          grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
       - name: WebKitGTK and libsoup for /usr/lib/safeer-webkit (Clang 22, ThinLTO, PGO, BOLT)
         # BOLT (lastnik 18. 10. 2026: v izdaji): packaging/webkit-deb/bolt.sh po namestitvi; ce noben poskus ne uspe,
         # pade gradnja. Stanje pred BOLT je v build/webkit-predbolt.tar.zst (naslednji korak ga shrani tudi ob padcu);
