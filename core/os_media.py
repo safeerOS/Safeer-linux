@@ -5700,7 +5700,9 @@ class MediaCenter:
     def _tmdb_spremenjen(self) -> None:
         """Drug kljuc ali brez njega: predpomnjeni odgovori in shranjeni pogledi kataloga se ne smejo vec kazati."""
         self._tmdb_cache.clear()
-        self.ozastari_predpomnilnik()
+        with self._predpomnilnik_lock:
+            self._nalozi_predpomnilnik()["tmdb"].clear()
+        self.ozastari_predpomnilnik(izbrisi=True)    # kot pri odstranjenem viru: stari pogledi se ne pokazejo vec
 
     def _tmdb(self, endpoint: str, params: Optional[dict] = None) -> dict:
         kljuc = self.tmdb_kljuc()

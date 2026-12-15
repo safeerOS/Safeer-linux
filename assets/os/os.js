@@ -9998,14 +9998,16 @@ function narisiKatViri() {
     tmdbPonastaviOdstrani();
     tmdbNamig();
   }
-  function tmdbOdgovor(r) {
+  function tmdbOdgovor(r, vnos) {
     tmdb.dela = false;
-    tmdbNarisi(r && r.stanje ? r.stanje : tmdb.stanje, !!(r && r.ok));
+    // Polje se izprazni samo, ce je v njem se shranjeni kljuc (vnos, napisan med preverjanjem, ostane).
+    tmdbNarisi(r && r.stanje ? r.stanje : tmdb.stanje, !!(r && r.ok) && $("tmdbKljuc").value === vnos);
     tmdbSporocilo((r && r.koda) || "napaka");
   }
   function naloziTmdb() {
     tmdbSporocilo("");
-    klic("mediaTmdbKljuc", ["stanje"]).then(function (r) { tmdbNarisi(r && r.stanje ? r.stanje : null, true); },
+    $("tmdbKljuc").value = "";      // ob odprtju takoj; odgovor mostu ne izbrise, kar uporabnik medtem vnese
+    klic("mediaTmdbKljuc", ["stanje"]).then(function (r) { tmdbNarisi(r && r.stanje ? r.stanje : null); },
       function () { tmdbSporocilo("napaka"); });
   }
   function naloziTmdbStanje() {
@@ -10017,7 +10019,7 @@ function narisiKatViri() {
     if (tmdb.dela) return;
     tmdb.dela = true; tmdbNarisi(tmdb.stanje); tmdbSporocilo("", t("tmdbPreverjam"));
     var vnos = $("tmdbKljuc").value;
-    klic("mediaTmdbKljuc", ["shrani", vnos]).then(tmdbOdgovor,
+    klic("mediaTmdbKljuc", ["shrani", vnos]).then(function (r) { tmdbOdgovor(r, vnos); },
       function () { tmdb.dela = false; tmdbNarisi(tmdb.stanje); tmdbSporocilo("napaka"); });
   }
   // Odstrani: drugi klik potrdi (kot Pozabi pri ponudniku Usenet).

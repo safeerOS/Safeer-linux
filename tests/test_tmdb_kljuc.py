@@ -140,6 +140,20 @@ def test_okolje_ima_prednost(mc, omrezje, monkeypatch):
     assert mc.tmdb_kljuc() == ""
 
 
+@pytest.mark.parametrize("sprememba", ["odstrani", "shrani"])
+def test_sprememba_kljuca_izbrise_poglede_in_odgovore(mc, omrezje, sprememba):
+    """Po odstranitvi ali zamenjavi kljuca shranjeni pogledi kataloga in odgovori TMDB ne smejo vec priti na zaslon."""
+    if sprememba == "odstrani":
+        mc.tmdb_shrani(LAZEN)
+    mc._zapomni_katalog("pogled", {"vnosi": [{"id": "catalog:gladiator", "naslov": "Gladiator"}]})
+    with mc._predpomnilnik_lock:
+        mc._nalozi_predpomnilnik()["tmdb"]["odtis"] = {"cas": 1.0, "uporabljeno": 1.0, "podatki": {"results": [1]}}
+    mc.tmdb_odstrani() if sprememba == "odstrani" else mc.tmdb_shrani(DRUGI_LAZEN)
+    with mc._predpomnilnik_lock:
+        shramba = mc._nalozi_predpomnilnik()
+        assert shramba["katalog"] == {} and shramba["tmdb"] == {}
+
+
 def test_poskodovana_datoteka_ne_zrusi(mc):
     Path(mc.config_dir, "tmdb-kljuc.json").write_text("{ne json", encoding="utf-8")
     assert mc.tmdb_kljuc() == ""
@@ -284,3 +298,29 @@ def test_stran_odstrani_potrdi_z_drugim_klikom():
     """)
     assert izid[0] == 0 and izid[1] == [["mediaTmdbKljuc", ["odstrani"]]]
     assert izid[2] == "Ključ ni nastavljen." and izid[3] is False
+
+
+def test_stran_vnos_med_odpiranjem_ostane():
+    """Polje se izprazni takoj ob odprtju; kljuc, vnesen pred odgovorom mostu, ostane."""
+    izid = _stran(r"""
+    odzivi.mediaTmdbKljuc = function (a) { return { stanje: { nastavljen: false, okolje: false } }; };
+    $("tmdbKljuc").value = "star vnos";
+    naloziTmdb();
+    var takoj = $("tmdbKljuc").value;
+    $("tmdbKljuc").value = "%s";
+    izpisi(function () { return [takoj, $("tmdbKljuc").value]; });
+    """ % LAZEN)
+    assert izid == ["", LAZEN]
+
+
+def test_stran_nov_vnos_med_shranjevanjem_ostane():
+    """Uspeh shranjevanja izprazni polje samo, ce je v njem se shranjeni kljuc."""
+    izid = _stran(r"""
+    tmdb.stanje = { nastavljen: false, okolje: false };
+    odzivi.mediaTmdbKljuc = function (a) { return { ok: true, koda: "shranjen", stanje: { nastavljen: true, okolje: false } }; };
+    $("tmdbKljuc").value = "%s";
+    tmdbShrani();
+    $("tmdbKljuc").value = "%s";
+    izpisi(function () { return $("tmdbKljuc").value; });
+    """ % (LAZEN, DRUGI_LAZEN))
+    assert izid == DRUGI_LAZEN
