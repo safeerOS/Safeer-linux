@@ -239,6 +239,22 @@ class UmikPoHttp(_SKrogom):
             self.assertEqual(_post(vrata, pot, telo, zeton)[0], 401, pot)
         self.assertTrue(self.krog.je_umaknjen(TAB), "umik ostane")
 
+    def test_odhod_409_ce_naprava_ostane_v_krogu(self):
+        """POST /cast/devices/leave: 200 ko naprava odide, 409 ko umik ne uspe (enako kot sredisce na Androidu)."""
+        k_tab = _kljuc(self.mapa, "tablica")
+        hub = link_hub_streznik.Hub(odtis="ab" * 32, nas_id=NAS)
+        vrata = _streznik_na_zanki(self, hub, self.mapa)
+        zeton = hub.zeton_lastne_naprave(TAB, "Tablica")
+        self.assertEqual(_post(vrata, "/cast/trust/enroll", {"pubkey": k_tab, "name": "Tablica"}, zeton)[0], 200)
+        with mock.patch.object(self.krog, "umakni", return_value=False):
+            koda, telo = _post(vrata, "/cast/devices/leave", {}, zeton)
+        self.assertEqual(koda, 409, telo)
+        self.assertTrue(self.krog.je_clan(TAB))
+        zeton = hub.zeton_lastne_naprave(TAB, "Tablica")
+        koda, telo = _post(vrata, "/cast/devices/leave", {}, zeton)
+        self.assertEqual((koda, telo.get("left")), (200, True))
+        self.assertFalse(self.krog.je_clan(TAB))
+
 
 # ---------------------------------------------------------------------- 2. vpis kljuca
 
