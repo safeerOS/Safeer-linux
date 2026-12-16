@@ -5675,10 +5675,13 @@ class MediaCenter:
         """Okolje ima prednost pred uporabnikovim shranjenim kljucem; brez obeh prazen niz (zahteve ne gradimo)."""
         return os.environ.get(TMDB_KLJUC_OKOLJE, "").strip() or self._tmdb_shranjen()
 
-    def tmdb_stanje(self) -> dict:
-        """Samo ali je kljuc nastavljen, ali je iz okolja in ali je shranjen (Odstrani) - vrednosti ne dobi nihce."""
-        return {"nastavljen": bool(self.tmdb_kljuc()), "okolje": bool(os.environ.get(TMDB_KLJUC_OKOLJE, "").strip()),
-                "shranjen": bool(self._tmdb_shranjen())}
+    def tmdb_stanje(self, okolje: Optional[bool] = None) -> dict:
+        """Samo ali je kljuc nastavljen, ali je iz okolja in ali je shranjen (Odstrani) - vrednosti ne dobi nihce.
+        Okolje in datoteka se prebereta enkrat, da so polja med seboj skladna."""
+        if okolje is None:
+            okolje = bool(os.environ.get(TMDB_KLJUC_OKOLJE, "").strip())
+        shranjen = bool(self._tmdb_shranjen())
+        return {"nastavljen": okolje or shranjen, "okolje": okolje, "shranjen": shranjen}
 
     def tmdb_shrani(self, vnos: Any) -> dict:
         """Preveri (en klic) in shrani uporabnikov kljuc TMDB. Odgovor je samo koda; izjeme z naslovom (api_key je v
@@ -5707,11 +5710,11 @@ class MediaCenter:
             (self.config_dir / TMDB_KLJUC_DATOTEKA).unlink()
         except FileNotFoundError:
             if okolje:
-                return {"ok": False, "koda": "okolje", "stanje": self.tmdb_stanje()}
+                return {"ok": False, "koda": "okolje", "stanje": self.tmdb_stanje(okolje)}
         except OSError:
             return {"ok": False, "koda": "napaka", "stanje": self.tmdb_stanje()}
         if okolje:
-            return {"ok": True, "koda": "odstranjen_okolje", "stanje": self.tmdb_stanje()}
+            return {"ok": True, "koda": "odstranjen_okolje", "stanje": self.tmdb_stanje(okolje)}
         self._tmdb_spremenjen()
         return {"ok": True, "koda": "odstranjen", "stanje": self.tmdb_stanje()}
 
