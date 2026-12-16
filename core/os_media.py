@@ -5666,18 +5666,19 @@ class MediaCenter:
                 result.append((source, parsed, host))
         return result
 
-    def tmdb_kljuc(self) -> str:
-        """Okolje ima prednost pred uporabnikovim shranjenim kljucem; brez obeh prazen niz (zahteve ne gradimo)."""
-        iz_okolja = os.environ.get(TMDB_KLJUC_OKOLJE, "").strip()
-        if iz_okolja:
-            return iz_okolja
+    def _tmdb_shranjen(self) -> str:
         shranjen = shramba_json.preberi_slovar(str(self.config_dir / TMDB_KLJUC_DATOTEKA)) or {}
         kljuc = shranjen.get("kljuc")
         return kljuc if isinstance(kljuc, str) and TMDB_KLJUC_VZOREC.fullmatch(kljuc) else ""
 
+    def tmdb_kljuc(self) -> str:
+        """Okolje ima prednost pred uporabnikovim shranjenim kljucem; brez obeh prazen niz (zahteve ne gradimo)."""
+        return os.environ.get(TMDB_KLJUC_OKOLJE, "").strip() or self._tmdb_shranjen()
+
     def tmdb_stanje(self) -> dict:
-        """Samo ali je kljuc nastavljen in ali je iz okolja - vrednosti ne dobi nihce."""
-        return {"nastavljen": bool(self.tmdb_kljuc()), "okolje": bool(os.environ.get(TMDB_KLJUC_OKOLJE, "").strip())}
+        """Samo ali je kljuc nastavljen, ali je iz okolja in ali je shranjen (Odstrani) - vrednosti ne dobi nihce."""
+        return {"nastavljen": bool(self.tmdb_kljuc()), "okolje": bool(os.environ.get(TMDB_KLJUC_OKOLJE, "").strip()),
+                "shranjen": bool(self._tmdb_shranjen())}
 
     def tmdb_shrani(self, vnos: Any) -> dict:
         """Preveri (en klic) in shrani uporabnikov kljuc TMDB. Odgovor je samo koda; izjeme z naslovom (api_key je v
@@ -5700,12 +5701,17 @@ class MediaCenter:
         return {"ok": True, "koda": "shranjen", "stanje": self.tmdb_stanje()}
 
     def tmdb_odstrani(self) -> dict:
+        # Kljuca iz okolja Safeer ne more odstraniti; ce je nastavljen, se veljavni kljuc z odstranitvijo ne spremeni.
+        okolje = bool(os.environ.get(TMDB_KLJUC_OKOLJE, "").strip())
         try:
             (self.config_dir / TMDB_KLJUC_DATOTEKA).unlink()
         except FileNotFoundError:
-            pass
+            if okolje:
+                return {"ok": False, "koda": "okolje", "stanje": self.tmdb_stanje()}
         except OSError:
             return {"ok": False, "koda": "napaka", "stanje": self.tmdb_stanje()}
+        if okolje:
+            return {"ok": True, "koda": "odstranjen_okolje", "stanje": self.tmdb_stanje()}
         self._tmdb_spremenjen()
         return {"ok": True, "koda": "odstranjen", "stanje": self.tmdb_stanje()}
 

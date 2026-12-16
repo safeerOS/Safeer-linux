@@ -9987,13 +9987,13 @@ function narisiKatViri() {
     if (g.classList.contains("potrdi")) { g.classList.remove("potrdi"); g.textContent = t("tmdbOdstrani"); }
   }
   function tmdbNarisi(s, pocisti) {
-    tmdb.stanje = s || { nastavljen: false, okolje: false };
+    tmdb.stanje = s || { nastavljen: false, okolje: false, shranjen: false };
     var st = $("tmdbStanje"), n = tmdb.stanje.nastavljen;
     st.textContent = t(n ? (tmdb.stanje.okolje ? "tmdbNastavljenOkolje" : "tmdbNastavljen") : "tmdbNiNastavljen");
     st.classList.toggle("dobro", !!n); st.classList.toggle("slabo", !n);
     if (pocisti) $("tmdbKljuc").value = "";      // vneseni kljuc ostane, dokler ni shranjen (popravek tipkarske napake)
     $("tmdbKljuc").placeholder = n ? t("tmdbShranjenPlaceholder") : "";
-    $("tmdbOdstrani").disabled = tmdb.dela || !n;
+    $("tmdbOdstrani").disabled = tmdb.dela || !tmdb.stanje.shranjen;   // kljuca iz okolja Safeer ne odstrani
     $("tmdbPreveri").disabled = tmdb.dela;
     tmdbPonastaviOdstrani();
     tmdbNamig();
