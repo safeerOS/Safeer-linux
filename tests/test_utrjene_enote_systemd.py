@@ -61,31 +61,53 @@ def _ukaz_evdi(mapa: Path) -> str:
 
 
 @pytest.mark.parametrize("vrstica,pricakovano", [
-    ("uporabnik", ["chown uporabnik:video", "chmod 0660"]),
-    ("ime.z_pomislajem-1", ["chown ime.z_pomislajem-1:video", "chmod 0660"]),
-    ("", []),
-    ("-R root", []),                      # zastavica v chown
-    ("a b", []),                          # vec argumentov
-    ("x;touch /tmp/safeer-vdor", []),     # ukaz
-    ("$(id)", []),
+    ("1000:44", ["chown 1000:44 {m}/add {m}/remove_all", "chmod 0660 {m}/add {m}/remove_all"]),
+    ("1000:44\n1001:44", ["chown 1000:44 {m}/add {m}/remove_all", "chmod 0660 {m}/add {m}/remove_all"]),
+    ("", None),
+    ("uporabnik", None),                  # imena ne razresujemo (NSS je v enoti brez omrezja)
+    ("Ana:video", None),
+    ("1000", None),                       # brez skupine
+    ("-1:44", None),
+    ("1000:44 -R", None),
+    ("1000:44;id", None),
+    ("$(id):44", None),
 ])
-def test_evdi_ime_uporabnika_preverjeno(vrstica, pricakovano, tmp_path):
-    """Ime iz /etc/safeer-evdi-uporabniki gre v chown samo kot preverjeno ime (zagon ukaza enote z lazmi chown/chmod)."""
+def test_evdi_samo_stevilski_lastnik(vrstica, pricakovano, tmp_path):
+    """V chown gre samo UID:GID v stevilkah; vse drugo enota glasno zavrne (izhod 1, sporocilo v dnevnik)."""
     (tmp_path / "uporabniki").write_text(vrstica + "\n", encoding="utf-8")
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     for prog in ("chown", "chmod"):
-        (bin_ / prog).write_text(f'#!/bin/sh\necho "{prog} $1" >> "{tmp_path}/klici"\n', encoding="utf-8")
+        (bin_ / prog).write_text(f'#!/bin/sh\necho "{prog} $*" >> "{tmp_path}/klici"\n', encoding="utf-8")
         (bin_ / prog).chmod(0o755)
     okolje = {"PATH": f"{bin_}:/usr/bin:/bin"}
     r = subprocess.run(["/bin/sh", "-c", _ukaz_evdi(tmp_path)], env=okolje, capture_output=True, text=True, timeout=10)
-    assert r.returncode == 0, r.stderr
     klici = (tmp_path / "klici").read_text().splitlines() if (tmp_path / "klici").exists() else []
-    assert klici == pricakovano
+    if pricakovano is None:
+        assert r.returncode != 0 and r.stderr.strip() and klici == []
+    else:
+        assert r.returncode == 0, r.stderr
+        assert klici == [k.format(m=tmp_path) for k in pricakovano]
 
 
 def test_evdi_zmoznosti_in_zapisljiv_sys():
     enota = _enota_evdi()
+    nastavitve = [v.split("=", 1)[0] for v in enota.splitlines() if "=" in v and not v.startswith("#")]
     assert "CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER" in enota
     # /sys mora ostati zapisljiv: ta enota pise v /sys/devices/evdi.
-    assert "ProtectKernelTunables=yes" not in enota
+    assert "ProtectKernelTunables" not in nastavitve
+
+
+def test_namestitev_zapise_samo_trenutnega_lastnika():
+    """Ena vrstica UID:GID, ki jo namestitev prepise (ne dopise): enota bere samo prvo vrstico."""
+    besedilo = (KOREN / "packaging" / "namesti_navidezni_zaslon.sh").read_text(encoding="utf-8")
+    assert ">> /etc/safeer-evdi-uporabniki" not in besedilo and "sort -u" not in besedilo
+    assert "> /etc/safeer-evdi-uporabniki" in besedilo
+
+
+def test_enota_evdi_veljavna(tmp_path):
+    orodje = _orodje()
+    pot = _enote(tmp_path)["safeer-evdi-pravice.service"]
+    r = subprocess.run([orodje, "verify", "--man=no", str(pot)], capture_output=True, text=True, timeout=60)
+    izpis = "\n".join(v for v in (r.stdout + r.stderr).splitlines() if "safeer-evdi-pravice" in v)
+    assert r.returncode == 0 and not izpis, izpis
