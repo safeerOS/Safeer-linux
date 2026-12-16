@@ -13,13 +13,17 @@ from unittest import mock
 
 from core import link_kripto, link_krog
 
+OPENSSL = shutil.which("openssl") or ""   # polna pot (Suricode 16. 12. 2026)
+
 
 class _Kljuc:
     def __init__(self, mapa):
         self.pem = os.path.join(mapa, "k%d.pem" % len(os.listdir(mapa)))
-        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.pem],
+        if not OPENSSL:
+            raise unittest.SkipTest("openssl ni na PATH")
+        subprocess.run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.pem],
                        check=True, capture_output=True)
-        der = subprocess.run(["openssl", "pkey", "-in", self.pem, "-pubout", "-outform", "DER"],
+        der = subprocess.run([OPENSSL, "pkey", "-in", self.pem, "-pubout", "-outform", "DER"],
                              check=True, capture_output=True).stdout
         import base64
         self.javni = base64.b64encode(der).decode("ascii")

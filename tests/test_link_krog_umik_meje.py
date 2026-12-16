@@ -9,14 +9,18 @@ import unittest
 
 from core import link_krog
 
+OPENSSL = shutil.which("openssl") or ""   # polna pot (Suricode 16. 12. 2026)
+
 
 def _tuj_kljuc() -> str:
     mapa = tempfile.mkdtemp(prefix="safeer-umik-")
     try:
         k = os.path.join(mapa, "k.pem")
-        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", k],
+        if not OPENSSL:
+            raise unittest.SkipTest("openssl ni na PATH")
+        subprocess.run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", k],
                        check=True, capture_output=True)
-        der = subprocess.run(["openssl", "pkey", "-in", k, "-pubout", "-outform", "DER"],
+        der = subprocess.run([OPENSSL, "pkey", "-in", k, "-pubout", "-outform", "DER"],
                              check=True, capture_output=True).stdout
         return base64.b64encode(der).decode("ascii")
     finally:

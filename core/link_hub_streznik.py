@@ -3693,8 +3693,12 @@ def _obvestilo_windows(naslov: str, besedilo: str) -> bool:
         "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show("
         "[Windows.UI.Notifications.ToastNotification]::new($x))"
     )
+    import shutil
+    exe = shutil.which("powershell")             # polna pot, ne ime iz PATH ob zagonu (Suricode 16. 12. 2026)
+    if not exe:
+        return False
     try:
-        subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", skripta],
+        subprocess.Popen([exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", skripta],
                          env=dict(os.environ, SAFEER_TOAST=xml), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return True
