@@ -1240,9 +1240,8 @@ class Hub:
         for i in idji:
             if i == self.nas_id:
                 continue
-            trenutni = krog.clan(i)
-            dodano = float((trenutni or {}).get("dodano") or 0.0)
-            krog.umakni(i, device_id, max(self.ura(), dodano + 0.001))
+            # Krog.umakni sam poskrbi, da je umik novejsi od vpisa (potrjen vpis) ali vpis spusti pod umik (nepotrjen).
+            krog.umakni(i, device_id, self.ura())
         for p in povezave:
             try:
                 p.zapri(1000, "naprava je zapustila Safeer Link")
