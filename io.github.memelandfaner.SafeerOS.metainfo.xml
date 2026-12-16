@@ -36,7 +36,7 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.4.104" date="2026-12-16"><description><p>Global Link between hubs: devices of another hub are accepted only with a signature of their hub, and a device that leaves is removed from the circle on every hub.</p></description></release>
+    <release version="0.4.104" date="2026-12-16"><description><p>Global Link between hubs: devices of another hub are accepted over relay only with a signature of their hub, and a device that leaves is removed from the circle on every hub.</p></description></release>
     <release version="0.4.103" date="2026-12-16"><description><p>Remote screen over Safeer Hub shows the whole picture on phones and TVs (before: only the top band); the TMDB Remove button no longer reports removing a key set in the environment.</p></description></release>
     <release version="0.4.102" date="2026-12-16"><description><p>Web engine WebKitGTK 2.54.5 (security update); each user enters their own TMDB key in Sources; Ctrl+Alt+Esc restarts Cinnamon at most once in 20 seconds.</p></description></release>
     <release version="0.4.101" date="2026-12-14"><description><p>Safeer OS: a released hidden window now ends its web process at once (before: up to 30 minutes, measured 183 MiB); two fixes from the security scan (screenshot option needs a path, Back to Mint starts helpers by full path).</p></description></release>
