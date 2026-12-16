@@ -257,7 +257,8 @@ function izpisi(x) { setTimeout(function () { console.log(JSON.stringify(x())); 
 
 
 def _stran(koda):
-    if not shutil.which("node"):
+    node = shutil.which("node")
+    if not node:
         pytest.skip("node ni namescen")
     js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
     deklaracija = "var tmdb = { stanje" + js.split("  var tmdb = { stanje", 1)[1].split("\n", 1)[0]
@@ -266,7 +267,7 @@ def _stran(koda):
     funkcije = "".join("function %s(" % i + js.split("  function %s(" % i, 1)[1].split("\n  }\n", 1)[0] + "\n  }\n"
                        for i in imena)
     besedila = (KOREN / "assets" / "os" / "besedila.js").read_text(encoding="utf-8")
-    izid = subprocess.run(["node", "-"], input=STRAN_OKOLJE % besedila + deklaracija + funkcije + koda,
+    izid = subprocess.run([node, "-"], input=STRAN_OKOLJE % besedila + deklaracija + funkcije + koda,
                           capture_output=True, text=True, timeout=30)
     assert izid.returncode == 0, izid.stderr[-1500:]
     return json.loads(izid.stdout)
