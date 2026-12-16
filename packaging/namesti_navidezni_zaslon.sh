@@ -31,15 +31,14 @@ Type=oneshot
 # v chown; kar ni tako, enota glasno zavrne (sporocilo v dnevniku), da napaka ni tiha.
 ExecStart=/bin/sh -c 'u=$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null); case \"$u\" in *:*) ;; *) u=;; esac; case \"$u\" in \"\"|*[!0-9:]*|:*|*:|*:*:*) echo \"safeer-evdi: v /etc/safeer-evdi-uporabniki ni UID:GID\" >&2; exit 1;; esac; chown \"$u\" /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
 # Utrditev: root samo s CAP_CHOWN (chown) in CAP_FOWNER (chmod po chown datoteke, ki ni vec rootova).
-# /sys mora ostati zapisljiv, zato brez ProtectKernelTunables; ProtectSystem=strict /sys pusti pri miru.
+# /sys mora ostati zapisljiv, zato brez ProtectKernelTunables; ProtectSystem=strict /sys pusti pri miru. Brez
+# PrivateNetwork: ta lahko /sys priklopi znova; omrezje zapre ze RestrictAddressFamilies=AF_UNIX.
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-PrivateNetwork=yes
-IPAddressDeny=any
 RestrictAddressFamilies=AF_UNIX
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
@@ -68,6 +67,9 @@ if [ -n "$LASTNIK_UID" ] && [ -n "$VIDEO_GID" ]; then
     printf '%s:%s\n' "$LASTNIK_UID" "$VIDEO_GID" > /etc/safeer-evdi-uporabniki
     chown root:root /etc/safeer-evdi-uporabniki
     chmod 0644 /etc/safeer-evdi-uporabniki
+else
+    # Zagon kot root brez sudo/pkexec: lastnika ne poznamo; star zapis (ime) enota zavrne.
+    echo "Opozorilo: zazeni prek sudo ali pkexec, sicer navidezni zaslon ostane samo za root" >&2
 fi
 systemctl daemon-reload
 modprobe drm_kms_helper
