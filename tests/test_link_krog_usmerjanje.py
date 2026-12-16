@@ -84,6 +84,15 @@ class HubPosiljatelj(unittest.TestCase):
             self.a._zadnji_relay["hub-b"] = {"tujec": {"hub": "hub-x"}}
         self.a._uporabi_posredne()
         self.assertNotIn("tujec", self.a._naprave)
+    def test_sosed_ne_prevzame_id_drugega_soseda(self):
+        prijava(self.b, "pc")
+        povezi(self.a, self.b)
+        povezi(self.a, self.c)
+        self.a._sosedove_naprave("hub-b", self.a._sosedje["hub-b"], {"hub-c": {"name": "C"}, "hub-b": {"name": "B"}},
+                                 None)
+        self.assertNotIn("hub-c", self.a._sosed_naprave.get("hub-b", set()))
+        self.assertIn("hub-b", self.a._sosed_naprave.get("hub-b", set()))   # lastni odjemalec soseda (id_za_oglas)
+
 
 if __name__ == "__main__":
     unittest.main()

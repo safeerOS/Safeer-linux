@@ -6,7 +6,7 @@ import time
 import unittest
 
 from core import link_krog
-from tests.test_link_krog_umik_matrika import Matrika, _Kljuc
+from tests import test_link_krog_umik_matrika as tm
 
 
 def _stari_krog():
@@ -21,13 +21,13 @@ def _stari_krog():
 
 
 class MesaneRazlicice(unittest.TestCase):
-    _vnos = Matrika._vnos
+    _vnos = tm.Matrika._vnos
 
     @classmethod
     def setUpClass(cls):
         import tempfile
         cls.mapa = tempfile.mkdtemp(prefix="safeer-mesane-")
-        cls.o, cls.b = _Kljuc(cls.mapa), _Kljuc(cls.mapa)
+        cls.o, cls.b = tm._Kljuc(cls.mapa), tm._Kljuc(cls.mapa)
 
     @classmethod
     def tearDownClass(cls):
@@ -47,7 +47,7 @@ class MesaneRazlicice(unittest.TestCase):
     def test_umik_med_razlicicama(self):
         zdaj = time.time()
         # Ura naprave prehiteva (ura, ki prehiteva), ali vpis dalec v prihodnosti.
-        for dodano in (zdaj - 100, zdaj + 3600, zdaj + 9 * 365 * 86400):
+        for dodano in (zdaj - 100, zdaj + 3600, zdaj + 9 * 365 * 86400, link_krog.NAJVEC_CAS / 2 - 0.002):
             for smer in ("nov->star", "star->nov"):
                 with self.subTest(dodano=dodano, smer=smer):
                     nov, star, jaz = self._par(zdaj, dodano)

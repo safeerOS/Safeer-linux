@@ -215,6 +215,21 @@ class Matrika(unittest.TestCase):
                         if not vpisan:
                             break
 
+    def test_nepotrjen_cas_ne_pripelje_do_meje(self):
+        """Nepotrjen vpis blizu meje: umik in ponovna seznanitev uspeta dvakrat, potrjen vpis ostane umakljiv."""
+        zdaj = time.time()
+        pol = link_krog.NAJVEC_CAS / 2
+        for zacetek in (link_krog.NAJVEC_CAS - 0.0025, link_krog.NAJVEC_CAS - 0.002, link_krog.NAJVEC_CAS - 0.001,
+                        pol - 0.002, pol - 0.0005, pol + 0.0005):
+            with self.subTest(zacetek=zacetek):
+                k, jaz = self._krog(zdaj)
+                k.zdruzi({"clani": {self.b.id: self._vnos(zacetek, "brez")}}, preveri_podpise=True)
+                for _krog in range(2):
+                    self.assertTrue(k.umakni(self.b.id, jaz))
+                    dodano = max(time.time(), k.umaknjen_ob(self.b.id) + 0.001)
+                    self.assertTrue(k.dodaj(self.b.id, self.b.javni, "B", "tv", jaz, dodano=dodano))
+                self.assertTrue(k.umakni(self.b.id, jaz))
+
 
 if __name__ == "__main__":
     unittest.main()
