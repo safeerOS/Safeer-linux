@@ -746,3 +746,40 @@ def test_head_zacni_h264_enako(head, monkeypatch, vaapi, kms, izvor, zmoznosti):
         # Vrsta slik (12313d14) x11/wf-recorder ukazu doda mejo AUD (-bsf:v ...aud=insert / -p aud=1): drugo je enako kot na HEAD.
         assert (nov[0], _bez_aud(nov[1])) == (star[0], star[1]), (kakovost, zmoznosti)
         assert star[2] is None and (nov[2] is None or kms), (kakovost, zmoznosti)
+
+
+# --------------------------------------------------- cele slike ("au"): x264 z vec rezinami (16. 12. 2026)
+
+def _nal_vrste(slika: bytes) -> list:
+    i, vrste = 0, []
+    while (j := slika.find(b"\x00\x00\x01", i)) >= 0:
+        vrste.append(slika[j + 3] & 31)
+        i = j + 3
+    return vrste
+
+
+def test_slike_x264_z_rezinami_so_cele():
+    """x264 zerolatency na 4 jedrih: 4 rezine na sliko. _slike vrne vsako sliko celo (vse rezine skupaj), zato
+    glava sme reci "au" - sicer Android izrise samo prvo rezino (zgornja cetrtina, spodaj crno)."""
+    pot = os.path.join(os.path.dirname(__file__), "fixtures", "x264_4_rezine.h264")
+    with open(pot, "rb") as d:
+        tok = io.BytesIO(d.read())
+    slike = list(lz._slike(tok, 1000, "h264", None))
+    assert len(slike) == 2
+    (prva, kljuc1), (druga, kljuc2) = slike
+    assert kljuc1 and not kljuc2
+    assert _nal_vrste(prva).count(5) == 4
+    assert _nal_vrste(druga).count(1) == 4
+
+
+def test_cele_slike_samo_za_h264_brez_kms():
+    assert lz.cele_slike("h264", None) is True
+    assert lz.cele_slike("h264", {"kodek": "h264"}) is False     # KMS gre po kosih
+    assert lz.cele_slike("hevc", None) is False
+
+
+def test_glava_seje_rece_au():
+    """Seja doda "au" v glavo (ne glava_toka: ta ostane bajt za bajtom za stare televizorje)."""
+    import inspect
+    vir = inspect.getsource(lz)
+    assert 'if cele_slike(kodek_seje, kms):\n                glava["au"] = True' in vir
