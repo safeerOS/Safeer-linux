@@ -2100,7 +2100,8 @@ class Hub:
             if len(did) > NAJVEC_IMENA:
                 continue
             # Cez mejo Huba gredo samo clani kroga (sosed ne more pripeljati tujca) in nikoli mi sami.
-            if did and did != self.nas_id and self._je_clan(did):
+            # Ne id drugega soseda (sosed bi govoril v njegovem imenu); lasten id soseda je njegov odjemalec.
+            if did and did != self.nas_id and (did == sosed_id or did not in self._sosedje) and self._je_clan(did):
                 novi[did] = z
         self._stik(list(novi))
         dodani = []

@@ -513,9 +513,11 @@ class Krog:
         # Umik, ki ga naredimo zdaj, velja za vnos, ki ga vidimo zdaj - tudi ce ga je dodala ura, ki prehiteva (sicer bi
         # bil umik starejsi od vnosa in ga naprave s starejso logiko kroga ne bi sprejele).
         novejsi = max(float(ob), dodano + 0.001)
-        if self._potrjen(c) or novejsi <= NAJVEC_CAS:
+        # Nepotrjenemu casu sledimo samo do polovice meje: sicer bi umik in nato posten ponoven (potrjen) vpis segla
+        # do meje, kjer se vpisa ne bi dalo vec umakniti.
+        if self._potrjen(c) or novejsi <= NAJVEC_CAS / 2:
             ob = novejsi
-        # Sicer (nepotrjen vpis na meji) ostane zdajsnji cas: zdruzi vpis spusti pod umik.
+        # Sicer ostane zdajsnji cas: zdruzi nepotrjen vpis spusti pod umik.
         umik = {"umaknjeno": ob, "umaknil": kdo}
         if self._smo_mi(kdo):
             try:
