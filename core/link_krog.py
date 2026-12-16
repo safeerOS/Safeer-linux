@@ -192,13 +192,20 @@ def zbudi() -> None:
         _sprememba.notify_all()
 
 
-def _cas(v) -> Optional[float]:
-    """Cas iz kroga: koncno nenegativno stevilo, sicer None."""
+# Trdne meje casa (ne ura naprave): vpis do 1e12, umik in lokalni vpis malo visje, vse pod 2**43, kjer je +0.001 se
+# vecje stevilo. Tako je umik vedno novejsi od vpisa in ponovna seznanitev vedno novejsa od umika.
+NAJVEC_VPIS = 1e12
+NAJVEC_UMIK = 2e12
+NAJVEC_LOKALNO = 3e12
+
+
+def _cas(v, meja: float = NAJVEC_VPIS) -> Optional[float]:
+    """Cas iz kroga: koncno stevilo med 0 in mejo, sicer None."""
     try:
         t = float(v)
     except (TypeError, ValueError):
         return None
-    return t if math.isfinite(t) and t >= 0.0 else None
+    return t if math.isfinite(t) and 0.0 <= t <= meja else None
 
 
 class Krog:
@@ -633,7 +640,7 @@ class Krog:
             for i, u in (tuj.get("umiki") or {}).items():
                 if not isinstance(u, dict):
                     continue
-                ob = _cas(u.get("umaknjeno"))
+                ob = _cas(u.get("umaknjeno"), NAJVEC_UMIK)
                 if ob is None:
                     continue
                 umaknil = str(u.get("umaknil") or "")
@@ -642,7 +649,7 @@ class Krog:
                     continue
                 obstojeci = self.umiki.get(i)
                 zdaj_clan = self.clani.get(i)
-                if zdaj_clan is not None and zdaj_clan["dodano"] > ob:
+                if zdaj_clan is not None and zdaj_clan["dodano"] >= ob:
                     if self._potrjen(zdaj_clan):
                         # Umik, ki ga je vrnitev naprave ze razveljavila (zapis naprave, ki vrnitve se ni videla): ne
                         # sprejmemo ga znova - vsaka taka zdruzitev bi sicer napravo znova »vrnila« in ji vzela dostop,
@@ -659,7 +666,7 @@ class Krog:
             for i, c in (tuj.get("clani") or {}).items():
                 if not isinstance(c, dict) or not _veljaven_kljuc(str(c.get("kljuc") or "")):
                     continue
-                dodano = _cas(c.get("dodano") or 0.0)
+                dodano = _cas(c.get("dodano") or 0.0, NAJVEC_LOKALNO if lokalno else NAJVEC_VPIS)
                 if dodano is None:
                     continue
                 imenovano = _cas(c.get("imenovano") or 0.0) or 0.0
@@ -670,7 +677,8 @@ class Krog:
                     nov["podpis"] = str(c["podpis"])
                 obstojeci = self.clani.get(i)
                 umik = self.umiki.get(i)
-                vrnitev = umik is not None and dodano > float(umik["umaknjeno"])
+                # Tudi vpis, enak casu umika, je poskus vrnitve (sicer bi brez podpisa obveljal kot novejsi vpis).
+                vrnitev = umik is not None and dodano >= float(umik["umaknjeno"])
                 drug_kljuc = obstojeci is not None and obstojeci["kljuc"] != nov["kljuc"] and self._veljaven(obstojeci)
                 if preveri_podpise and (obstojeci is None or obstojeci["kljuc"] != nov["kljuc"]):
                     # Nov clan ali drug kljuc: samo s podpisom clana, ki ga je dodal in ga ze poznamo.
@@ -685,6 +693,14 @@ class Krog:
                         continue
                 elif nov.get("podpis") and self._kljuc_podpisnika(nov["dodal"]) and not self._podpis_vnosa_velja(nov):
                     # Podpis je, podpisnika poznamo, a ga ni dal on: vnos je ponarejen ali pokvarjen.
+                    continue
+                if (not lokalno and obstojeci is not None and obstojeci["kljuc"] == nov["kljuc"]
+                        and self._potrjen(obstojeci) and not self._potrjen(nov)):
+                    # Nepotrjen vnos ne zamenja vpisa, ki ga je potrdil drug clan (sicer bi izgubil potrditev in ga
+                    # bi star umik znova umaknil); ime pride po svoji poti.
+                    if imenovano > obstojeci.get("imenovano", 0.0) and nov["ime"]:
+                        obstojeci["ime"], obstojeci["imenovano"] = nov["ime"], imenovano
+                        spremenjeno = True
                     continue
                 if (obstojeci is None or obstojeci["dodano"] < dodano
                         or (obstojeci["dodano"] == dodano and obstojeci["kljuc"] != nov["kljuc"]

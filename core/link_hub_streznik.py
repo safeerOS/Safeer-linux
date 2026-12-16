@@ -2365,6 +2365,8 @@ class Hub:
                 njegove = set(self._sosed_naprave.get(sosed_id, set()))
                 for did in self._zadnji_relay.get(sosed_id, {}):
                     pot = self._naprave.get(did)
+                    if did == self.nas_id or did in self._sosedje or not self._je_clan(did):
+                        continue                  # ne za nas, ne za drugega soseda, ne za napravo zunaj kroga
                     if not (pot is not None and not pot.sosed and pot.povezava is not None):
                         njegove.add(did)
             # Sosed sme govoriti samo v imenu naprav, ki so prijavljene pri njem (ali v svojem).
