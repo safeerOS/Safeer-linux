@@ -192,14 +192,12 @@ def zbudi() -> None:
         _sprememba.notify_all()
 
 
-# Trdne meje casa (ne ura naprave): vpis do 1e12, umik in lokalni vpis malo visje, vse pod 2**43, kjer je +0.001 se
-# vecje stevilo. Tako je umik vedno novejsi od vpisa in ponovna seznanitev vedno novejsa od umika.
-NAJVEC_VPIS = 1e12
-NAJVEC_UMIK = 2e12
-NAJVEC_LOKALNO = 3e12
+# Ena trdna meja casa za vse poti (omrezje, lokalno, disk), neodvisna od ure naprave in pod 2**43, kjer je +0.001 se
+# vecje stevilo. Umik ali ponovna seznanitev, ki bi jo presegla, se zavrne (umakni vrne False, seznanitev ne uspe).
+NAJVEC_CAS = 1e12
 
 
-def _cas(v, meja: float = NAJVEC_VPIS) -> Optional[float]:
+def _cas(v, meja: float = NAJVEC_CAS) -> Optional[float]:
     """Cas iz kroga: koncno stevilo med 0 in mejo, sicer None."""
     try:
         t = float(v)
@@ -640,7 +638,7 @@ class Krog:
             for i, u in (tuj.get("umiki") or {}).items():
                 if not isinstance(u, dict):
                     continue
-                ob = _cas(u.get("umaknjeno"), NAJVEC_UMIK)
+                ob = _cas(u.get("umaknjeno"))
                 if ob is None:
                     continue
                 umaknil = str(u.get("umaknil") or "")
@@ -666,7 +664,7 @@ class Krog:
             for i, c in (tuj.get("clani") or {}).items():
                 if not isinstance(c, dict) or not _veljaven_kljuc(str(c.get("kljuc") or "")):
                     continue
-                dodano = _cas(c.get("dodano") or 0.0, NAJVEC_LOKALNO if lokalno else NAJVEC_VPIS)
+                dodano = _cas(c.get("dodano") or 0.0)
                 if dodano is None:
                     continue
                 imenovano = _cas(c.get("imenovano") or 0.0) or 0.0

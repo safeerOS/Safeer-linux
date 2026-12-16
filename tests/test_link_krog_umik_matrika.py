@@ -62,7 +62,7 @@ class Matrika(unittest.TestCase):
 
     def test_matrika(self):
         zdaj = time.time()
-        for dodano in (zdaj - 100, zdaj + 9 * 365 * 86400, 1e15):
+        for dodano in (zdaj - 100, zdaj + 9 * 365 * 86400, link_krog.NAJVEC_CAS):
             for podpis in ("brez", "ponarejen", "sam", "drug"):
                 for pot in ("trust.update", "mesh.trust"):
                     for ura in (1000.0, None):
@@ -97,7 +97,12 @@ class Matrika(unittest.TestCase):
         else:
             self.assertFalse(k3.je_clan(self.b.id))
 
-        # Lokalni umik velja vedno in to tudi pove; ponovna seznanitev potem dela.
+        # Lokalni umik velja in to tudi pove (potrjen vpis na sami meji: umik bi jo presegel - glasna zavrnitev);
+        # ponovna seznanitev potem dela.
+        if potrjen and dodano >= link_krog.NAJVEC_CAS:
+            self.assertFalse(k.umakni(self.b.id, jaz))
+            self.assertTrue(k.je_clan(self.b.id))
+            return
         with ura_p:
             self.assertTrue(k.umakni(self.b.id, jaz))
         self.assertFalse(k.je_clan(self.b.id))
@@ -135,6 +140,42 @@ class Matrika(unittest.TestCase):
         k.zdruzi({"clani": {self.b.id: self._vnos(sys.float_info.max, "drug")}}, preveri_podpise=True)
         k.umakni(self.b.id, jaz)
         self.assertFalse(k.je_clan(self.b.id))
+
+    def _znova(self, k):
+        """Krog po ponovnem zagonu (z diska)."""
+        pot = os.path.join(self.mapa, "cikel.json")
+        with open(pot, "w", encoding="utf-8") as d:
+            json.dump(k.json(), d)
+        return link_krog.Krog(pot)
+
+    def test_cikel_dodaj_umakni_znova(self):
+        """Dva kroga (lokalni in oddaljen) in lokalni po ponovnem zagonu se po vsakem koraku ujemajo; vsak korak
+        uspe povsod ali se glasno zavrne."""
+        zdaj = time.time()
+        for zacetek in (zdaj, link_krog.NAJVEC_CAS - 0.0005):
+            for podpis in ("brez", "drug"):
+                with self.subTest(zacetek=zacetek, podpis=podpis):
+                    k, jaz = self._krog(zdaj)
+                    dalec, _ = self._krog(zdaj)
+                    k.zdruzi({"clani": {self.b.id: self._vnos(zacetek, podpis)}}, preveri_podpise=True)
+                    dalec.zdruzi(k.json())
+                    for _krog in range(2):
+                        ok = k.umakni(self.b.id, jaz)
+                        self.assertEqual(ok, not k.je_clan(self.b.id))
+                        dalec.zdruzi(k.json())
+                        for drug in (dalec, self._znova(k)):
+                            self.assertEqual(drug.je_clan(self.b.id), k.je_clan(self.b.id))
+                        if not ok:
+                            break
+                        umaknjen = k.umaknjen_ob(self.b.id)
+                        dodano = max(time.time(), umaknjen + 0.001)
+                        vpisan = k.dodaj(self.b.id, self.b.javni, "B", "tv", jaz, dodano=dodano)
+                        self.assertEqual(vpisan, k.je_clan(self.b.id))
+                        dalec.zdruzi(k.json())
+                        for drug in (dalec, self._znova(k)):
+                            self.assertEqual(drug.je_clan(self.b.id), k.je_clan(self.b.id))
+                        if not vpisan:
+                            break
 
 
 if __name__ == "__main__":
