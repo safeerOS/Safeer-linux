@@ -30,6 +30,8 @@ import io
 import json
 import os
 import logging
+import hashlib
+import math
 import re
 import secrets
 import socket
@@ -323,7 +325,9 @@ class _Namestnik:
     svoji lokalni napravi. Tako vse obstojece usmerjanje (cilj, oddaja, klepet) dela brez sprememb.
     """
 
-    def __init__(self, sosed_id: str, povezava, cilj: str, naslov: str = "", posredno: bool = False) -> None:
+    def __init__(self, sosed_id: str, povezava, cilj: str, naslov: str = "", posredno: bool = False,
+                 izvor_fn: Optional[Callable[[str, str], Optional[dict]]] = None) -> None:
+        self.izvor_fn = izvor_fn          # podpis izvora (raziskave/2026-12-16-spec-mesh-izvor-podpis.md)
         self.sosed_id = sosed_id
         self.povezava = povezava
         self.cilj = cilj
@@ -331,8 +335,14 @@ class _Namestnik:
         self.posredno = posredno
         self.podatki: dict = {"sosed": sosed_id}
 
-    def poslji(self, besedilo: str) -> bool:
+    def poslji(self, besedilo: str, izvor: Optional[dict] = None) -> bool:
+        """`izvor`: podpis izvornega sredisca pri posredovanju (vmesni skok ga prenese nespremenjenega); brez njega
+        sporocilo naprave pri nas podpisemo sami."""
         tovor = {"to": self.cilj, "msg": besedilo}
+        if izvor is None and self.izvor_fn is not None:
+            izvor = self.izvor_fn(self.cilj, besedilo)
+        if izvor:
+            tovor["izvor"] = izvor
         if self.posredno:
             tovor["relay"] = True       # sosed naj preda svojemu sosedu (en sam vmesni skok)
         ovoj = {"id": link_ws.nakljucni(8), "type": "mesh.route", "payload": tovor}
@@ -391,6 +401,20 @@ def _qr_dokaz(skrivnost: str, odtis: str) -> str:
     import hashlib
     import hmac
     return hmac.new(skrivnost.encode("utf-8"), odtis.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+# Podpis izvora sporocila v mesh (raziskave/2026-12-16-spec-mesh-izvor-podpis.md, v1, usklajeno z Androidom).
+IZVOR_PREDPONA = "safeer-mesh-izvor-v1"
+IZVOR_OKNO_S = 300.0
+IZVOR_NONCE_S = 600.0
+IZVOR_NONCE_NAJVEC = 4096          # na izvorno sredisce: poplava enega ne izrine nonce drugega
+_NONCE = re.compile(r"[0-9a-f]{16}")
+
+
+def podatki_izvora(hub: str, posiljatelj: str, cilj: str, ts: float, nonce: str, msg: str) -> bytes:
+    """Kar podpise izvorno sredisce: vezano na sredisce, posiljatelja, cilj, cas, nonce in tocne bajte `msg`."""
+    return ("%s\n%s\n%s\n%s\n%.3f\n%s\n%s" % (IZVOR_PREDPONA, hub, posiljatelj, cilj, ts, nonce,
+                                             hashlib.sha256(msg.encode("utf-8")).hexdigest())).encode("utf-8")
 
 
 # Sistemska sporocila posilja samo sredisce svojim napravam: ne od naprave in ne od soseda prek mesh.route.
@@ -466,6 +490,7 @@ class Hub:
         self._sosed_naprave: Dict[str, set] = {}
         #: Zadnji relay zemljevid vsakega soseda (naprave njegovih sosedov): id -> zapis.
         self._zadnji_relay: Dict[str, dict] = {}
+        self._izvor_nonce: Dict[tuple, float] = {}       # (sredisce, nonce) -> cas prejema: zascita pred ponovitvijo
         #: Klice se, ko sosed pride ali odide (id, naslov ali ""): MeshPovezovalec si zapomni naslov
         #: in ob izgubi takoj poskusi znova.
         self.ob_sosedu: Optional[Callable[[str, str], None]] = None
@@ -1373,6 +1398,56 @@ class Hub:
         # Sosednje sredisce ni v registru naprav: ime ima krog zaupanja.
         return (self.ime_v_krogu(sosed) or "") if sosed else ""
 
+    def _podpisi_izvor(self, podatki: bytes) -> str:
+        return link_krog.podpisi(podatki)
+
+    def _izvor_za(self, cilj: str, msg: str) -> Optional[dict]:
+        """Podpis izvora za sporocilo naprave, ki je prijavljena pri nas (`sender` je postavilo to sredisce)."""
+        try:
+            posiljatelj = str((json.loads(msg) or {}).get("sender") or "")
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if not posiljatelj or not self.nas_id or "\n" in posiljatelj + cilj + self.nas_id:
+            return None
+        ts, nonce = round(time.time(), 3), secrets.token_hex(8)
+        try:
+            podpis = self._podpisi_izvor(podatki_izvora(self.nas_id, posiljatelj, cilj, ts, nonce, msg))
+        except Exception:  # noqa: BLE001 - kljuc/openssl/cryptography: vsaka napaka pomeni nepodpisano
+            return None                           # brez kljuca: nepodpisano (sosed sprejme samo nase neposredne naprave)
+        return {"hub": self.nas_id, "ts": ts, "nonce": nonce, "podpis": podpis} if podpis else None
+
+    def _izvor_velja(self, izvor, posiljatelj: str, cilj: str, msg: str) -> bool:
+        """Podpis izvora velja (kljuc sredisca iz kroga), cas je v oknu in nonce se ni bil viden. Klici ga sele
+        po vseh ostalih preverbah: veljaven podpis porabi nonce."""
+        if not isinstance(izvor, dict) or not posiljatelj or "\n" in posiljatelj + cilj:
+            return False
+        hub, nonce, podpis = str(izvor.get("hub") or ""), str(izvor.get("nonce") or ""), str(izvor.get("podpis") or "")
+        try:
+            ts = float(izvor.get("ts"))
+        except (TypeError, ValueError):
+            return False
+        if not hub or "\n" in hub or not podpis or not _NONCE.fullmatch(nonce) or not math.isfinite(ts):
+            return False
+        zdaj = time.time()
+        if abs(ts - zdaj) > IZVOR_OKNO_S:
+            return False
+        try:
+            clan = link_krog.krog().clan_za_id(hub)
+            kljuc = str(clan.get("kljuc") or "") if isinstance(clan, dict) else ""
+        except Exception:  # noqa: BLE001 - nedosegljiv krog pomeni zavrnitev, ne izjeme v obdelavi soseda
+            kljuc = ""
+        if not kljuc or not link_krog.preveri_podpis(kljuc, podatki_izvora(hub, posiljatelj, cilj, ts, nonce, msg), podpis):
+            return False
+        with self._zaklep:
+            for k in [k for k, t in self._izvor_nonce.items() if zdaj - t > IZVOR_NONCE_S]:
+                del self._izvor_nonce[k]
+            if (hub, nonce) in self._izvor_nonce:
+                return False                      # ponovitev
+            if sum(1 for h, _n in self._izvor_nonce if h == hub) >= IZVOR_NONCE_NAJVEC:
+                return False                      # kvota sredisca polna: zavrni novo (izrinjenje bi dovolilo ponovitev)
+            self._izvor_nonce[(hub, nonce)] = zdaj
+        return True
+
     @staticmethod
     def naprava_iz_kljuca(device_id: str) -> Optional[str]:
         """Fizicna naprava za id: id iz kljuca (n-<16 hex>) njenega clana v krogu (HubUsmerjevalnik.napravaIzKljuca).
@@ -2085,7 +2160,8 @@ class Hub:
                 n.naslov = _naslov_za_druge(n.naslov, "")[:64]
                 n.sosed, n.posredno = sosed, True
                 if not (isinstance(n.povezava, _Namestnik) and n.povezava.sosed_id == sosed and n.povezava.posredno):
-                    n.povezava = _Namestnik(sosed, self._sosedje[sosed], did, n.naslov, posredno=True)
+                    n.povezava = _Namestnik(sosed, self._sosedje[sosed], did, n.naslov, posredno=True,
+                                            izvor_fn=self._izvor_za)
         self._dostavi_cakajoce(novi)
 
     def _dostavi_cakajoce(self, ids: List[str]) -> None:
@@ -2133,7 +2209,7 @@ class Hub:
                 self._napolni(n, z)
                 n.naslov = _naslov_za_druge(n.naslov, gostitelj)[:64]
                 n.sosed, n.posredno = sosed_id, False
-                n.povezava = _Namestnik(sosed_id, povezava, did, n.naslov)
+                n.povezava = _Namestnik(sosed_id, povezava, did, n.naslov, izvor_fn=self._izvor_za)
                 obdrzani.add(did)
             for did in stari - obdrzani:
                 n = self._naprave.get(did)
@@ -2360,27 +2436,36 @@ class Hub:
                     return None
                 if not posiljatelj or posiljatelj not in njegove:
                     return None
+                izvor = tovor.get("izvor")
+                # Vmesni skok: izvor mora biti sosed, ki prosi, s veljavnim podpisom; msg in izvor gresta naprej
+                # nespremenjena (sender_device izracuna koncno sredisce).
+                if not isinstance(izvor, dict) or str(izvor.get("hub") or "") != sosed_id \
+                        or not self._izvor_velja(izvor, posiljatelj, cilj, msg):
+                    return None
                 try:
-                    n.povezava.poslji(self._sender_device_na_novo(vsebina, msg))
+                    n.povezava.poslji(msg, izvor=izvor)
                 except Exception:
                     pass
                 return None
             if n is None or n.sosed or n.povezava is None:
                 return None                       # samo lokalne naprave; nikoli naprej
+            izvor = tovor.get("izvor")
+            izvor_hub = str(izvor.get("hub") or "") if isinstance(izvor, dict) else ""
+            # Naprava pri DRUGEM srediscu (posredovanje) samo s podpisom tega sredisca; neveljaven ali manjkajoc izvor
+            # velja kot nepodpisano (prehod: samo naprave neposredno pri sosedu). Spec mesh-izvor v1.
+            # ZNANA OMEJITEV (lastnik 16. 12. 2026, ODLOCITVE.md): sosed, ki napravo drugega sredisca oglasi med svojimi
+            # `devices`, jo prehod sprejme kot neposredno; zapre jo sele podpis naprave (link-relay-e2e, lokalni agent).
             with self._zaklep:
-                # Sosed govori v imenu svojih naprav in naprav, ki jih posreduje (relay, en skok) - nikoli v imenu
-                # naprave, ki je prijavljena pri nas: ta je tukaj, ne za sosedom.
                 njegove = set(self._sosed_naprave.get(sosed_id, set()))
-                for did in self._zadnji_relay.get(sosed_id, {}):
-                    pot = self._naprave.get(did)
-                    # Id soseda je lahko tudi id njegovega odjemalca (racunalnik), zato ga tu ne izlocamo.
-                    if did == self.nas_id or not self._je_clan(did):
-                        continue                  # ne za nas in ne za napravo zunaj kroga
-                    # Napravo pri drugem sosedu sme posredovati tudi ta sosed: ob enostranskem izpadu neposredne poti je
-                    # to edina pot (test_izpad_neposredne_pot_prek_vmesnega). Ponaredka od posredovanja brez podpisa
-                    # sporocila (E2E) ni mogoce lociti - odprto (pregled Grok link-1612, enako Android).
-                    if not (pot is not None and not pot.sosed and pot.povezava is not None):
-                        njegove.add(did)
+                vnos = self._zadnji_relay.get(sosed_id, {}).get(posiljatelj) if posiljatelj else None
+                pot = self._naprave.get(posiljatelj) if posiljatelj else None
+                lokalna = pot is not None and not pot.sosed and pot.povezava is not None
+                kandidat = bool(izvor_hub and izvor_hub != sosed_id and isinstance(vnos, dict)
+                                and str(vnos.get("hub") or "") == izvor_hub and not lokalna
+                                and posiljatelj != self.nas_id and self._je_clan(posiljatelj))
+            # Nonce se porabi sele, ko so vse ostale preverbe za to napravo prestane (podpis preverjen zunaj zaklepa).
+            if kandidat and posiljatelj not in njegove and self._izvor_velja(izvor, posiljatelj, cilj, msg):
+                njegove.add(posiljatelj)
             # Sosed sme govoriti samo v imenu naprav, ki so prijavljene pri njem (ali v svojem).
             # Brez posiljatelja smejo samo obvestila Huba o seznanitvi (koda za novo napravo).
             if not posiljatelj:

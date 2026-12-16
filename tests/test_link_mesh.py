@@ -5,10 +5,13 @@ sporocilo takoj preda drugemu Hubu. Preverjamo prav tisto, kar mora drzati v his
 vidi vsako, izpad enega vozlisca podre samo njegove naprave, ni zank, ni ponarejanja posiljatelja.
 """
 import json
+import shutil
+import tempfile
 import unittest
 from unittest import mock
 
 from core import link_hub_streznik as lhs
+from tests.test_link_krog_umik_matrika import _Kljuc
 
 TUJCI = {"tujec"}
 
@@ -98,14 +101,30 @@ def ids(povezava):
     return sorted(d["id"] for d in povezava.zadnje("cast.devices")["devices"])
 
 
-class Mesh(unittest.TestCase):
+class Sredisca(unittest.TestCase):
+    """Tri do stiri sredisca s kljuci kroga (brez preizkusov; podedujeta Mesh in test_link_mesh_izvor)."""
+    @classmethod
+    def setUpClass(cls):
+        # Sredisca so clani kroga s kljucem: podpis izvora pri mesh.route (spec mesh-izvor v1).
+        cls._mapa = tempfile.mkdtemp(prefix="safeer-mesh-")
+        cls.kljuci = {h: _Kljuc(cls._mapa) for h in ("hub-a", "hub-b", "hub-c", "hub-d")}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._mapa, ignore_errors=True)
+
     def setUp(self):
         krog = mock.MagicMock()
         krog.json.return_value = {"v": 1, "clani": {}, "umiki": {}}
         krog.zdruzi.return_value = False
-        krog.clan_za_id.return_value = None
+        krog.clan_za_id.side_effect = lambda i: {"kljuc": self.kljuci[i].javni} if i in self.kljuci else None
         self._krog = mock.patch.object(lhs.link_krog, "krog", return_value=krog)
         self._krog.start()
+        kljuci = self.kljuci
+        self._podpis = mock.patch.object(lhs.Hub, "_podpisi_izvor", create=True,
+                                         new=lambda hub, podatki: kljuci[hub.nas_id].podpisi(podatki))
+        self._podpis.start()
+        self.addCleanup(self._podpis.stop)
         self._clan = mock.patch.object(lhs.Hub, "_je_clan", lambda self, i: i not in TUJCI)
         self._clan.start()
         self.a = lhs.Hub(odtis="aa" * 32, nas_id="hub-a")
@@ -116,6 +135,8 @@ class Mesh(unittest.TestCase):
         self._clan.stop()
         self._krog.stop()
 
+
+class Mesh(Sredisca):
     def test_vsaka_naprava_vidi_vsako(self):
         tv = prijava(self.a, "tv")
         pc = prijava(self.b, "pc")

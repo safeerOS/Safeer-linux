@@ -6,9 +6,7 @@ from tests import test_link_mesh as tm
 from tests.test_link_mesh import povezi, prijava
 
 
-class MeshPosiljatelj(unittest.TestCase):
-    setUp = tm.Mesh.setUp
-    tearDown = tm.Mesh.tearDown
+class MeshPosiljatelj(tm.Sredisca):
 
     def _route(self, ab, sporocilo):
         self.a.obdelaj(ab, json.dumps({"type": "mesh.route", "payload": {"to": "tv", "msg": json.dumps(sporocilo)}}))

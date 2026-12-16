@@ -24,9 +24,7 @@ class KrogImena(unittest.TestCase):
         self.assertEqual(self.k.clani[self.b]["ime"], "B")
 
 
-class HubPosiljatelj(unittest.TestCase):
-    setUp = tm.Mesh.setUp
-    tearDown = tm.Mesh.tearDown
+class HubPosiljatelj(tm.Sredisca):
 
     def _route(self, ab, msg):
         self.a.obdelaj(ab, json.dumps({"type": "mesh.route", "payload": {"to": "tv", "msg": msg}}))
