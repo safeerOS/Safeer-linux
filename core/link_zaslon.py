@@ -1168,6 +1168,14 @@ def ukaz_ffmpeg(display: str, sirina: int, visina: int, izvor_sirina: int, izvor
     return u
 
 
+def cele_slike(kodek: str, kms) -> bool:
+    """Ali gre vsak okvir slike kot cela slika (_slike reze na AUD): gledalec tedaj vse rezine slike da dekoderju z
+    istim pts. Brez tega (glava brez "au") jim Android da narascajoc pts in pri x264 z vec rezinami (zerolatency,
+    sliced-threads = stevilo jeder) izrise samo prvo rezino - zgornji pas zaslona, spodaj crno (16. 12. 2026).
+    KMS gre po kosih (fps=None v _crpaj), HEVC pa s cele slike na Androidu ni izmerjen: oboje brez "au"."""
+    return kodek == "h264" and not kms
+
+
 def glava_toka(slika: dict, zvok: bool, vnos, plosek, kodek: str = "h264") -> dict:
     """Glava toka po pozdravu. Za H.264 enaka kot prej (stari televizorji); za HEVC dodatno "kodek": "hevc"."""
     glava = {"v": 2, "w": slika["width"], "h": slika["height"],
@@ -2805,6 +2813,8 @@ class Zaslon:
             # Krog ostrine (25. 10. 2026): barve slike, brezizgubno, kazalec kot podatek in profil (gledalec ga pokaze
             # v vrstici, npr. »LAN · 1 Gb/s · neposredno · 2560×1440 · 60 fps«). Starejsi gledalci polja preskocijo.
             glava["barve"] = barve
+            if cele_slike(kodek_seje, kms):
+                glava["au"] = True
             if barve == "rgb":
                 glava["brezizgubno"] = True
                 glava["qp"] = 0
