@@ -74,7 +74,7 @@ class HubPosiljatelj(unittest.TestCase):
         self.a.obdelaj(tv, json.dumps({"id": "2", "type": "share.text",
                                        "sender_device": "n-0123456789abcdef", "payload": {"text": "y"}}))
         for s in tel.vrste("share.text"):
-            self.assertNotEqual(s.get("sender_device"), "n-0123456789abcdef")
+            self.assertNotIn("sender_device", s)   # naprava brez kljuca v krogu: polja ni
         self.assertEqual(len(tel.vrste("share.text")), 2)
 
     def test_posredna_pot_samo_za_clana(self):

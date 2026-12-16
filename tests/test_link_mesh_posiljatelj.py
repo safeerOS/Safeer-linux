@@ -31,7 +31,7 @@ class MeshPosiljatelj(unittest.TestCase):
                          "payload": {"text": "zivjo"}})
         prejeto = tv.zadnje("chat.send")
         self.assertIsNotNone(prejeto)
-        self.assertNotEqual(prejeto.get("sender_device"), "n-0123456789abcdef")
+        self.assertNotIn("sender_device", prejeto)   # naprava brez kljuca v krogu: polja ni
 
     def test_sender_device_iz_kljuca_clana(self):
         from core import link_krog

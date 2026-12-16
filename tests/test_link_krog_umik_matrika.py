@@ -1,10 +1,12 @@
 """Umik clana kroga v vseh kombinacijah: cas vpisa, podpis vpisa, pot in ura naprave."""
+import contextlib
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -78,8 +80,9 @@ class Matrika(unittest.TestCase):
         pot_d = os.path.join(self.mapa, "krog.json")
         with open(pot_d, "w", encoding="utf-8") as d:
             json.dump(k.json(), d)
-        ura_p = mock.patch.object(link_krog.time, "time", return_value=ura) if ura else mock.patch.object(
-            link_krog.time, "time", side_effect=time.time)
+        # Samo ura modula link_krog (ne globalni time.time, ki ga berejo tudi niti drugih preizkusov).
+        ura_p = (mock.patch.object(link_krog, "time", types.SimpleNamespace(time=lambda: ura)) if ura
+                 else contextlib.nullcontext())
         with ura_p:
             k2 = link_krog.Krog(pot_d)
         self.assertEqual(k2.clani[self.b.id]["dodano"], k.clani[self.b.id]["dodano"])
@@ -179,6 +182,18 @@ class Matrika(unittest.TestCase):
         self.assertFalse(k.je_clan(self.b.id))
         self.assertLess(k.umaknjen_ob(self.b.id), zdaj + 3600)
 
+    def test_odhod_pove_resnico(self):
+        """Ce umik ne uspe (potrjen vpis na meji), odhod naprave tega ne javi kot uspeh."""
+        from core import link_hub_streznik as lhs
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(link_krog.NAJVEC_CAS - 0.0005, "drug")}}, preveri_podpise=True)
+        self.assertTrue(k.je_clan(self.b.id))
+        hub = lhs.Hub(odtis="aa" * 32, nas_id="hub-a")
+        with mock.patch.object(lhs.link_krog, "krog", return_value=k), \
+                mock.patch.object(lhs.Hub, "naprava_zetona", return_value=(self.b.id,)):
+            self.assertEqual(hub.odidi("z"), [])
+
     def _znova(self, k):
         """Krog po ponovnem zagonu (z diska)."""
         pot = os.path.join(self.mapa, "cikel.json")
@@ -197,7 +212,7 @@ class Matrika(unittest.TestCase):
                     dalec, _ = self._krog(zdaj)
                     k.zdruzi({"clani": {self.b.id: self._vnos(zacetek, podpis)}}, preveri_podpise=True)
                     dalec.zdruzi(k.json())
-                    for _krog in range(2):
+                    for _ in range(2):
                         ok = k.umakni(self.b.id, jaz)
                         self.assertEqual(ok, not k.je_clan(self.b.id))
                         dalec.zdruzi(k.json())
@@ -224,7 +239,7 @@ class Matrika(unittest.TestCase):
             with self.subTest(zacetek=zacetek):
                 k, jaz = self._krog(zdaj)
                 k.zdruzi({"clani": {self.b.id: self._vnos(zacetek, "brez")}}, preveri_podpise=True)
-                for _krog in range(2):
+                for _ in range(2):
                     self.assertTrue(k.umakni(self.b.id, jaz))
                     dodano = max(time.time(), k.umaknjen_ob(self.b.id) + 0.001)
                     self.assertTrue(k.dodaj(self.b.id, self.b.javni, "B", "tv", jaz, dodano=dodano))
