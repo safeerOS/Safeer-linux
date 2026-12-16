@@ -1530,6 +1530,9 @@ class SafeerControl(_OSNOVA):
         # Zaslon racunalnika na televizorju ("zaslon_za_tv" v control.json): brez izbire uporabnika pripravljen, ker ga
         # vsaka naprava dobi sele z zmoznostjo »z«, ki jo odobri uporabnik tu (link_zaslon.vklopljeno_iz_nastavitev).
         self.zaslon = link_zaslon.Zaslon(vklopljeno=link_zaslon.vklopljeno_iz_nastavitev(self.nastavitve.get("zaslon_za_tv")))
+        # Zajem KMS ("zaslon_kms" v control.json): privzeto izklopljen. Klic Zaslon(...) ostane
+        # v eni vrstici, ker tests/test_zaslon_privzeto.py primerja to vrstico dobesedno.
+        self.zaslon.kms = bool(self.nastavitve.get("zaslon_kms", False))
         self.zaslon.ob_spremembi = lambda vklopljeno: self.nastavitve.set("zaslon_za_tv", bool(vklopljeno))
         # Tekoca seja zaslona velja samo, dokler ima naprava upravljanje tega racunalnika (ozji krog, core/link_dostop):
         # umik ali odvzem jo konca takoj (straza seje + Safeer Link ob spremembi dostopa).

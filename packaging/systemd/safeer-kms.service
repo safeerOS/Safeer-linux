@@ -3,7 +3,7 @@ Description=Safeer Link: zajem zaslona KMS (pomocnik s CAP_SYS_ADMIN)
 Requires=safeer-kms.socket
 
 [Service]
-ExecStart=/usr/bin/python3 -I /usr/lib/safeer/core/link_kms_pomocnik.py
+ExecStart=/usr/bin/python3 -I /usr/lib/safeer-os/core/link_kms_pomocnik.py
 DynamicUser=yes
 SupplementaryGroups=video render
 AmbientCapabilities=CAP_SYS_ADMIN

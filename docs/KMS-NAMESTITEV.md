@@ -3,13 +3,13 @@
 KMS (kmsgrab) zajame sliko neposredno iz gonilnika DRM in jo brez kopije v pomnilnik da kodirniku VAAPI.
 Za to potrebuje CAP_SYS_ADMIN. To zmoznost ima SAMO majhen pomocnik `core/link_kms_pomocnik.py`, ki tece kot ozka storitev systemd (`DynamicUser`, brez korena, samo `CAP_SYS_ADMIN`). Glavni program Safeer Link ostane neprivilegiran in od pomocnika dobi le bralni konec cevi s pretokom H.264.
 
-Obstojecih namestitvenih skript ta dokument ne spreminja: spodaj so rocni koraki.
+Paket Safeer OS nese pomocnika in obe enoti, a ju ne vklopi. Spodaj je rocni vklop (sudo).
 
 ## Datoteke
 
 | Datoteka v repozitoriju | Namen |
 |---|---|
-| `core/link_kms_pomocnik.py` | pomocnik (samo standardna knjiznica). Enota ga zazene kot `/usr/bin/python3 -I /usr/lib/safeer/core/link_kms_pomocnik.py` |
+| `core/link_kms_pomocnik.py` | pomocnik (samo standardna knjiznica). Enota ga zazene kot `/usr/bin/python3 -I /usr/lib/safeer-os/core/link_kms_pomocnik.py` |
 | `packaging/systemd/safeer-kms.socket` | vticnik `/run/safeer/kms.sock` (`SocketMode=0666`: vsak lokalni proces se lahko poveze, pomocnik pa sam preveri SO_PEERCRED in aktivno sejo logind) |
 | `packaging/systemd/safeer-kms.service` | storitev: `DynamicUser=yes`, `SupplementaryGroups=video render`, `AmbientCapabilities=CAP_SYS_ADMIN` in `CapabilityBoundingSet=CAP_SYS_ADMIN`, filter sistemskih klicev, `ProtectHostname`, `ProtectClock`, `ProtectProc=invisible`, `PrivateIPC` |
 
@@ -28,17 +28,19 @@ Preverba ffmpeg:
     /usr/bin/ffmpeg -hide_banner -devices | grep kmsgrab
     /usr/bin/ffmpeg -hide_banner -encoders | grep h264_vaapi
 
-## Namestitev
+## Rocni vklop
 
-V korenu repozitorija:
+Paket ze namesti pomocnika v `/usr/lib/safeer-os/core/link_kms_pomocnik.py` in enoti v `/usr/lib/safeer-os/packaging/systemd/`. Sam ju ne vklopi. Lastnik ju na svojem prenosniku vklopi rocno (sudo):
 
-    sudo install -d -m 0755 /usr/lib/safeer/core
-    sudo install -m 0644 core/link_kms_pomocnik.py /usr/lib/safeer/core/link_kms_pomocnik.py
-    sudo install -m 0644 packaging/systemd/safeer-kms.socket packaging/systemd/safeer-kms.service /etc/systemd/system/
+    sudo install -m 644 /usr/lib/safeer-os/packaging/systemd/safeer-kms.{service,socket} /etc/systemd/system/
     sudo systemctl daemon-reload
     sudo systemctl enable --now safeer-kms.socket
 
-Omogocimo samo vticnik: storitev se zazene ob prvi povezavi (socket activation; `safeer-kms.service` nima razdelka `[Install]`). Ce paket enote namesti v `/usr/lib/systemd/system/`, uporabite tisto pot namesto `/etc/systemd/system/`.
+Omogocimo samo vticnik: storitev se zazene ob prvi povezavi (socket activation; `safeer-kms.service` nima razdelka `[Install]`).
+
+V `~/.config/safeer-control/control.json` dodajte `"zaslon_kms": true` in znova zazenite Safeer OS.
+
+Opozorilo: kmsgrab ne zajame kazalca miske. Zato Safeer zajem KMS izbere samo gledalcu, ki kazalec narise sam (zmoznost `kazalec`); drugim ostane x11grab s kazalcem v sliki. Dokler TV te zmoznosti ne oglasi, vklop KMS na TV nicesar ne spremeni.
 
 ## Preverba po namestitvi
 
@@ -60,24 +62,20 @@ Poskusni zajem in meritev (iz seje X, kot navaden uporabnik):
 - Ce orodje izpise `KMS zavrnjen`, razlog najdete v vrstici `SafeerZaslonCas dogodek=kms_zavrnjen ... razlog=...` na stderr (npr. `seja_wayland_(kms_samo_x11)`, `ffmpeg_koncal`).
 - Ce ffmpeg v storitvi pade zaradi filtra sistemskih klicev, je v dnevniku `SIGSYS` ali `Operation not permitted`. To preverite z `systemd-analyze syscall-filter`.
 
-## Vklop v programu: `Zaslon(kms=True)`
+## Vklop v programu
+
+Safeer Control ob zagonu nastavi `Zaslon.kms` iz kljuca `zaslon_kms` v `~/.config/safeer-control/control.json`. Privzeto je `false`. Po spremembi kljuca znova zazenite Safeer OS.
 
 `core/link_zaslon.py`, razred `Zaslon`:
-- konstruktor `Zaslon(tls_mapa=TLS_MAPA, ffmpeg=None, vklopljeno=False, kms=False)` shrani `self.kms = bool(kms)`. Privzeto je izklopljen, ker kmsgrab ne narise kazalca miske;
+- konstruktor `Zaslon(tls_mapa=TLS_MAPA, ffmpeg=None, vklopljeno=False, kms=False)` shrani `self.kms = bool(kms)`. Privzeto je izklopljen, ker kmsgrab ne zajame kazalca miske;
 - `zacni()` za vsako sejo prebere `self.kms` in uporabi KMS samo, ce hkrati velja: ni locenega zaslona za programe, obstaja naprava VAAPI, vticnik obstaja (`kms_na_voljo()`), prizgan je natanko en monitor (`kms_monitorji() == 1`) in `seja_aktivna() is True` (potrebuje `XDG_SESSION_ID` in `loginctl`).
-
-Vklopite torej tam, kjer Safeer Control ustvari Zaslon: `Zaslon(..., kms=True)`, ali pred naslednjo sejo nastavite `zaslon.kms = True`. Mesto ustvarjanja najdete z `grep -rn "Zaslon(" --include=*.py .`.
 
 Ob vsaki zavrnitvi (pomocnik ni namescen, Wayland, zajem ze tece, ffmpeg ne stece) Zaslon brez napake uporabi x11grab. Ob menjavi seje med zajemom preklopi na x11grab in tujega pretoka ne poslje.
 
-## Odstranitev
+## Izklop
 
-    sudo systemctl disable --now safeer-kms.socket safeer-kms.service
-    sudo rm /etc/systemd/system/safeer-kms.socket /etc/systemd/system/safeer-kms.service
-    sudo systemctl daemon-reload
-    sudo rm /usr/lib/safeer/core/link_kms_pomocnik.py     # samo ce je bil namescen rocno, kot zgoraj
+    sudo systemctl disable --now safeer-kms.socket
 
-Ce je datoteke namestil paket (preverite z `dpkg -S /usr/lib/safeer/core/link_kms_pomocnik.py` ali `rpm -qf ...`), je ne brisite rocno; enako velja za enoti, ce sta v `/usr/lib/systemd/system/`.
+V `~/.config/safeer-control/control.json` nastavite `"zaslon_kms": false` in znova zazenite Safeer OS.
 
-- `/run/safeer/kms.sock` izgine ob ustavitvi vticnika ali ob ponovnem zagonu.
-- Brez vticnika `kms_na_voljo()` vrne False in Zaslon uporablja samo x11grab. V programu ni treba spremeniti nicesar, `kms=True` lahko ostane.
+Datotek paketa ne brisite (`/usr/lib/safeer-os/core/link_kms_pomocnik.py`, enoti v `/usr/lib/safeer-os/packaging/systemd/`). `/run/safeer/kms.sock` izgine ob ustavitvi vticnika ali ob ponovnem zagonu. Brez vticnika `kms_na_voljo()` vrne False in Zaslon uporablja samo x11grab.
