@@ -33,3 +33,14 @@ class MeshPosiljatelj(unittest.TestCase):
         self.assertIsNotNone(prejeto)
         self.assertNotEqual(prejeto.get("sender_device"), "n-0123456789abcdef")
 
+    def test_sender_device_iz_kljuca_clana(self):
+        from core import link_krog
+        tv = prijava(self.a, "tv")
+        prijava(self.b, "pc")
+        ab, _ = povezi(self.a, self.b)
+        kljuc = link_krog.javni_kljuc_b64()
+        link_krog.krog().clan_za_id.side_effect = lambda i: {"kljuc": kljuc} if i == "pc" else None
+        self._route(ab, {"id": "x", "type": "chat.send", "sender": "pc", "sender_device": "n-0123456789abcdef",
+                         "payload": {"text": "zivjo"}})
+        self.assertEqual(tv.zadnje("chat.send").get("sender_device"), link_krog.id_iz_kljuca(kljuc))
+

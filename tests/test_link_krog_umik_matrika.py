@@ -141,6 +141,31 @@ class Matrika(unittest.TestCase):
         k.umakni(self.b.id, jaz)
         self.assertFalse(k.je_clan(self.b.id))
 
+    def test_preimenovanje_na_meji_pove_resnico(self):
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="X",
+                                            imenovano=link_krog.NAJVEC_CAS)}})
+        # Cas nad mejo bi ob ponovnem zagonu in pri sosedih izgubil prednost: preimenovanje se glasno zavrne.
+        self.assertFalse(k.preimenuj(self.b.id, "Novo", link_krog.NAJVEC_CAS + 0.001))
+        self.assertEqual(k.clani[self.b.id]["ime"], "X")
+
+    def test_umik_ob_nic_ne_pokvari_zapisa(self):
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0, "umaknil": "x"}}})
+        self.assertIn(self.b.id, self._znova(k).clani)
+
+    def test_potrjena_vrnitev_ob_casu_umika_odstrani_nadgrobnik(self):
+        zdaj = time.time()
+        k, jaz = self._krog(zdaj)
+        self.assertTrue(k.umakni(self.b.id, jaz))
+        t = k.umaknjen_ob(self.b.id)
+        k.zdruzi({"clani": {self.b.id: self._vnos(t, "drug")}}, preveri_podpise=True)
+        self.assertTrue(k.je_clan(self.b.id))
+        self.assertNotIn(self.b.id, k.umiki)
+        self.assertTrue(self._znova(k).je_clan(self.b.id))
+
     def _znova(self, k):
         """Krog po ponovnem zagonu (z diska)."""
         pot = os.path.join(self.mapa, "cikel.json")
