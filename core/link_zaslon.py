@@ -2115,8 +2115,8 @@ class Zaslon:
         self.tls_mapa = tls_mapa
         #: Uporabnik mora deljenje zaslona vklopiti v Safeer Controlu; privzeto je izklopljeno.
         self.vklopljeno = bool(vklopljeno)
-        #: Zajem prek KMS (privilegiran pomocnik). Privzeto izklopljen: kmsgrab ne narise
-        #: kazalca miske (x11grab ga z -draw_mouse 1), na namizju pa kazalca ne posljemo drugace.
+        #: Zajem prek KMS (privilegiran pomocnik). Privzeto izklopljen; tudi vklopljen velja samo za gledalca, ki
+        #: kazalec narise sam (kmsgrab kazalca ne zajame, glej izbiro v seji).
         self.kms = bool(kms)
         #: Klicatelj (Control) ga nastavi, da si izbiro zapomni in pokaze stanje v pladnju.
         self.ob_spremembi = None
@@ -2430,7 +2430,10 @@ class Zaslon:
         # aktivno sejo (straza med zajemom). Samo H.264: ali pomocnik zna HEVC, ni preverjeno. Pred zaklepom,
         # ker loginctl lahko traja do 3 s.
         # Pomocnik KMS okvirja (rob) ne zna: z robom x11grab.
-        if (self.kms and not rob and not na_drugem and not wayland and kodek_x11 == "h264" and vaapi_x11
+        # kmsgrab kazalca miske ne zajame: KMS samo gledalcu, ki kazalec narise sam (caps "kazalec", okvir 3);
+        # drugim x11grab s kazalcem v sliki, da kazalec na TV ne izgine.
+        if (self.kms and link_kazalec.ZMOZNOST in {str(z) for z in (zmoznosti or [])}
+                and not rob and not na_drugem and not wayland and kodek_x11 == "h264" and vaapi_x11
                 and tuple(odmik) == (0, 0) and kms_na_voljo() and kms_monitorji() == 1 and seja_aktivna() is True):
             kms = {"sirina": sirina, "visina": visina, "fps": int(k["fps"]), "kodek": "h264",
                    "qp": int(k["qp"])}

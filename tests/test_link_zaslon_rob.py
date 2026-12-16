@@ -221,7 +221,8 @@ class Seja(unittest.TestCase):
             self.assertIn("pad=", vf(po[0]))
 
     def test_brez_roba_odgovor_in_ukaz_kot_prej(self):
-        seja = self.z.zacni("tv")
+        # KMS samo gledalcu, ki kazalec narise sam (caps "kazalec").
+        seja = self.z.zacni("tv", zmoznosti=["kazalec"])
         self.assertNotIn("rob", seja)
         ukaz, kms = self.zajeto[-1][2], self.zajeto[-1][5]
         self.assertNotIn("pad=", " ".join(ukaz))
