@@ -84,6 +84,23 @@ class M2Vrnitev(_Krog):
         self.assertNotIn(self.jedro, self.k.umiki)
         self.assertEqual(link_dostop.zmoznosti(self.jedro), set("dpvz"))
 
+    def test_zastarel_umik_po_vrnitvi_prek_seznanitve(self):
+        """Prava pot: sredisce (ta naprava, clan kroga) napravo znova vpise z dodaj in vnos samo podpise."""
+        from core import link_krog
+        jaz = link_krog.id_iz_kljuca(link_krog.javni_kljuc_b64())
+        with mock.patch.object(link_krog.Krog, "_smo_mi", lambda s, i: i == jaz):
+            self.assertTrue(self.k.dodaj(jaz, link_krog.javni_kljuc_b64(), "Jaz", "linux", jaz, dodano=time.time() - 120))
+            link_dostop.nastavi_ozji_krog(self.jedro, "dpvz")
+            self.k.umakni(self.jedro, jaz)
+            ob = self.k.umiki[self.jedro]["umaknjeno"]
+            self.assertTrue(self.k.dodaj(self.jedro, self.kljuc, "Telefon", "android", jaz, dodano=ob + 1))
+            self.assertTrue(self.k._potrjen(self.k.clani[self.jedro]))
+            self.assertTrue(link_dostop.nastavi_ozji_krog(self.jedro, "pv"))
+            self.k.zdruzi({"umiki": {self.jedro: {"umaknjeno": ob, "umaknil": jaz}}})
+            self.assertNotIn(self.jedro, self.k.umiki)
+            self.assertTrue(self.k.je_clan(self.jedro))
+            self.assertEqual(link_dostop.zmoznosti(self.jedro), set("dpvz"))   # kot M2 zgoraj
+
     def test_vrnitev_iz_drugega_programa_vzame_samo_staro(self):
         """Drug program tega racunalnika (zastarel krog) obdela vrnitev pozneje: privolitev po umiku ostane."""
         ob = time.time() - 5
