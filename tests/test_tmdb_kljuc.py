@@ -395,3 +395,9 @@ def test_stran_odstrani_samo_za_shranjen_kljuc():
     izpisi(function () { return r; });
     """)
     assert izid == [True, False, False]
+
+
+def test_node_z_absolutno_potjo():
+    # Suricode main 0c78b77b: node po golem imenu je odvisen od PATH ob zagonu (zamenjan program).
+    src = Path(__file__).read_text(encoding="utf-8")
+    assert '["' + 'node", ' not in src
