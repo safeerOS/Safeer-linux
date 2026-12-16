@@ -1,0 +1,111 @@
+"""Umik clana kroga v vseh kombinacijah: cas vpisa, podpis vpisa, pot in ura naprave."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from core import link_kripto, link_krog
+
+
+class _Kljuc:
+    def __init__(self, mapa):
+        self.pem = os.path.join(mapa, "k%d.pem" % len(os.listdir(mapa)))
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.pem],
+                       check=True, capture_output=True)
+        der = subprocess.run(["openssl", "pkey", "-in", self.pem, "-pubout", "-outform", "DER"],
+                             check=True, capture_output=True).stdout
+        import base64
+        self.javni = base64.b64encode(der).decode("ascii")
+        self.id = link_krog.id_iz_kljuca(self.javni)
+
+    def podpisi(self, podatki):
+        import base64
+        return base64.b64encode(link_kripto.podpisi(self.pem, podatki)).decode("ascii")
+
+
+class Matrika(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mapa = tempfile.mkdtemp(prefix="safeer-matrika-")
+        cls.o = _Kljuc(cls.mapa)          # drug veljaven clan
+        cls.b = _Kljuc(cls.mapa)          # naprava, ki jo umikamo
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.mapa, ignore_errors=True)
+
+    def _krog(self, zdaj):
+        k = link_krog.Krog()
+        jaz = link_krog.id_iz_kljuca(link_krog.javni_kljuc_b64())
+        k.dodaj(jaz, link_krog.javni_kljuc_b64(), "Jaz", "linux", jaz, dodano=zdaj - 1000)
+        k.dodaj(self.o.id, self.o.javni, "O", "tv", jaz, dodano=zdaj - 900)
+        k.zdruzi({"clani": {self.b.id: {"kljuc": self.b.javni, "ime": "B", "platforma": "tv",
+                                        "dodano": zdaj - 800, "dodal": self.o.id}}})
+        return k, jaz
+
+    def _vnos(self, dodano, podpis):
+        v = {"kljuc": self.b.javni, "ime": "B", "platforma": "tv", "dodano": dodano}
+        podatki = lambda dodal: link_krog.podatki_clana(self.b.id, self.b.javni, "tv", dodano, dodal)  # noqa: E731
+        if podpis == "brez":
+            v["dodal"] = self.o.id
+        elif podpis == "ponarejen":
+            v["dodal"], v["podpis"] = "n-ffffffffffffffff", self.b.podpisi(podatki("n-ffffffffffffffff"))
+        elif podpis == "sam":
+            v["dodal"], v["podpis"] = self.b.id, self.b.podpisi(podatki(self.b.id))
+        else:
+            v["dodal"], v["podpis"] = self.o.id, self.o.podpisi(podatki(self.o.id))
+        return v
+
+    def test_matrika(self):
+        zdaj = time.time()
+        for dodano in (zdaj - 100, zdaj + 9 * 365 * 86400, 1e15):
+            for podpis in ("brez", "ponarejen", "sam", "drug"):
+                for pot in ("trust.update", "mesh.trust"):
+                    for ura in (1000.0, None):
+                        with self.subTest(dodano=dodano, podpis=podpis, pot=pot, ura=ura):
+                            self._celica(zdaj, dodano, podpis, pot, ura)
+
+    def _celica(self, zdaj, dodano, podpis, pot, ura):
+        k, jaz = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(dodano, podpis)}}, preveri_podpise=(pot == "mesh.trust"))
+        potrjen = podpis == "drug" and k.clani[self.b.id]["dodano"] == dodano
+
+        # Nalaganje z diska ne spremeni vpisa (tudi z uro 1970).
+        pot_d = os.path.join(self.mapa, "krog.json")
+        with open(pot_d, "w", encoding="utf-8") as d:
+            json.dump(k.json(), d)
+        ura_p = mock.patch.object(link_krog.time, "time", return_value=ura) if ura else mock.patch.object(
+            link_krog.time, "time", side_effect=time.time)
+        with ura_p:
+            k2 = link_krog.Krog(pot_d)
+        self.assertEqual(k2.clani[self.b.id]["dodano"], k.clani[self.b.id]["dodano"])
+
+        # Oddaljen podpisan umik (drug clan, zdaj) velja, razen za vpis, ki ga je potrdil drug clan in je novejsi
+        # (prava vrnitev - model zaupanja: clan, ki podpise vpis, ga lahko vrne).
+        k3, _ = self._krog(zdaj)
+        k3.zdruzi({"clani": {self.b.id: self._vnos(dodano, podpis)}}, preveri_podpise=(pot == "mesh.trust"))
+        ob = zdaj
+        umik = {"umaknjeno": ob, "umaknil": self.o.id,
+                "podpis": self.o.podpisi(link_krog.podatki_umika(self.b.id, ob, self.o.id))}
+        k3.zdruzi({"umiki": {self.b.id: umik}}, preveri_podpise=True)
+        if potrjen and dodano > ob:
+            self.assertTrue(k3.je_clan(self.b.id))
+        else:
+            self.assertFalse(k3.je_clan(self.b.id))
+
+        # Lokalni umik velja vedno in to tudi pove; ponovna seznanitev potem dela.
+        with ura_p:
+            self.assertTrue(k.umakni(self.b.id, jaz))
+        self.assertFalse(k.je_clan(self.b.id))
+        umaknjen = k.umaknjen_ob(self.b.id)
+        self.assertIsNotNone(umaknjen)
+        k.dodaj(self.b.id, self.b.javni, "B", "tv", jaz, dodano=max(time.time(), umaknjen + 0.001))
+        self.assertTrue(k.je_clan(self.b.id))
+
+
+if __name__ == "__main__":
+    unittest.main()
