@@ -3334,7 +3334,10 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             if idji is None:
                 self._napaka(401, "Naprava ni seznanjena.", "naprava_ni_seznanjena")
                 return
-            self._odgovori(200, {"left": bool(idji), "count": len(idji)})
+            if not idji:                          # naprava ostaja v krogu (umik zavrnjen); enako kot sredisce na Androidu
+                self._napaka(409, "Naprava ostaja v krogu zaupanja.", "umik_zavrnjen")
+                return
+            self._odgovori(200, {"left": True, "count": len(idji)})
             return
         if pot == "/cast/trust/enroll":
             telo = self._telo()
