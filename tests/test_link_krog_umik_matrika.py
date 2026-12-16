@@ -186,12 +186,13 @@ class Matrika(unittest.TestCase):
         """Nepotrjen vnos z istim kljucem sme potrjenemu vpisu prinesti novejse ime, a ne casa imena v prihodnosti."""
         zdaj = time.time()
         k, _ = self._krog(zdaj)
-        k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 800, "drug")}}, preveri_podpise=True)
-        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="Tuje", imenovano=link_krog.NAJVEC_CAS)}},
+        k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 700, "drug")}}, preveri_podpise=True)
+        self.assertTrue(k._potrjen(k.clani[self.b.id]))
+        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 700, "brez"), ime="Tuje", imenovano=link_krog.NAJVEC_CAS)}},
                  preveri_podpise=True)
         self.assertNotEqual(k.clani[self.b.id]["ime"], "Tuje")
         self.assertTrue(k.preimenuj(self.b.id, "Moje"))
-        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="Novo", imenovano=time.time() + 5)}},
+        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 700, "brez"), ime="Novo", imenovano=time.time() + 5)}},
                  preveri_podpise=True)
         self.assertEqual(k.clani[self.b.id]["ime"], "Novo")
 
