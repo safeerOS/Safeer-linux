@@ -182,6 +182,19 @@ class Matrika(unittest.TestCase):
         self.assertFalse(k.je_clan(self.b.id))
         self.assertLess(k.umaknjen_ob(self.b.id), zdaj + 3600)
 
+    def test_ime_potrjenega_vpisa_se_ne_zaklene(self):
+        """Nepotrjen vnos z istim kljucem sme potrjenemu vpisu prinesti novejse ime, a ne casa imena v prihodnosti."""
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 800, "drug")}}, preveri_podpise=True)
+        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="Tuje", imenovano=link_krog.NAJVEC_CAS)}},
+                 preveri_podpise=True)
+        self.assertNotEqual(k.clani[self.b.id]["ime"], "Tuje")
+        self.assertTrue(k.preimenuj(self.b.id, "Moje"))
+        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="Novo", imenovano=time.time() + 5)}},
+                 preveri_podpise=True)
+        self.assertEqual(k.clani[self.b.id]["ime"], "Novo")
+
     def test_odhod_pove_resnico(self):
         """Ce umik ne uspe (potrjen vpis na meji), odhod naprave tega ne javi kot uspeh."""
         from core import link_hub_streznik as lhs
