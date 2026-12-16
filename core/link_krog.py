@@ -659,7 +659,9 @@ class Krog:
                         # tudi privolitev po vrnitvi (pregled 17, M2). Vrnitev vedno podpise drug clan.
                         continue
                     # Novejsi `dodano`, ki ga ni potrdil drug clan, si je lahko naprava izbrala sama: umik velja.
-                    zdaj_clan["dodano"] = math.nextafter(ob, -math.inf)
+                    # Strogo pod umikom tudi po zapisu na 3 decimalke (Android, JsonLahki.stevilo): sama nextafter bi
+                    # se zaokrozila nazaj na cas umika in Android bi napravo ob nalaganju vrnil (pregled Grok link-1612).
+                    zdaj_clan["dodano"] = min(math.nextafter(ob, -math.inf), ob - 0.001)
                     spremenjeno = True
                 if obstojeci is None or obstojeci["umaknjeno"] < ob:
                     # `videno`: nasa ura ob prvem prejemu (ne gre v zapis kroga, glej umaknjen_videno).
@@ -679,6 +681,12 @@ class Krog:
                 if c.get("podpis"):
                     nov["podpis"] = str(c["podpis"])
                 obstojeci = self.clani.get(i)
+                if not lokalno and imenovano > time.time() + 86400:
+                    # Ime in cas imena nista v podpisu: cas v prihodnosti ne velja (sicer imena ne bi mogel nihce vec
+                    # spremeniti), ime ostane dosedanje.
+                    nov["imenovano"] = imenovano = 0.0
+                    if obstojeci is not None and obstojeci["kljuc"] == nov["kljuc"]:
+                        nov["ime"] = obstojeci["ime"]
                 umik = self.umiki.get(i)
                 # Tudi vpis, enak casu umika, je poskus vrnitve (sicer bi brez podpisa obveljal kot novejsi vpis).
                 vrnitev = umik is not None and dodano >= float(umik["umaknjeno"])

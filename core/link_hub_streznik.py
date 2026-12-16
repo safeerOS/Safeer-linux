@@ -1260,6 +1260,10 @@ class Hub:
                 except Exception:
                     pass
         self.objavi_naprave()
+        if device_id in ostali:
+            # Naprava z zetonom ostaja v krogu: odhod zavrnjen (kot Android). Zetoni, seje in povezave so ze odvzeti,
+            # zato se mora naprava seznaniti znova (enako kot doslej pri popolnoma zavrnjenem umiku).
+            return []
         return sorted(idji - ostali)
 
     def vstopnica_z_zetonom(self, zeton: str) -> Optional[dict]:
@@ -2372,6 +2376,9 @@ class Hub:
                     # Id soseda je lahko tudi id njegovega odjemalca (racunalnik), zato ga tu ne izlocamo.
                     if did == self.nas_id or not self._je_clan(did):
                         continue                  # ne za nas in ne za napravo zunaj kroga
+                    # Napravo pri drugem sosedu sme posredovati tudi ta sosed: ob enostranskem izpadu neposredne poti je
+                    # to edina pot (test_izpad_neposredne_pot_prek_vmesnega). Ponaredka od posredovanja brez podpisa
+                    # sporocila (E2E) ni mogoce lociti - odprto (pregled Grok link-1612, enako Android).
                     if not (pot is not None and not pot.sosed and pot.povezava is not None):
                         njegove.add(did)
             # Sosed sme govoriti samo v imenu naprav, ki so prijavljene pri njem (ali v svojem).

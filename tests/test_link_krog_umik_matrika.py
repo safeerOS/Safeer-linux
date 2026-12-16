@@ -148,7 +148,7 @@ class Matrika(unittest.TestCase):
         zdaj = time.time()
         k, _ = self._krog(zdaj)
         k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="X",
-                                            imenovano=link_krog.NAJVEC_CAS)}})
+                                            imenovano=link_krog.NAJVEC_CAS)}}, lokalno=True)   # z diska; od drugih ne pride vec
         # Cas nad mejo bi ob ponovnem zagonu in pri sosedih izgubil prednost: preimenovanje se glasno zavrne.
         self.assertFalse(k.preimenuj(self.b.id, "Novo", link_krog.NAJVEC_CAS + 0.001))
         self.assertEqual(k.clani[self.b.id]["ime"], "X")
@@ -258,6 +258,58 @@ class Matrika(unittest.TestCase):
                     dodano = max(time.time(), k.umaknjen_ob(self.b.id) + 0.001)
                     self.assertTrue(k.dodaj(self.b.id, self.b.javni, "B", "tv", jaz, dodano=dodano))
                 self.assertTrue(k.umakni(self.b.id, jaz))
+
+    @staticmethod
+    def _na_tri_decimalke(o):
+        """Zapis kot na Androidu (JsonLahki.stevilo: casi na 3 decimalke)."""
+        if isinstance(o, dict):
+            return {k: (float("%.3f" % v) if k in ("dodano", "umaknjeno", "imenovano") and isinstance(v, float)
+                        else Matrika._na_tri_decimalke(v)) for k, v in o.items()}
+        return o
+
+    def test_umik_nepotrjenega_prezivi_zapis_na_tri_decimalke(self):
+        """Nepotrjen vpis nad polovico meje: po umiku in zapisu na 3 decimalke (Android) naprava ostane umaknjena."""
+        zdaj = time.time()
+        for zacetek in (6e11, link_krog.NAJVEC_CAS - 0.0005):
+            with self.subTest(zacetek=zacetek):
+                k, jaz = self._krog(zdaj)
+                k.zdruzi({"clani": {self.b.id: self._vnos(zacetek, "brez")}}, preveri_podpise=True)
+                dalec, _ = self._krog(zdaj)
+                dalec.zdruzi(k.json())
+                self.assertTrue(k.umakni(self.b.id, jaz))
+                dalec.zdruzi(k.json(), preveri_podpise=True)
+                for krog in (k, dalec):
+                    self.assertFalse(krog.je_clan(self.b.id))
+                    zapis = self._na_tri_decimalke(krog.json())
+                    c, u = zapis["clani"].get(self.b.id), zapis["umiki"][self.b.id]
+                    # Android ob nalaganju (zdruzi brez varujUmike) vrne clana, ce dodano >= umaknjeno.
+                    self.assertTrue(c is None or c["dodano"] < u["umaknjeno"], (c, u))
+
+    def test_ime_podpisanega_vnosa_se_ne_zaklene(self):
+        """Veljavno podpisan vnos z istim casom ne prinese casa imena v prihodnosti (ime ni v podpisu)."""
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 700, "drug")}}, preveri_podpise=True)
+        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 700, "drug"), ime="Tuje", imenovano=link_krog.NAJVEC_CAS)}},
+                 preveri_podpise=True)
+        self.assertNotEqual(k.clani[self.b.id]["ime"], "Tuje")
+        self.assertTrue(k.preimenuj(self.b.id, "Moje"))
+
+    def test_odhod_z_aliasom_na_meji_pove_resnico(self):
+        """Ce naprava z zetonom ostane v krogu, je odhod zavrnjen, tudi ce je odsel njen alias (enako kot Android)."""
+        from core import link_hub_streznik as lhs
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        alias = self.b.id + "-os"
+        dodano = link_krog.NAJVEC_CAS - 0.0005
+        podatki = link_krog.podatki_clana(alias, self.b.javni, "tv", dodano, self.o.id)
+        k.zdruzi({"clani": {alias: {"kljuc": self.b.javni, "ime": "B", "platforma": "tv", "dodano": dodano,
+                                    "dodal": self.o.id, "podpis": self.o.podpisi(podatki)}}}, preveri_podpise=True)
+        self.assertTrue(k.je_clan(alias) and k.je_clan(self.b.id))
+        hub = lhs.Hub(odtis="aa" * 32, nas_id="hub-a")
+        with mock.patch.object(lhs.link_krog, "krog", return_value=k), \
+                mock.patch.object(lhs.Hub, "naprava_zetona", return_value=(alias,)):
+            self.assertEqual(hub.odidi("z"), [])
 
 
 if __name__ == "__main__":
