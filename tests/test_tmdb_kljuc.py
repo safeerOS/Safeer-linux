@@ -75,7 +75,7 @@ def test_brez_kljuca_ni_zahteve(mc, omrezje):
     assert mc.watch_regions("sl") == {"regions": []}
     assert mc._tmdb_catalog({}, "", "film", "", 1) == ([], 1)
     assert omrezje.naslovi == [], "brez kljuca ne sme biti nobene zahteve"
-    assert mc.tmdb_stanje() == {"nastavljen": False, "okolje": False}
+    assert mc.tmdb_stanje() == {"nastavljen": False, "okolje": False, "shranjen": False}
 
 
 def test_shrani_preveri_enkrat_in_zapise_0600(mc, omrezje):
@@ -85,7 +85,7 @@ def test_shrani_preveri_enkrat_in_zapise_0600(mc, omrezje):
     assert LAZEN not in json.dumps(r), "kljuc se ne vrne strani"
     dat = Path(mc.config_dir) / "tmdb-kljuc.json"
     assert stat.S_IMODE(dat.stat().st_mode) == 0o600
-    assert mc.tmdb_stanje() == {"nastavljen": True, "okolje": False}
+    assert mc.tmdb_stanje() == {"nastavljen": True, "okolje": False, "shranjen": True}
     assert mc.tmdb_kljuc() == LAZEN
     mc._tmdb("/movie/popular")
     assert "api_key=" + LAZEN in omrezje.naslovi[-1]
@@ -133,11 +133,33 @@ def test_okolje_ima_prednost(mc, omrezje, monkeypatch):
     mc.tmdb_shrani(LAZEN)
     monkeypatch.setenv("SAFEER_TMDB_API_KEY", DRUGI_LAZEN)
     assert mc.tmdb_kljuc() == DRUGI_LAZEN
-    assert mc.tmdb_stanje() == {"nastavljen": True, "okolje": True}
+    assert mc.tmdb_stanje() == {"nastavljen": True, "okolje": True, "shranjen": True}
     mc.tmdb_odstrani()
     assert mc.tmdb_kljuc() == DRUGI_LAZEN               # okolje ostane, shranjenega ni vec
     monkeypatch.delenv("SAFEER_TMDB_API_KEY")
     assert mc.tmdb_kljuc() == ""
+
+
+def test_odstrani_samo_kljuc_iz_okolja_ne_trdi_odstranjen(mc, omrezje, monkeypatch):
+    # Pregled agy 1.0.142 (6b): brez shranjenega kljuca je Odstrani izpisal »odstranjen«, kljuc iz okolja pa je ostal.
+    monkeypatch.setenv("SAFEER_TMDB_API_KEY", DRUGI_LAZEN)
+    spremembe = []
+    monkeypatch.setattr(mc, "_tmdb_spremenjen", lambda: spremembe.append(1))
+    r = mc.tmdb_odstrani()
+    assert r["ok"] is False and r["koda"] == "okolje"
+    assert r["stanje"] == {"nastavljen": True, "okolje": True, "shranjen": False}
+    assert mc.tmdb_kljuc() == DRUGI_LAZEN and spremembe == []
+
+
+def test_odstrani_shranjenega_ob_okolju_pove_da_okolje_ostane(mc, omrezje, monkeypatch):
+    mc.tmdb_shrani(LAZEN)
+    monkeypatch.setenv("SAFEER_TMDB_API_KEY", DRUGI_LAZEN)
+    spremembe = []
+    monkeypatch.setattr(mc, "_tmdb_spremenjen", lambda: spremembe.append(1))
+    r = mc.tmdb_odstrani()
+    assert r["ok"] is True and r["koda"] == "odstranjen_okolje"
+    assert r["stanje"] == {"nastavljen": True, "okolje": True, "shranjen": False}
+    assert spremembe == [], "veljavni kljuc (iz okolja) se ni spremenil: pogledi kataloga ostanejo"
 
 
 @pytest.mark.parametrize("sprememba", ["odstrani", "shrani"])
@@ -170,7 +192,7 @@ def test_most_vrne_samo_kode(tmp_path, monkeypatch):
     t = threading.Thread(target=lambda: izid.update(v=kat.izvedi("mediaTmdbKljuc", ["stanje"])))
     t.start()
     t.join(10)
-    assert izid["v"]["stanje"] == {"nastavljen": False, "okolje": False}
+    assert izid["v"]["stanje"] == {"nastavljen": False, "okolje": False, "shranjen": False}
     monkeypatch.setattr(os_media, "odpri_varno", Omrezje(RuntimeError("v izjemi je kljuc " + LAZEN)))
     r = kat.izvedi("mediaTmdbKljuc", ["shrani", LAZEN])
     assert r["ok"] is False and LAZEN not in json.dumps(r)
@@ -191,7 +213,8 @@ def _besedila(jezik):
 def test_besedila_v_vseh_jezikih():
     sl = _besedila("sl")
     for k in ("tmdbNavodilo", "tmdbPreveri", "tmdbOdstrani", "tmdbNastavljen", "tmdbNiNastavljen", "tmdbNamig",
-              "tmdbKoda_shranjen", "tmdbKoda_n_oblika", "tmdbKoda_ne_velja", "tmdbKoda_omrezje", "tmdbKoda_napaka"):
+              "tmdbKoda_shranjen", "tmdbKoda_n_oblika", "tmdbKoda_ne_velja", "tmdbKoda_omrezje", "tmdbKoda_napaka",
+              "tmdbKoda_okolje", "tmdbKoda_odstranjen_okolje"):
         assert k in sl, k
     assert sl["tmdbNamig"] == "Za plakate in opise vnesi svoj ključ TMDB v Nastavitvah"
     for j in JEZIKI[1:]:
@@ -361,3 +384,14 @@ def test_osvezitev_v_ozadju_pred_spremembo_kljuca_se_ne_shrani(mc, omrezje):
         threading.Event().wait(0.02)
     with mc._predpomnilnik_lock:
         assert mc._nalozi_predpomnilnik()["katalog"] == {}
+
+
+def test_stran_odstrani_samo_za_shranjen_kljuc():
+    izid = _stran(r"""
+    var r = [];
+    tmdbNarisi({ nastavljen: true, okolje: true, shranjen: false }); r.push($("tmdbOdstrani").disabled);
+    tmdbNarisi({ nastavljen: true, okolje: true, shranjen: true }); r.push($("tmdbOdstrani").disabled);
+    tmdbNarisi({ nastavljen: true, okolje: false, shranjen: true }); r.push($("tmdbOdstrani").disabled);
+    izpisi(function () { return r; });
+    """)
+    assert izid == [True, False, False]
