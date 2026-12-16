@@ -166,6 +166,19 @@ class Matrika(unittest.TestCase):
         self.assertNotIn(self.b.id, k.umiki)
         self.assertTrue(self._znova(k).je_clan(self.b.id))
 
+    def test_odhod_naprave_jo_umakne(self):
+        """Naprava, ki sama zapusti Link, je umaknjena tudi z nepotrjenim casom vpisa na meji."""
+        from core import link_hub_streznik as lhs
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(link_krog.NAJVEC_CAS - 0.0005, "brez")}})
+        hub = lhs.Hub(odtis="aa" * 32, nas_id="hub-a")
+        with mock.patch.object(lhs.link_krog, "krog", return_value=k), \
+                mock.patch.object(lhs.Hub, "naprava_zetona", return_value=(self.b.id,)):
+            self.assertEqual(hub.odidi("z"), [self.b.id])
+        self.assertFalse(k.je_clan(self.b.id))
+        self.assertLess(k.umaknjen_ob(self.b.id), zdaj + 3600)
+
     def _znova(self, k):
         """Krog po ponovnem zagonu (z diska)."""
         pot = os.path.join(self.mapa, "cikel.json")
