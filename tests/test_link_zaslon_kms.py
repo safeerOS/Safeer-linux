@@ -288,12 +288,15 @@ def test_kms2_menjava_monitorja_stari_pretok_se_izprazni(okolje):
 # --- KMS-8: pri KMS je zig slike izrecno None ---------------------------------------------------
 
 class _Vticnica:
-    def __init__(self, vrstica: bytes) -> None:
+    def __init__(self, vrstica: bytes, napaka=None) -> None:
         self.klici = []
         self._vhod = io.BytesIO(vrstica)
+        self._napaka = napaka
 
     def sendall(self, b):
         self.klici.append(bytes(b))
+        if self._napaka is not None:
+            raise self._napaka
 
     def recv(self, n):
         return self._vhod.read(n)
@@ -371,3 +374,109 @@ def test_kms8_na_kms_brez_ziga_slike_izrecno(monkeypatch):
     z._streci(posluh, _Ctx(), ["nic"], 1, None, dict(ZAHTEVA), ":0")
     assert videno == [None]
     assert json.loads(v.klici[0].decode("utf-8"))["zig"] == lz.ZIG_GLAVA     # glava nespremenjena
+
+
+# --- au v glavi: odloci se sele, ko vemo, ali KMS res tece (izdaja 1.0.143) -------------------
+
+class _MirnaSlika:
+    """Lazen proces slike: terminate stejemo, ostalo pa seja ob koncu potrebuje (poll, wait, kill)."""
+
+    def __init__(self) -> None:
+        self.terminirani = 0
+        self.idr_na_zahtevo = True
+
+    def poll(self):
+        return 0
+
+    def terminate(self):
+        self.terminirani += 1
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def _strezi_glavo(monkeypatch, slika_kms, vticnica=None, odpri_sliko=None):
+    """Isti najmanjsi _streci kot test_kms8: brez ffmpeg, prvi sendall je glava toka."""
+    z = lz.Zaslon()
+    z._zeton = "zeton"
+    z._slika = {"width": 1920, "height": 1080, "fps": 60}
+    z._kodek = "h264"
+    z._zakasnitev_slike = 13.5
+
+    class _Vnos:
+        mozno = False
+
+        def sprosti_vse(self):
+            pass
+
+    class _Plosek:
+        def mozno(self):
+            return False
+
+        def zapri(self):
+            pass
+
+    class _Posluh:
+        def __init__(self, v):
+            self.v = v
+
+        def shutdown(self, how):
+            pass
+
+        def close(self):
+            pass
+
+    class _Ctx:
+        def wrap_socket(self, s, server_side):
+            return s
+
+    z._vnos, z._plosek = _Vnos(), _Plosek()
+    v = vticnica or _Vticnica(b"SAFEER-ZASLON zeton\n")
+    monkeypatch.setattr(lz, "slika_kms", slika_kms)
+    monkeypatch.setattr(lz, "strazi_kms", lambda *a, **k: False)
+    monkeypatch.setattr(lz.Zaslon, "_crpaj", lambda self, proces, vrsta, odjemalec, kos, *a, **k: None)
+    if odpri_sliko is not None:
+        monkeypatch.setattr(lz, "odpri_sliko", odpri_sliko)
+    posluh = _Posluh(v)
+    z._seja_st, z._posluh = 1, posluh
+    z._naprava, z.dostop = "tv", lambda naprava: True
+    z._sprejmi = lambda p, c, seja=None: (v, None)
+    z._streci(posluh, _Ctx(), ["nic"], 1, None, dict(ZAHTEVA), ":0")
+    return v
+
+
+def _glava(vticnica) -> dict:
+    return json.loads(vticnica.klici[0].decode("utf-8"))
+
+
+def test_kms_zavrnjen_glava_h264_ima_au(monkeypatch):
+    # Brez popravka pade: glava je sla ven, se preden je slika_kms vrnila None, zato "au" ni bilo.
+    klicano = []
+
+    def zavrni(zahteva, seja=0):
+        klicano.append(seja)
+        return None
+
+    v = _strezi_glavo(monkeypatch, zavrni, odpri_sliko=lambda zazeni, kms, seja=0: (_MirnaSlika(), False))
+    glava = _glava(v)
+    assert klicano == [1]
+    assert glava["kodek"] == "h264"
+    assert glava["au"] is True
+
+
+def test_kms_tece_glava_brez_au(monkeypatch):
+    v = _strezi_glavo(monkeypatch, lambda zahteva, seja=0: _MirnaSlika())
+    glava = _glava(v)
+    assert glava["kodek"] == "h264"
+    assert "au" not in glava
+
+
+def test_sendall_glave_ustavi_odprt_kms(monkeypatch):
+    slika = _MirnaSlika()
+    v = _Vticnica(b"SAFEER-ZASLON zeton\n", napaka=OSError("glava"))
+    _strezi_glavo(monkeypatch, lambda zahteva, seja=0: slika, vticnica=v)
+    assert v.klici and v.klici[0].startswith(b"{")
+    assert slika.terminirani == 1

@@ -782,4 +782,5 @@ def test_glava_seje_rece_au():
     """Seja doda "au" v glavo (ne glava_toka: ta ostane bajt za bajtom za stare televizorje)."""
     import inspect
     vir = inspect.getsource(lz)
-    assert 'if cele_slike(kodek_seje, kms):\n                glava["au"] = True' in vir
+    # "au" po dejanskem zajemu (KMS zavrnjen -> x11grab, cele slike); vedenje preverja tests/test_link_zaslon_kms.py.
+    assert 'if cele_slike(kodek_seje, kms_slika is not None):\n                glava["au"] = True' in vir

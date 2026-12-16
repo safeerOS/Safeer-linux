@@ -2729,6 +2729,9 @@ class Zaslon:
         omejevalnik = self._kljucni
         konec_prevzete = None
         slika = zvok = None
+        # Odprt KMS, ki se ni vpisal v self._proces. Finally ga ustavi, ce seja pade prej:
+        # pomocnik dovoli en zajem naenkrat in bi sicer ostal zaseden.
+        kms_slika = None
         meritve = None
         #: Konec seje za niti utripa in meritev (finally ga nastavi).
         konec_seje = threading.Event()
@@ -2813,7 +2816,14 @@ class Zaslon:
             # Krog ostrine (25. 10. 2026): barve slike, brezizgubno, kazalec kot podatek in profil (gledalec ga pokaze
             # v vrstici, npr. »LAN · 1 Gb/s · neposredno · 2560×1440 · 60 fps«). Starejsi gledalci polja preskocijo.
             glava["barve"] = barve
-            if cele_slike(kodek_seje, kms):
+            # Zajem KMS (do nekaj s) odpremo pred glavo in zunaj kljucavnice. "au" sme reci samo, ko vemo,
+            # ali KMS res tece: ce pomocnik zavrne (slika_kms vrne None), seja gre na x11grab in reze na
+            # cele slike. Znana meja: preklop KMS -> x11grab med sejo (strazi_kms) ostane brez "au"
+            # (glava je ze poslana, _crpaj tece po kosih). x11grab po preklopu uporablja isti ukaz VAAPI
+            # (ena rezina), zato slika ostane cela.
+            _cas("pred_popen_slika", seja)
+            kms_slika = slika_kms(kms, seja) if kms else None
+            if cele_slike(kodek_seje, kms_slika is not None):
                 glava["au"] = True
             if barve == "rgb":
                 glava["brezizgubno"] = True
@@ -2854,13 +2864,11 @@ class Zaslon:
                     nit.start()
                     niti_izpisa.append(nit)
                 return p
-            # Zajem KMS prek pomocnika (do nekaj s) odpremo zunaj kljucavnice; ob vsaki zavrnitvi ostane x11grab kot prej.
-            _cas("pred_popen_slika", seja)
-            kms_slika = slika_kms(kms, seja) if kms else None
             with self._kljucavnica:
                 if self._seja_st != seja or self._posluh is not posluh:
                     if kms_slika is not None:
                         kms_slika.terminate()
+                    kms_slika = None
                     return                  # medtem ustavljeno ali pa se je zacela nova seja
                 # Zajem zazenemo pod kljucem in ga takoj vpisemo: ustavi() ga tako vedno najde.
                 if kms_slika is not None:
@@ -2875,6 +2883,8 @@ class Zaslon:
                 zacetek_zajema = time.monotonic()
                 nit_izpisa = niti_izpisa[0] if niti_izpisa else None
                 self._proces = slika
+                # Vpisano: konec seje pospravi self._proces. Varovalka v finally tega ne ustavi se enkrat.
+                kms_slika = None
                 self._odjemalec = odjemalec
                 self._povezan = True
                 self._kodek = kodek_seje
@@ -2949,6 +2959,9 @@ class Zaslon:
         except (OSError, ssl.SSLError, ValueError):
             pass
         finally:
+            # Izjema po odprtju in pred vpisom (npr. sendall glave): pomocnik bi sicer ostal zaseden.
+            if kms_slika is not None and self._proces is not kms_slika:
+                kms_slika.terminate()
             konec_seje.set()                # niti utripa in meritev nehajo
             budnost.POKROV.sprosti("zaslon-%d" % seja)     # kljucavnica se sprosti; Safeer ne uspava sam
             if omejevalnik.sprejetih or omejevalnik.zavrnjenih:
