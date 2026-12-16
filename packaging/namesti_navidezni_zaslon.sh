@@ -27,7 +27,35 @@ After=systemd-modules-load.service
 ConditionPathExists=/sys/devices/evdi/add
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'u=$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null); test -n \"$u\" && chown $u:video /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
+# Samo preverjeno ime (crke, stevke, _ . -) v narekovajih: datoteka ne sme vstaviti zastavic ali vec argumentov v chown.
+ExecStart=/bin/sh -c 'u=$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null); case \"$u\" in \"\"|-*|*[!a-z0-9_.-]*) exit 0;; esac; chown \"$u\":video /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
+# Utrditev: root samo s CAP_CHOWN (chown) in CAP_FOWNER (chmod po chown datoteke, ki ni vec rootova).
+# /sys mora ostati zapisljiv, zato brez ProtectKernelTunables; ProtectSystem=strict /sys pusti pri miru.
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
 [Install]
 WantedBy=multi-user.target
 UNIT
