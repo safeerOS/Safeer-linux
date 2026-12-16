@@ -701,7 +701,8 @@ class Krog:
                         and self._potrjen(obstojeci) and not self._potrjen(nov)):
                     # Nepotrjen vnos ne zamenja vpisa, ki ga je potrdil drug clan (sicer bi izgubil potrditev in ga
                     # bi star umik znova umaknil); ime pride po svoji poti.
-                    if imenovano > obstojeci.get("imenovano", 0.0) and nov["ime"]:
+                    # Kot zdruzi_imena: cas imena ne sme biti v prihodnosti (sicer ga lastnik ne bi mogel vec spremeniti).
+                    if obstojeci.get("imenovano", 0.0) < imenovano <= time.time() + 86400 and nov["ime"]:
                         obstojeci["ime"], obstojeci["imenovano"] = nov["ime"], imenovano
                         spremenjeno = True
                     continue
