@@ -167,3 +167,20 @@ class IzvorMeje(Izvor):
             self.a._zadnji_relay["hub-b"]["tel"] = vnos
         self.a.obdelaj(self.a._sosedje["hub-b"], _route("tv", msg, izvor))
         self.assertEqual(len(tv.vrste("share.text")), 1)
+
+    def test_vmesno_sredisce_ne_steje_nonce_soseda(self):
+        """Uskladitev z Androidom (16. 12. 2026): nonce se porabi samo za izvor drugega sredisca (izvor.hub != sosed).
+        Gost promet soseda prek vmesnega skoka ne sme napolniti kvote in ustaviti posredovanja."""
+        prijava(self.a, "tv")
+        prijava(self.b, "pc")
+        tel = prijava(self.c, "tel")
+        povezi(self.a, self.b)
+        povezi(self.b, self.c)
+        zdaj = time.time()
+        with self.b._zaklep:
+            for i in range(lhs.IZVOR_NONCE_NAJVEC):
+                self.b._izvor_nonce[("hub-a", "%016x" % i)] = zdaj
+        msg = json.dumps({"type": "share.text", "sender": "tv", "target": "tel"})
+        self.b.obdelaj(self.b._sosedje["hub-a"], _route("tel", msg, self._izvor("hub-a", "hub-a", "tv", "tel", msg,
+                                                                                   nonce="aaaaaaaaaaaaaaab"), relay=True))
+        self.assertEqual(len(tel.vrste("share.text")), 1)

@@ -1416,9 +1416,10 @@ class Hub:
             return None                           # brez kljuca: nepodpisano (sosed sprejme samo nase neposredne naprave)
         return {"hub": self.nas_id, "ts": ts, "nonce": nonce, "podpis": podpis} if podpis else None
 
-    def _izvor_velja(self, izvor, posiljatelj: str, cilj: str, msg: str) -> bool:
+    def _izvor_velja(self, izvor, posiljatelj: str, cilj: str, msg: str, porabi: bool = True) -> bool:
         """Podpis izvora velja (kljuc sredisca iz kroga), cas je v oknu in nonce se ni bil viden. Klici ga sele
-        po vseh ostalih preverbah: veljaven podpis porabi nonce."""
+        po vseh ostalih preverbah: veljaven podpis porabi nonce. `porabi=False` (vmesni skok, izvor = sosed sam):
+        brez stetja - gost promet soseda bi napolnil kvoto; ponovitev ustavi koncno sredisce (enako Android)."""
         if not isinstance(izvor, dict) or not posiljatelj or "\n" in posiljatelj + cilj:
             return False
         hub, nonce, podpis = str(izvor.get("hub") or ""), str(izvor.get("nonce") or ""), str(izvor.get("podpis") or "")
@@ -1438,6 +1439,8 @@ class Hub:
             kljuc = ""
         if not kljuc or not link_krog.preveri_podpis(kljuc, podatki_izvora(hub, posiljatelj, cilj, ts, nonce, msg), podpis):
             return False
+        if not porabi:
+            return True
         with self._zaklep:
             for k in [k for k, t in self._izvor_nonce.items() if zdaj - t > IZVOR_NONCE_S]:
                 del self._izvor_nonce[k]
@@ -2440,7 +2443,7 @@ class Hub:
                 # Vmesni skok: izvor mora biti sosed, ki prosi, s veljavnim podpisom; msg in izvor gresta naprej
                 # nespremenjena (sender_device izracuna koncno sredisce).
                 if not isinstance(izvor, dict) or str(izvor.get("hub") or "") != sosed_id \
-                        or not self._izvor_velja(izvor, posiljatelj, cilj, msg):
+                        or not self._izvor_velja(izvor, posiljatelj, cilj, msg, porabi=False):
                     return None
                 try:
                     n.povezava.poslji(msg, izvor=izvor)
