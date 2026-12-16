@@ -1237,11 +1237,15 @@ class Hub:
                 if n is not None and n.povezava is not None:
                     povezave.append(n.povezava)
                     n.povezava = None
+        ostali = set()
         for i in idji:
             if i == self.nas_id:
                 continue
             # Krog.umakni sam poskrbi, da je umik novejsi od vpisa (potrjen vpis) ali vpis spusti pod umik (nepotrjen).
-            krog.umakni(i, device_id, self.ura())
+            if krog.clan(i) is not None and not krog.umakni(i, device_id, self.ura()):
+                ostali.add(i)                     # se vedno clan: ne javimo kot odsel
+        if ostali:
+            logging.getLogger("safeer.link").warning("Odhod: %d naprav ostaja v krogu (umik zavrnjen).", len(ostali))
         for p in povezave:
             try:
                 p.zapri(1000, "naprava je zapustila Safeer Link")
@@ -1256,7 +1260,7 @@ class Hub:
                 except Exception:
                     pass
         self.objavi_naprave()
-        return sorted(idji)
+        return sorted(idji - ostali)
 
     def vstopnica_z_zetonom(self, zeton: str) -> Optional[dict]:
         n = self._zapis_zetona(zeton)
@@ -3330,7 +3334,7 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             if idji is None:
                 self._napaka(401, "Naprava ni seznanjena.", "naprava_ni_seznanjena")
                 return
-            self._odgovori(200, {"left": True, "count": len(idji)})
+            self._odgovori(200, {"left": bool(idji), "count": len(idji)})
             return
         if pot == "/cast/trust/enroll":
             telo = self._telo()
