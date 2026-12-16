@@ -3502,6 +3502,9 @@ class Zaslon:
             print("[zaslon] kazalec:", e, flush=True)
             return
         sprememba = link_kazalec.Sprememba()
+        poslanih = 0
+        # Diagnostika poti kazalca kot podatka (TV 30. 11. 2026 ni prejel nobenega sporocila): zagon in stevilo.
+        print("[zaslon] kazalec: nit tece (display %s, odmik %s)" % (display, odmik), flush=True)
         # Stalni takt po monotonicni uri: ce sendall traja dlje od RAZMIK_S, takoj preberemo svez polozaj brez dodatnih 8 ms.
         naslednji = time.monotonic()
         try:
@@ -3524,8 +3527,10 @@ class Zaslon:
                 if sporocilo is not None:
                     if not self._obvesti(odjemalec, sporocilo, prednost=True):
                         break
+                    poslanih += 1
         finally:
             kazalec.zapri()
+            print("[zaslon] kazalec: konec, poslanih sporocil %d" % poslanih, flush=True)
 
     def _obvesti(self, odjemalec, podatki: dict, prednost: bool = False) -> bool:
         """Obvestilo televizorju po isti povezavi kot slika (okvir izbire, kazalec za povecavo ...)."""
