@@ -529,6 +529,8 @@ class Krog:
         """Uporabnik je napravo poimenoval: samo ime in cas imena, dodano ostane (preimenovanje ne obudi umaknjene)."""
         cisto = (ime or "").strip()[:64]
         ob = time.time() if ob is None else ob
+        if _cas(ob) is None:
+            return False                          # nad mejo bi ime ob ponovnem zagonu in pri sosedih izgubilo prednost
         with self._zaklep:
             c = self.clani.get(device_id)
             if (not cisto or not c or not self._veljaven(c) or ob <= c.get("imenovano", 0.0)
@@ -639,7 +641,7 @@ class Krog:
                 if not isinstance(u, dict):
                     continue
                 ob = _cas(u.get("umaknjeno"))
-                if ob is None:
+                if ob is None or ob <= 0.0:
                     continue
                 umaknil = str(u.get("umaknil") or "")
                 podpis = str(u.get("podpis") or "")
@@ -719,7 +721,7 @@ class Krog:
                     spremenjeno = True
             for i in list(self.umiki):
                 c = self.clani.get(i)
-                if c and c["dodano"] > self.umiki[i]["umaknjeno"]:
+                if c and c["dodano"] >= self.umiki[i]["umaknjeno"]:
                     umaknjeno = float(self.umiki[i]["umaknjeno"])
                     del self.umiki[i]
                     spremenjeno = True
