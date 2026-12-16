@@ -2100,8 +2100,8 @@ class Hub:
             if len(did) > NAJVEC_IMENA:
                 continue
             # Cez mejo Huba gredo samo clani kroga (sosed ne more pripeljati tujca) in nikoli mi sami.
-            if did and did != self.nas_id and did not in self._sosedje and self._je_clan(did):
-                novi[did] = z                     # ne id drugega soseda (sosed bi govoril v njegovem imenu)
+            if did and did != self.nas_id and self._je_clan(did):
+                novi[did] = z
         self._stik(list(novi))
         dodani = []
         gostitelj = _gostitelj_soseda(povezava)
@@ -2364,8 +2364,9 @@ class Hub:
                 njegove = set(self._sosed_naprave.get(sosed_id, set()))
                 for did in self._zadnji_relay.get(sosed_id, {}):
                     pot = self._naprave.get(did)
-                    if did == self.nas_id or did in self._sosedje or not self._je_clan(did):
-                        continue                  # ne za nas, ne za drugega soseda, ne za napravo zunaj kroga
+                    # Id soseda je lahko tudi id njegovega odjemalca (racunalnik), zato ga tu ne izlocamo.
+                    if did == self.nas_id or not self._je_clan(did):
+                        continue                  # ne za nas in ne za napravo zunaj kroga
                     if not (pot is not None and not pot.sosed and pot.povezava is not None):
                         njegove.add(did)
             # Sosed sme govoriti samo v imenu naprav, ki so prijavljene pri njem (ali v svojem).

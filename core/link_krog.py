@@ -510,11 +510,12 @@ class Krog:
             return False
         ob = ob if ob is not None else time.time()
         dodano = float(c.get("dodano") or 0.0)
-        if self._potrjen(c):
-            # Umik, ki ga naredimo zdaj, velja za vnos, ki ga vidimo zdaj - tudi ce ga je dodala ura, ki prehiteva
-            # (sicer bi bil umik starejsi od vnosa in ne bi veljal). nextafter: pri velikem `dodano` je +0.001 enako.
-            ob = max(float(ob), dodano + 0.001, math.nextafter(dodano, math.inf))
-        # Nepotrjen `dodano` (si ga je lahko izbrala naprava sama) umiku ne more uiti: zdruzi ga spusti pod umik.
+        # Umik, ki ga naredimo zdaj, velja za vnos, ki ga vidimo zdaj - tudi ce ga je dodala ura, ki prehiteva (sicer bi
+        # bil umik starejsi od vnosa in ga naprave s starejso logiko kroga ne bi sprejele).
+        novejsi = max(float(ob), dodano + 0.001)
+        if self._potrjen(c) or novejsi <= NAJVEC_CAS:
+            ob = novejsi
+        # Sicer (nepotrjen vpis na meji) ostane zdajsnji cas: zdruzi vpis spusti pod umik.
         umik = {"umaknjeno": ob, "umaknil": kdo}
         if self._smo_mi(kdo):
             try:
