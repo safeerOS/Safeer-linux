@@ -1,6 +1,7 @@
 """Umik clana kroga v vseh kombinacijah: cas vpisa, podpis vpisa, pot in ura naprave."""
 import contextlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -148,7 +149,7 @@ class Matrika(unittest.TestCase):
         zdaj = time.time()
         k, _ = self._krog(zdaj)
         k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 800, "brez"), ime="X",
-                                            imenovano=link_krog.NAJVEC_CAS)}}, lokalno=True)   # z diska; od drugih ne pride vec
+                                            imenovano=link_krog.NAJVEC_CAS)}}, lokalno=True)   # z diska
         # Cas nad mejo bi ob ponovnem zagonu in pri sosedih izgubil prednost: preimenovanje se glasno zavrne.
         self.assertFalse(k.preimenuj(self.b.id, "Novo", link_krog.NAJVEC_CAS + 0.001))
         self.assertEqual(k.clani[self.b.id]["ime"], "X")
@@ -284,13 +285,21 @@ class Matrika(unittest.TestCase):
                     c, u = zapis["clani"].get(self.b.id), zapis["umiki"][self.b.id]
                     # Android ob nalaganju (zdruzi brez varujUmike) vrne clana, ce dodano >= umaknjeno.
                     self.assertTrue(c is None or c["dodano"] < u["umaknjeno"], (c, u))
+                # Odmev soseda s staro logiko (dodano = nextafter(umik), nepodpisan) ne pokvari zapisa.
+                ob = k.umaknjen_ob(self.b.id)
+                odmev = dict(self._vnos(math.nextafter(ob, -math.inf), "brez"))
+                k.zdruzi({"clani": {self.b.id: odmev}}, preveri_podpise=True)
+                zapis = self._na_tri_decimalke(k.json())
+                c, u = zapis["clani"].get(self.b.id), zapis["umiki"][self.b.id]
+                self.assertTrue(c is None or c["dodano"] < u["umaknjeno"], ("odmev", c, u))
 
     def test_ime_podpisanega_vnosa_se_ne_zaklene(self):
         """Veljavno podpisan vnos z istim casom ne prinese casa imena v prihodnosti (ime ni v podpisu)."""
         zdaj = time.time()
         k, _ = self._krog(zdaj)
         k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 700, "drug")}}, preveri_podpise=True)
-        k.zdruzi({"clani": {self.b.id: dict(self._vnos(zdaj - 700, "drug"), ime="Tuje", imenovano=link_krog.NAJVEC_CAS)}},
+        tuj = dict(self._vnos(zdaj - 700, "drug"), ime="Tuje", imenovano=link_krog.NAJVEC_CAS)
+        k.zdruzi({"clani": {self.b.id: tuj}},
                  preveri_podpise=True)
         self.assertNotEqual(k.clani[self.b.id]["ime"], "Tuje")
         self.assertTrue(k.preimenuj(self.b.id, "Moje"))

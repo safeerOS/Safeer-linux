@@ -67,8 +67,16 @@ class M2Vrnitev(_Krog):
         self.k.umakni(self.jedro, "n-0000000000000001")
         ob = self.k.umiki[self.jedro]["umaknjeno"]
         self.assertEqual(link_dostop.zmoznosti(self.jedro), set())
-        self.assertTrue(self.k.dodaj(self.jedro, self.kljuc, "Telefon", "android", "n-0000000000000001",
-                                     dodano=ob + 1))
+        # Vrnitev potrdi drug clan (podpis), kot pri pravi seznanitvi; nepotrjeno vrnitev star umik po modelu
+        # zaupanja 16. 12. (link-1612, I1) spet umakne.
+        from core import link_krog
+        from tests.test_link_krog_umik_matrika import _Kljuc
+        mapa = tempfile.mkdtemp(prefix="safeer-m2-")
+        self.addCleanup(shutil.rmtree, mapa, True)
+        o = _Kljuc(mapa)
+        self.assertTrue(self.k.dodaj(o.id, o.javni, "O", "linux", o.id, dodano=ob - 30))
+        podpis = o.podpisi(link_krog.podatki_clana(self.jedro, self.kljuc, "android", ob + 1, o.id))
+        self.assertTrue(self.k.dodaj(self.jedro, self.kljuc, "Telefon", "android", o.id, dodano=ob + 1, podpis=podpis))
         self.assertEqual(link_dostop.zmoznosti(self.jedro), set(), "vrnitev ne vrne starega")
         self.assertTrue(link_dostop.nastavi_ozji_krog(self.jedro, "pv"))       # nova privolitev po vrnitvi
         # Naprava, ki vrnitve se ni videla, poslje star zapis umika - vsaka taka zdruzitev je prej vzela vse.
