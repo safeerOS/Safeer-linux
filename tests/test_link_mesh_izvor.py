@@ -181,6 +181,9 @@ class IzvorMeje(Izvor):
             for i in range(lhs.IZVOR_NONCE_NAJVEC):
                 self.b._izvor_nonce[("hub-a", "%016x" % i)] = zdaj
         msg = json.dumps({"type": "share.text", "sender": "tv", "target": "tel"})
-        self.b.obdelaj(self.b._sosedje["hub-a"], _route("tel", msg, self._izvor("hub-a", "hub-a", "tv", "tel", msg,
-                                                                                   nonce="aaaaaaaaaaaaaaab"), relay=True))
+        tovor = _route("tel", msg, self._izvor("hub-a", "hub-a", "tv", "tel", msg, nonce="aaaaaaaaaaaaaaab"), relay=True)
+        self.b.obdelaj(self.b._sosedje["hub-a"], tovor)
+        self.assertEqual(len(tel.vrste("share.text")), 1)
+        # Ponovitev istega tovora prek vmesnega sredisca ustavi koncno sredisce (nonce porabi tam).
+        self.b.obdelaj(self.b._sosedje["hub-a"], tovor)
         self.assertEqual(len(tel.vrste("share.text")), 1)
