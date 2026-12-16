@@ -27,8 +27,9 @@ After=systemd-modules-load.service
 ConditionPathExists=/sys/devices/evdi/add
 [Service]
 Type=oneshot
-# Samo preverjeno ime (crke, stevke, _ . -) v narekovajih: datoteka ne sme vstaviti zastavic ali vec argumentov v chown.
-ExecStart=/bin/sh -c 'u=$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null); case \"$u\" in \"\"|-*|*[!a-z0-9_.-]*) exit 0;; esac; chown \"$u\":video /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
+# Samo UID:GID v stevilkah (zapise jih namestitev): brez razresevanja imen (NSS) in brez zastavic ali vec argumentov
+# v chown; kar ni tako, enota glasno zavrne (sporocilo v dnevniku), da napaka ni tiha.
+ExecStart=/bin/sh -c 'u=$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null); case \"$u\" in *:*) ;; *) u=;; esac; case \"$u\" in \"\"|*[!0-9:]*|:*|*:|*:*:*) echo \"safeer-evdi: v /etc/safeer-evdi-uporabniki ni UID:GID\" >&2; exit 1;; esac; chown \"$u\" /sys/devices/evdi/add /sys/devices/evdi/remove_all && chmod 0660 /sys/devices/evdi/add /sys/devices/evdi/remove_all'
 # Utrditev: root samo s CAP_CHOWN (chown) in CAP_FOWNER (chmod po chown datoteke, ki ni vec rootova).
 # /sys mora ostati zapisljiv, zato brez ProtectKernelTunables; ProtectSystem=strict /sys pusti pri miru.
 CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
@@ -60,8 +61,14 @@ UMask=0077
 WantedBy=multi-user.target
 UNIT
 # uporabnik, ki je skripto zagnal prek pkexec/sudo, dobi pisanje takoj (chown na sysfs; ACL v sysfs ne delujejo)
-UPORABNIK="$(getent passwd "${PKEXEC_UID:-${SUDO_UID:-}}" | cut -d: -f1)"
-test -n "$UPORABNIK" && echo "$UPORABNIK" >> /etc/safeer-evdi-uporabniki && sort -u -o /etc/safeer-evdi-uporabniki /etc/safeer-evdi-uporabniki
+# Ena vrstica UID:GID (skupina video), prepisana: enota bere samo prvo vrstico in imen ne razresuje.
+LASTNIK_UID="${PKEXEC_UID:-${SUDO_UID:-}}"
+VIDEO_GID="$(getent group video | cut -d: -f3)"
+if [ -n "$LASTNIK_UID" ] && [ -n "$VIDEO_GID" ]; then
+    printf '%s:%s\n' "$LASTNIK_UID" "$VIDEO_GID" > /etc/safeer-evdi-uporabniki
+    chown root:root /etc/safeer-evdi-uporabniki
+    chmod 0644 /etc/safeer-evdi-uporabniki
+fi
 systemctl daemon-reload
 modprobe drm_kms_helper
 modprobe drm_ttm_helper
