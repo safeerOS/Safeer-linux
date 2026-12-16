@@ -49,6 +49,16 @@ class HubPosiljatelj(unittest.TestCase):
         self._route(ab, json.dumps({"type": "pair.code", "payload": {"code": "123456"}}))
         self.assertIsNotNone(tv.zadnje("pair.code"))
 
+    def test_relay_ne_govori_za_tujca_ali_za_nas(self):
+        tv = prijava(self.a, "tv")
+        prijava(self.b, "pc")
+        ab, _ = povezi(self.a, self.b)
+        with self.a._zaklep:
+            self.a._zadnji_relay["hub-b"] = {"tujec": {"hub": "hub-x"}, "hub-a": {"hub": "hub-x"}}
+        for kdo in ("tujec", "hub-a"):
+            self._route(ab, json.dumps({"type": "share.text", "sender": kdo, "payload": {"text": kdo}}))
+            self.assertFalse([m for m in tv.vrste("share.text") if m.get("sender") == kdo], kdo)
+
     def test_podvojen_kljuc_ne_pride(self):
         tv = prijava(self.a, "tv")
         prijava(self.b, "pc")

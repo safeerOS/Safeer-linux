@@ -106,6 +106,36 @@ class Matrika(unittest.TestCase):
         k.dodaj(self.b.id, self.b.javni, "B", "tv", jaz, dodano=max(time.time(), umaknjen + 0.001))
         self.assertTrue(k.je_clan(self.b.id))
 
+    def test_vpis_enak_casu_umika_ne_vrne_naprave(self):
+        zdaj = time.time()
+        k, jaz = self._krog(zdaj)
+        self.assertTrue(k.umakni(self.b.id, jaz))
+        t = k.umaknjen_ob(self.b.id)
+        for preveri in (False, True):
+            k.zdruzi({"clani": {self.b.id: {"kljuc": self.b.javni, "ime": "B", "platforma": "tv",
+                                            "dodano": t, "dodal": self.o.id}}}, preveri_podpise=preveri)
+            self.assertFalse(k.je_clan(self.b.id))
+
+    def test_nepodpisan_vnos_ne_izbrise_potrditve(self):
+        zdaj = time.time()
+        k, _ = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 50, "drug")}}, preveri_podpise=True)
+        self.assertTrue(k._potrjen(k.clani[self.b.id]))
+        k.zdruzi({"clani": {self.b.id: self._vnos(zdaj - 49.999, "brez")}})
+        self.assertTrue(k._potrjen(k.clani[self.b.id]))
+        star = zdaj - 100
+        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": star, "umaknil": self.o.id, "podpis": self.o.podpisi(
+            link_krog.podatki_umika(self.b.id, star, self.o.id))}}}, preveri_podpise=True)
+        self.assertTrue(k.je_clan(self.b.id))
+
+    def test_najvecji_float_se_da_umakniti(self):
+        import sys
+        zdaj = time.time()
+        k, jaz = self._krog(zdaj)
+        k.zdruzi({"clani": {self.b.id: self._vnos(sys.float_info.max, "drug")}}, preveri_podpise=True)
+        k.umakni(self.b.id, jaz)
+        self.assertFalse(k.je_clan(self.b.id))
+
 
 if __name__ == "__main__":
     unittest.main()
