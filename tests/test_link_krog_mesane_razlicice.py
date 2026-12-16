@@ -1,6 +1,6 @@
 """Umik in ponovna seznanitev med novo in staro logiko kroga (stari TV, telefon, Linux pred to spremembo)."""
 import importlib.util
-import subprocess
+import os
 import sys
 import time
 import unittest
@@ -10,13 +10,12 @@ from tests import test_link_krog_umik_matrika as tm
 
 
 def _stari_krog():
-    """link_krog iz origin/main kot locen modul (logika naprav, ki se niso posodobljene)."""
-    izvor = subprocess.run(["git", "show", "origin/main:core/link_krog.py"], capture_output=True, text=True,
-                           check=True).stdout
-    spec = importlib.util.spec_from_loader("link_krog_stari", loader=None)
+    """Logika kroga naprav, ki se niso posodobljene (TV, telefon, Linux pred to spremembo): zamrznjena kopija."""
+    pot = os.path.join(os.path.dirname(__file__), "fixtures", "link_krog_pred_1612.py")
+    spec = importlib.util.spec_from_file_location("link_krog_stari", pot)
     modul = importlib.util.module_from_spec(spec)
     sys.modules["link_krog_stari"] = modul
-    exec(compile(izvor, "link_krog_stari", "exec"), modul.__dict__)
+    spec.loader.exec_module(modul)
     return modul
 
 
