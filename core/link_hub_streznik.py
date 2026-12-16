@@ -2463,7 +2463,8 @@ class Hub:
                 vnos = self._zadnji_relay.get(sosed_id, {}).get(posiljatelj) if posiljatelj else None
                 pot = self._naprave.get(posiljatelj) if posiljatelj else None
                 lokalna = pot is not None and not pot.sosed and pot.povezava is not None
-                kandidat = bool(izvor_hub and izvor_hub != sosed_id and isinstance(vnos, dict)
+                # Nikoli nas lasten podpis (sosed bi nam vrnil nase sporocilo v imenu naprave; pregled Gemini 1.0.144).
+                kandidat = bool(izvor_hub and izvor_hub not in (sosed_id, self.nas_id) and isinstance(vnos, dict)
                                 and str(vnos.get("hub") or "") == izvor_hub and not lokalna
                                 and posiljatelj != self.nas_id and self._je_clan(posiljatelj))
             # Nonce se porabi sele, ko so vse ostale preverbe za to napravo prestane (podpis preverjen zunaj zaklepa).

@@ -163,6 +163,9 @@ class Matrika(unittest.TestCase):
         k, _ = self._krog(zdaj)
         k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0, "umaknil": "x"}}})
         self.assertIn(self.b.id, self._znova(k).clani)
+        # Pod 3-decimalno locljivostjo (Gemini 1.0.144): znizan `dodano` bi bil negativen in zapis bi izginil.
+        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0005, "umaknil": "x"}}})
+        self.assertIn(self.b.id, self._znova(k).clani)
 
     def test_potrjena_vrnitev_ob_casu_umika_odstrani_nadgrobnik(self):
         zdaj = time.time()
@@ -289,13 +292,17 @@ class Matrika(unittest.TestCase):
                     c, u = zapis["clani"].get(self.b.id), zapis["umiki"][self.b.id]
                     # Android ob nalaganju (zdruzi brez varujUmike) vrne clana, ce dodano >= umaknjeno.
                     self.assertTrue(c is None or c["dodano"] < u["umaknjeno"], (c, u))
-                # Odmev soseda s staro logiko (dodano = nextafter(umik), nepodpisan) ne pokvari zapisa.
+                # Odmev soseda s staro logiko (dodano = nextafter(umik)) ne pokvari zapisa - tudi s ponarejenim ali
+                # lastnim podpisom naprave (pregled Gemini 1.0.144: podpis, ki ga ne potrdi drug clan, ne velja).
                 ob = k.umaknjen_ob(self.b.id)
-                odmev = dict(self._vnos(math.nextafter(ob, -math.inf), "brez"))
-                k.zdruzi({"clani": {self.b.id: odmev}}, preveri_podpise=True)
-                zapis = self._na_tri_decimalke(k.json())
-                c, u = zapis["clani"].get(self.b.id), zapis["umiki"][self.b.id]
-                self.assertTrue(c is None or c["dodano"] < u["umaknjeno"], ("odmev", c, u))
+                for vrsta in ("brez", "ponarejen", "sam"):
+                    for cas in (math.nextafter(ob, -math.inf), ob - 0.0001):
+                        for preveri in (True, False):
+                            odmev = dict(self._vnos(cas, vrsta))
+                            k.zdruzi({"clani": {self.b.id: odmev}}, preveri_podpise=preveri)
+                            zapis = self._na_tri_decimalke(k.json())
+                            c, u = zapis["clani"].get(self.b.id), zapis["umiki"][self.b.id]
+                            self.assertTrue(c is None or c["dodano"] < u["umaknjeno"], ("odmev", vrsta, preveri, c, u))
 
     def test_ime_podpisanega_vnosa_se_ne_zaklene(self):
         """Veljavno podpisan vnos z istim casom ne prinese casa imena v prihodnosti (ime ni v podpisu)."""

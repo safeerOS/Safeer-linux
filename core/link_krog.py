@@ -649,7 +649,8 @@ class Krog:
                 if not isinstance(u, dict):
                     continue
                 ob = _cas(u.get("umaknjeno"))
-                if ob is None or ob <= 0.0:
+                # Pod 3-decimalno locljivostjo umika ni (umakni da vedno vsaj dodano + 0.001); _nizje bi bil negativen.
+                if ob is None or ob < 0.001:
                     continue
                 umaknil = str(u.get("umaknil") or "")
                 podpis = str(u.get("podpis") or "")
@@ -694,10 +695,12 @@ class Krog:
                         nov["ime"] = obstojeci["ime"]
                 umik = self.umiki.get(i)
                 ob_umika = float(umik["umaknjeno"]) if umik is not None else None
-                if ob_umika is not None and not nov.get("podpis") and _nizje(ob_umika) < dodano < ob_umika:
+                if ob_umika is not None and _nizje(ob_umika) < dodano < ob_umika and not self._potrjen(nov):
                     # Odmev soseda s starejso logiko (dodano = nextafter(umik)): ob zapisu na 3 decimalke bi bil enak
                     # umiku in Android bi napravo ob nalaganju vrnil (pregled Grok link-1612, delta).
-                    # Podpisan vnos (podpis je cez dodano) ostane, kot je.
+                    # Ostane samo vnos, ki ga je podpisal drug clan; ponarejen ali lastni podpis ne velja (Gemini 1.0.144)
+                    # in po znizanju ne bi vec ustrezal casu.
+                    nov.pop("podpis", None)
                     nov["dodano"] = dodano = _nizje(ob_umika)
                 # Tudi vpis, enak casu umika, je poskus vrnitve (sicer bi brez podpisa obveljal kot novejsi vpis).
                 vrnitev = umik is not None and dodano >= float(umik["umaknjeno"])

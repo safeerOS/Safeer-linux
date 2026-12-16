@@ -187,3 +187,20 @@ class IzvorMeje(Izvor):
         # Ponovitev istega tovora prek vmesnega sredisca ustavi koncno sredisce (nonce porabi tam).
         self.b.obdelaj(self.b._sosedje["hub-a"], tovor)
         self.assertEqual(len(tel.vrste("share.text")), 1)
+
+
+class IzvorOdboj(Sredisca):
+    def test_lasten_podpis_sredisca_se_ne_vrne_prek_soseda(self):
+        """Pregled Gemini 1.0.144: sosed oglasi napravo pod nasim srediscem in vrne nas lastni podpis - ne velja."""
+        tv = prijava(self.a, "tv")
+        prijava(self.c, "tel")
+        povezi(self.a, self.b)
+        povezi(self.b, self.c)
+        with self.a._zaklep:
+            self.a._zadnji_relay.setdefault("hub-b", {})["tel"] = {"hub": "hub-a"}
+        msg = json.dumps({"id": "o", "type": "share.text", "sender": "tel", "target": "tv"})
+        ts = round(time.time(), 3)
+        izvor = {"hub": "hub-a", "ts": ts, "nonce": "4123456789abcdef",
+                 "podpis": self.kljuci["hub-a"].podpisi(_podatki("hub-a", "tel", "tv", ts, "4123456789abcdef", msg))}
+        self.a.obdelaj(self.a._sosedje["hub-b"], _route("tv", msg, izvor))
+        self.assertEqual(len(tv.vrste("share.text")), 0)
