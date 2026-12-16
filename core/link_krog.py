@@ -22,6 +22,7 @@ import base64
 import functools
 import hashlib
 import json
+import math
 import os
 import subprocess
 import threading
@@ -189,6 +190,15 @@ def zbudi() -> None:
     """Zbudi cakajoce brez spremembe (sredisce se ustavlja)."""
     with _sprememba:
         _sprememba.notify_all()
+
+
+def _cas(v) -> Optional[float]:
+    """Cas iz kroga: koncno nenegativno stevilo, sicer None."""
+    try:
+        t = float(v)
+    except (TypeError, ValueError):
+        return None
+    return t if math.isfinite(t) and t >= 0.0 else None
 
 
 class Krog:
@@ -494,16 +504,21 @@ class Krog:
         if c is None:
             return False
         ob = ob if ob is not None else time.time()
-        # Umik, ki ga naredimo zdaj, velja za vnos, ki ga vidimo zdaj - tudi ce ga je dodala ura, ki prehiteva
-        # (sicer bi bil umik starejsi od vnosa in ne bi veljal).
-        ob = max(float(ob), float(c.get("dodano") or 0.0) + 0.001)
+        dodano = float(c.get("dodano") or 0.0)
+        if self._potrjen(c):
+            # Umik, ki ga naredimo zdaj, velja za vnos, ki ga vidimo zdaj - tudi ce ga je dodala ura, ki prehiteva
+            # (sicer bi bil umik starejsi od vnosa in ne bi veljal). nextafter: pri velikem `dodano` je +0.001 enako.
+            ob = max(float(ob), dodano + 0.001, math.nextafter(dodano, math.inf))
+        # Nepotrjen `dodano` (si ga je lahko izbrala naprava sama) umiku ne more uiti: zdruzi ga spusti pod umik.
         umik = {"umaknjeno": ob, "umaknil": kdo}
         if self._smo_mi(kdo):
             try:
                 umik["podpis"] = podpisi(podatki_umika(device_id, ob, kdo))
             except Exception:
                 pass
-        return self.zdruzi({"umiki": {device_id: umik}})
+        self.zdruzi({"umiki": {device_id: umik}})
+        # Uspeh samo, ce naprava po umiku res ni vec clan.
+        return self.clan(device_id) is None
 
     def preimenuj(self, device_id: str, ime: str, ob: Optional[float] = None) -> bool:
         """Uporabnik je napravo poimenoval: samo ime in cas imena, dodano ostane (preimenovanje ne obudi umaknjene)."""
@@ -536,9 +551,8 @@ class Krog:
                 c = self.clani.get(i)
                 if not isinstance(z, dict) or not c or not self._veljaven(c):
                     continue
-                try:
-                    ob = float(z.get("imenovano") or 0.0)
-                except (TypeError, ValueError):
+                ob = _cas(z.get("imenovano") or 0.0)
+                if ob is None:
                     continue
                 ime = str(z.get("ime") or "").strip()[:64]
                 if str(z.get("kljuc") or "") != c["kljuc"] or not ime or ob <= c.get("imenovano", 0.0) or ob > meja:
@@ -570,6 +584,13 @@ class Krog:
             jedro = device_id[:DOLZINA_ID_IZ_KLJUCA]
             c = next((d for d in self.clani.values() if self._veljaven(d) and id_iz_kljuca(d["kljuc"]) == jedro), None)
         return str((c or {}).get("kljuc") or "")
+
+    def _potrjen(self, c: dict) -> bool:
+        """Vnos clana je podpisal drug veljaven clan (ne naprava sama): njegovemu `dodano` verjamemo pred umikom."""
+        try:
+            return bool(c.get("podpis")) and self._podpis_vnosa_velja(c, ne_sam=True)
+        except Exception:  # noqa: BLE001 - pokvarjen vnos ni potrjen
+            return False
 
     def _podpis_vnosa_velja(self, nov: dict, ne_sam: bool = False) -> bool:
         """Podpis vnosa clana s kljucem veljavnega clana, ki ga je dodal. [ne_sam]: podpisnik ni naprava sama -
@@ -612,9 +633,8 @@ class Krog:
             for i, u in (tuj.get("umiki") or {}).items():
                 if not isinstance(u, dict):
                     continue
-                try:
-                    ob = float(u.get("umaknjeno"))
-                except (TypeError, ValueError):
+                ob = _cas(u.get("umaknjeno"))
+                if ob is None:
                     continue
                 umaknil = str(u.get("umaknil") or "")
                 podpis = str(u.get("podpis") or "")
@@ -623,10 +643,14 @@ class Krog:
                 obstojeci = self.umiki.get(i)
                 zdaj_clan = self.clani.get(i)
                 if zdaj_clan is not None and zdaj_clan["dodano"] > ob:
-                    # Umik, ki ga je vrnitev naprave ze razveljavila (zapis naprave, ki vrnitve se ni videla): ne
-                    # sprejmemo ga znova - vsaka taka zdruzitev bi sicer napravo znova »vrnila« in ji vzela dostop,
-                    # tudi privolitev po vrnitvi (pregled 17, M2).
-                    continue
+                    if self._potrjen(zdaj_clan):
+                        # Umik, ki ga je vrnitev naprave ze razveljavila (zapis naprave, ki vrnitve se ni videla): ne
+                        # sprejmemo ga znova - vsaka taka zdruzitev bi sicer napravo znova »vrnila« in ji vzela dostop,
+                        # tudi privolitev po vrnitvi (pregled 17, M2). Vrnitev vedno podpise drug clan.
+                        continue
+                    # Novejsi `dodano`, ki ga ni potrdil drug clan, si je lahko naprava izbrala sama: umik velja.
+                    zdaj_clan["dodano"] = math.nextafter(ob, -math.inf)
+                    spremenjeno = True
                 if obstojeci is None or obstojeci["umaknjeno"] < ob:
                     # `videno`: nasa ura ob prvem prejemu (ne gre v zapis kroga, glej umaknjen_videno).
                     self.umiki[i] = dict({"umaknjeno": ob, "umaknil": umaknil, "videno": time.time()},
@@ -635,14 +659,10 @@ class Krog:
             for i, c in (tuj.get("clani") or {}).items():
                 if not isinstance(c, dict) or not _veljaven_kljuc(str(c.get("kljuc") or "")):
                     continue
-                try:
-                    dodano = float(c.get("dodano") or 0.0)
-                except (TypeError, ValueError):
-                    dodano = 0.0
-                try:
-                    imenovano = float(c.get("imenovano") or 0.0)
-                except (TypeError, ValueError):
-                    imenovano = 0.0
+                dodano = _cas(c.get("dodano") or 0.0)
+                if dodano is None:
+                    continue
+                imenovano = _cas(c.get("imenovano") or 0.0) or 0.0
                 nov = {"id": i, "kljuc": str(c["kljuc"]), "ime": str(c.get("ime") or i),
                        "platforma": str(c.get("platforma") or ""), "dodano": dodano,
                        "dodal": str(c.get("dodal") or ""), "imenovano": imenovano}

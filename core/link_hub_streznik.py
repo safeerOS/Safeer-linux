@@ -393,6 +393,21 @@ def _qr_dokaz(skrivnost: str, odtis: str) -> str:
     return hmac.new(skrivnost.encode("utf-8"), odtis.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+# Sistemska sporocila posilja samo sredisce svojim napravam: ne od naprave in ne od soseda prek mesh.route.
+SISTEMSKI_TIPI = frozenset(("cast.devices", "cast.devices.delta", "trust.update", "pair.code", "pair.invite.ok",
+                            "pair.done", "cast.pong"))
+
+
+def _brez_podvojenih(pari):
+    """json object_pairs_hook: podvojen kljuc zavrne (prejemnik mora prebrati isto vrednost kot mi)."""
+    d = {}
+    for k, v in pari:
+        if k in d:
+            raise ValueError("podvojen kljuc")
+        d[k] = v
+    return d
+
+
 class Hub:
     """Register naprav in usmerjanje sporocil. Brez omrezja - to je HubStreznik.
 
@@ -2042,8 +2057,9 @@ class Hub:
                 if sosed not in self._sosedje:
                     continue
                 for did, z in list(self._zadnji_relay[sosed].items()):
-                    if did in zeljene or did == self.nas_id or str(z.get("hub") or "") == self.nas_id:
-                        continue
+                    if (did in zeljene or did == self.nas_id or str(z.get("hub") or "") == self.nas_id
+                            or not self._je_clan(did)):
+                        continue                  # tudi naprava, ki je med tem odsla iz kroga
                     n = self._naprave.get(did)
                     if n is not None and n.povezava is not None and not n.posredno:
                         continue                  # lokalna ali neposredna pot
@@ -2085,8 +2101,8 @@ class Hub:
             if len(did) > NAJVEC_IMENA:
                 continue
             # Cez mejo Huba gredo samo clani kroga (sosed ne more pripeljati tujca) in nikoli mi sami.
-            if did and did != self.nas_id and self._je_clan(did):
-                novi[did] = z
+            if did and did != self.nas_id and did not in self._sosedje and self._je_clan(did):
+                novi[did] = z                     # ne id drugega soseda (sosed bi govoril v njegovem imenu)
         self._stik(list(novi))
         dodani = []
         gostitelj = _gostitelj_soseda(povezava)
@@ -2127,6 +2143,27 @@ class Hub:
         self._dostavi_cakajoce(dodani)
         self._uporabi_posredne()
         self.objavi_naprave()
+
+    def _oznaci_posiljatelja(self, sporocilo: dict, moj_id: str) -> None:
+        """Posiljatelja doloci sredisce: `sender` je prijavljena naprava, `sender_device` njen kljuc iz kroga, nikoli
+        vrednost iz sporocila."""
+        sporocilo["sender"] = moj_id
+        sporocilo.pop("sender_device", None)
+        kljuc = self.naprava_iz_kljuca(moj_id)
+        if kljuc:
+            sporocilo["sender_device"] = kljuc
+
+    def _sender_device_na_novo(self, vsebina: dict, msg: str) -> str:
+        """`sender_device` iz kroga za `sender`, ne iz sporocila soseda.
+        Sporocilo brez polja gre naprej nespremenjeno (prejemnik vzame `sender`)."""
+        if "sender_device" not in vsebina:
+            return msg
+        vsebina.pop("sender_device", None)
+        posiljatelj = str(vsebina.get("sender") or "")
+        kljuc = self.naprava_iz_kljuca(posiljatelj) if posiljatelj else None
+        if kljuc:
+            vsebina["sender_device"] = kljuc
+        return json.dumps(vsebina, ensure_ascii=False)
 
     def _povezava_umaknjena(self, device_id: str, povezava, strogo: bool = False) -> bool:
         """Ali je bila naprava te povezave umaknjena iz kroga po dokazu, s katerim je povezava nastala (podpis, zeton).
@@ -2296,12 +2333,14 @@ class Hub:
                 return None
             n = self.najdi(cilj)
             try:
-                vsebina = json.loads(msg)
+                vsebina = json.loads(msg, object_pairs_hook=_brez_podvojenih)
             except Exception:
                 return None
             if not isinstance(vsebina, dict):
                 return None
             posiljatelj = str(vsebina.get("sender") or "")
+            if posiljatelj and str(vsebina.get("type") or "") in SISTEMSKI_TIPI:
+                return None                       # sistemsko sporocilo v imenu naprave: samo sredisce, ne sosed
             if tovor.get("relay"):
                 # En vmesni skok: samo napravi, ki je NEPOSREDNO pri nasem drugem sosedu, in samo v imenu
                 # naprave, ki je lokalno pri sosedu, ki prosi za posredovanje. Nikoli se enkrat naprej.
@@ -2314,24 +2353,31 @@ class Hub:
                 if not posiljatelj or posiljatelj not in njegove:
                     return None
                 try:
-                    n.povezava.poslji(msg)
+                    n.povezava.poslji(self._sender_device_na_novo(vsebina, msg))
                 except Exception:
                     pass
                 return None
             if n is None or n.sosed or n.povezava is None:
                 return None                       # samo lokalne naprave; nikoli naprej
             with self._zaklep:
-                # Sosed govori v imenu svojih naprav in naprav, ki jih posreduje (relay, en skok).
-                njegove = set(self._sosed_naprave.get(sosed_id, set())) | set(self._zadnji_relay.get(sosed_id, {}))
+                # Sosed govori v imenu svojih naprav in naprav, ki jih posreduje (relay, en skok) - nikoli v imenu
+                # naprave, ki je prijavljena pri nas: ta je tukaj, ne za sosedom.
+                njegove = set(self._sosed_naprave.get(sosed_id, set()))
+                for did in self._zadnji_relay.get(sosed_id, {}):
+                    pot = self._naprave.get(did)
+                    if not (pot is not None and not pot.sosed and pot.povezava is not None):
+                        njegove.add(did)
             # Sosed sme govoriti samo v imenu naprav, ki so prijavljene pri njem (ali v svojem).
             # Brez posiljatelja smejo samo obvestila Huba o seznanitvi (koda za novo napravo).
             if not posiljatelj:
-                if not str(vsebina.get("type") or "").startswith("pair."):
+                # Brez posiljatelja samo koda seznanitve, ki jo sredisce objavi vsem napravam (tudi sosedovim);
+                # pair.invite.ok gre samo napravi, ki je prosila, pri njenem srediscu.
+                if str(vsebina.get("type") or "") not in ("pair.code", "pair.done"):
                     return None
             elif posiljatelj not in njegove and posiljatelj != sosed_id:
                 return None
             try:
-                n.povezava.poslji(msg)
+                n.povezava.poslji(self._sender_device_na_novo(vsebina, msg))
             except Exception:
                 pass
             return None
@@ -2432,8 +2478,7 @@ class Hub:
 
         # Sistemska sporocila posilja samo sredisce; prijavljena naprava jih ne sme podtakniti drugim napravam (PREGLED-136 #6).
         # Opomba: cast.ack posilja tudi prejemnik ob zavrnitvi/potrditvi cast.url (z `sender`); odjemalec pri ni_virov zahteva brez `sender`.
-        if tip in ("cast.devices", "cast.devices.delta", "trust.update", "pair.code", "pair.invite.ok",
-                   "pair.done", "cast.pong"):
+        if tip in SISTEMSKI_TIPI:
             return self._potrditev(id_sporocila, prostor, "rejected", "Sistemsko sporočilo pošilja samo središče.",
                                    "sistemsko")
 
@@ -2465,7 +2510,7 @@ class Hub:
             if isinstance(naprava.povezava, _Namestnik) and self.zapri_tihe_sosede(naprava.povezava.sosed_id):
                 # Naprava je v seznamu, pot do nje pa je mrtva: ukaz bi izginil brez odgovora. Povemo takoj.
                 return self._potrditev(id_sporocila, prostor, "rejected", "Do naprave trenutno ni poti.", "ni_poti")
-            sporocilo["sender"] = moj_id
+            self._oznaci_posiljatelja(sporocilo, moj_id)
             naprava.povezava.poslji(json.dumps(sporocilo, ensure_ascii=False))
             self._osvezi(moj_id)
             if tip.endswith(".result") or tip.endswith(".ack"):
@@ -2543,7 +2588,7 @@ class Hub:
 
         # Brez cilja (ali target=all): vsem drugim. Izjema sta stanje predvajanja in usklajevanje: nosita zasebno stanje
         # naprave, zato gresta samo napravam, ki jih navede izvor (`allow`) - gl. link_dostop.prejemniki.
-        sporocilo["sender"] = moj_id
+        self._oznaci_posiljatelja(sporocilo, moj_id)
         smejo = self._prejemniki_oddaje(tip, sporocilo, moj_id)
         besedilo = json.dumps(sporocilo, ensure_ascii=False)
         for n in self.povezane():
