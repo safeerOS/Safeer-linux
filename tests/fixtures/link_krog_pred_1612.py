@@ -1,3 +1,4 @@
+# ruff: noqa: BLE001, S110  - zamrznjena kopija stare logike kroga (pred 16. 12. 2026), mora ostati kot izvor
 """Krog zaupanja Safeer Linka na racunalniku (Safeer Control / brskalnik za Linux).
 
 Isti zapis in ista pravila kot na Androidu (tv-browser-2, cast/KrogZaupanja.kt): vsaka naprava ima svoj

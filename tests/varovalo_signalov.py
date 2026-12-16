@@ -213,7 +213,8 @@ class Varovalo:
         clani = [p for p in _vsi_procesi() if _pgrp(p) == pgid]
         # Clan, ki se je med iskanjem koncal (zombi pobran, /proc/<pid> izginil), signala ne more vec prejeti in ne
         # ogrozi tujega procesa; brez tega pade preizkus na pocasnem tekacu (CI 17. 11. 2026, test_tok_za_napravo 2x).
-        return all(self.potomec(p) for p in clani if _pgrp(p) is not None and not _zombi(p))
+        # Zombi se preveri se enkrat po hoji: clan, ki se konca MED njo, ga posvoji init (CI 49810849449).
+        return all(self.potomec(p) or _zombi(p) for p in clani if _pgrp(p) is not None and not _zombi(p))
 
     def _krsitev(self, kaj, cilji):
         ime = os.environ.get("PYTEST_CURRENT_TEST", "?")

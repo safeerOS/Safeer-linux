@@ -303,3 +303,15 @@ def test_navadni_ukazi_niso_ovirani(varovalo, ukaz):
     assert subprocess.run(ukaz, shell=isinstance(ukaz, str), capture_output=True, input=b"",
                           timeout=10).returncode == 0
     assert not varovalo.krsitve
+
+
+def test_clan_skupine_postane_zombi_med_preverjanjem(varovalo, monkeypatch):
+    """CI 49810849449 (main 02451d54): clan skupine je bil ob filtru se ziv, med hojo po prednikih pa se je koncal in ga je
+    posvojil init (veriga 'python3,Z <- 1'). Zombi signala ne more prejeti, zato killpg ni krsitev."""
+    import varovalo_signalov as vs
+    stanja = iter([False, True])
+    monkeypatch.setattr(vs, "_vsi_procesi", lambda: [424242])
+    monkeypatch.setattr(vs, "_pgrp", lambda pid: 777)
+    monkeypatch.setattr(vs, "_zombi", lambda pid: next(stanja, True))
+    monkeypatch.setattr(vs, "_ppid", lambda pid: 1)
+    assert varovalo._skupina_dovoljena(777)
