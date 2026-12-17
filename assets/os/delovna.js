@@ -3002,7 +3002,9 @@
       // Vpis, ki je spletni naslov (core/config.naslov_za_lupo, isto pravilo kot naslovna vrstica Spleta): prvi zadetek
       // »Odpri safeer.si«, pod njim »Isci v spletu« (kot omnibox Chrome in Safari; lastnik 21. 10. 2026).
       !I.cilj ? klic("naslovLupe", [q]).then(function (s) { return typeof s === "string" ? s : ""; })
-        .catch(function () { return ""; }) : Promise.resolve("")
+        .catch(function () { return ""; }) : Promise.resolve(""),
+      // Lina (core/lina_povezava.py): samo ce posluša; brez Line te skupine ni in lupa dela kot doslej.
+      !I.cilj && q.length >= 2 ? klic("linaNaVoljo").then(function (s) { return s === true; }).catch(function () { return false; }) : Promise.resolve(false)
     ];
     // Enter, pritisnjen pred prihodom zadetkov (I.poEnter): odlocimo, ko pridejo VSI zadetki - enako kot po prikazu
     // (privzetiZadetek: datoteka, slika ali zapisek z ujemajocim imenom pred spletom). Ce iskanje po disku traja
@@ -3053,6 +3055,8 @@
         .concat(r[4].map(function (k) { return { vrsta: "katalog", k: k }; })), nauceno, kljucZadetka);
       if (q.length >= 2) mediji.push({ vrsta: "mediji", q: q });
       if (mediji.length) skupine.push({ naslov: t("skMediji"), vnosi: mediji });
+      // Zadnja skupina: Enter je nikoli ne izbere sam (ni kljuca ucenja) - ukaz Lini poslje samo izrecen klic.
+      if (r[7]) skupine.push({ naslov: t("skLina"), vnosi: [{ vrsta: "lina", q: q, glas: q === G.zadnjiGlas }] });
       izrisiZadetke(skupine);
       if (I.poEnter) {
         I.poEnter = false; clearTimeout(I.enterCasovnik);
@@ -3073,6 +3077,8 @@
           b.appendChild(ikonaVrste("splet")); ime = t("odpriNaslov", { naslov: v.q }); pod = v.url;
         } else if (v.vrsta === "splet") {
           b.appendChild(ikonaVrste("splet")); ime = t("isciVSpletu", { q: v.q }); pod = t("odpreVBrskalniku");
+        } else if (v.vrsta === "lina") {
+          b.appendChild(ikonaVrste("program")); ime = t("linaPoslji", { q: v.q }); pod = t("linaPod");
         } else if (v.vrsta === "program") {
           appendIkona(b, v.p.ikona, v.p.ime); ime = v.p.ime; pod = v.p.opis || ""; vir = t("taRacunalnik");
         } else if (v.vrsta === "prgNaprave") {
@@ -3105,7 +3111,8 @@
         if (pod) b.appendChild(el("small", "", pod));
         if (vir) b.appendChild(el("span", "oznaka-vira" + (v.vrsta === "prgNaprave" || v.vrsta === "naprava" ? " oddaljeno" : ""), vir));
         b.addEventListener("click", function () { izberiZadetek(v); });
-        b.addEventListener("mouseenter", function () { I.izbran = I.zadetki.indexOf(b); oznaciZadetek(); });
+        // Vrstice Line kazalec ne izbere (le klik ali puscica): izris pod mirujoco misko bi jo sicer dal pod Enter.
+        if (v.vrsta !== "lina") b.addEventListener("mouseenter", function () { I.izbran = I.zadetki.indexOf(b); oznaciZadetek(); });
         b._v = v; I.zadetki.push(b); z.appendChild(b);
       });
     });
@@ -3197,7 +3204,7 @@
     if (v === "namescam") prikaziPrenosGovora(d.odstotek || 0);
     else if (v === "namesceno") { skrijZadetke(); zacniPoslusati(); }
     else if (v === "besedilo") {
-      if (d.besedilo) { polje.value = d.besedilo; polje.focus(); clearTimeout(I.casovnik); isci(d.besedilo); }
+      if (d.besedilo) { G.zadnjiGlas = d.besedilo.trim(); polje.value = d.besedilo; polje.focus(); clearTimeout(I.casovnik); isci(d.besedilo); }
       else obvesti(t("govorTisina"));
     }
     else if (v === "tisina") obvesti(t("govorTisina"));
@@ -3216,9 +3223,12 @@
     klic("lupaZapomni", [ql, k, prvi]).catch(function () {});
   }
   function izberiZadetek(v) {
+    // Besedilo se je po izrisu spremenilo: Lini ne posljemo starega ukaza, ampak poiscemo znova.
+    if (v.vrsta === "lina" && v.q !== $("iskalnoPolje").value.trim()) { isci($("iskalnoPolje").value); return; }
     zapomniIzbiro(v);
     skrijZadetke();
     if (v.vrsta === "splet") odpriSplet(v.q);
+    else if (v.vrsta === "lina") povejLini(v.q, v.glas);
     else if (v.vrsta === "spletNaslov") odpriSplet(v.url);     // naslov http(s): plosca Spleta ga odpre, ne isce
     else if (v.vrsta === "program") klic("zazeni", [v.p.id]);
     else if (v.vrsta === "prgNaprave") { var r = $("iskalnoPolje").getBoundingClientRect(); meniPrograma(v.p, r.left, r.bottom + 6); }
@@ -3232,6 +3242,23 @@
     else if (v.vrsta === "datoteka") odpriVnos(v.d);
     else if (v.vrsta === "medij") klic("odpriLokalniMedij", [v.d.pot]).then(function (ok) { if (ok) medijOsvezi(); else obvesti(t("niUspelo")); });
     $("iskalnoPolje").value = "";
+  }
+  // Ukaz Lini (pogodba v1): potrditev nevarnega dejanja je samo v Lini, zato tu ob caka_potrditev le "Potrdi v Lini".
+  // Odgovor Line pokazemo kot besedilo (obvesti), nikoli kot HTML.
+  function povejLini(q, glas) {
+    if (I.linaTece) { obvesti(t("linaZasedena")); return; }     // Lina odgovarja do 130 s: brez dvojnega dejanja
+    obvesti(t("linaPosiljam"));
+    I.linaTece = true;
+    klic("linaPoslji", [q, glas ? "glas" : "tipkovnica"]).then(function (r) {
+      r = r || {};
+      if (r.koda === "caka_potrditev") obvesti(t("linaPotrdi"));
+      else if (r.koda === "ni_line") obvesti(t("linaNi"));
+      else if (r.koda === "prevelik") obvesti(t("linaPrevelik"));
+      else if (r.ok) obvesti(r.besedilo || t("linaOk"));
+      else if (r.koda === "zasedeno") obvesti(t("linaZasedena"));
+      else if (r.koda === "cas" || r.koda === "napaka") obvesti(r.besedilo || t("linaBrezOdgovora"));   // morda je izveden
+      else obvesti(r.besedilo || t("linaNapaka"));
+    }).catch(function () { obvesti(t("linaBrezOdgovora")); }).then(function () { I.linaTece = false; });
   }
   /* Vsebina iz kataloga: glasba, radio in TV se predvajajo takoj (mali predvajalnik na namizju); film ali serija se
      odpre v Safeer Playerju (podrobnosti, sezone, kje gledati). */

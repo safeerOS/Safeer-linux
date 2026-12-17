@@ -1,0 +1,233 @@
+[
+ {
+  "ime": "glas: varen ukaz (drsenje) gre po hitri poti",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "tipkovnica: sporočilo gre v pogovor",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"Kaj je novega?\", \"vir\": \"tipkovnica\", \"jezik\": \"sl\", \"id\": \"t-2\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "glas: nevaren ukaz (klik po številki) gre v pogovor in čaka potrditev",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"klikni 3\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-3\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "caka_potrditev",
+   "potrebna_potrditev": true
+  }
+ },
+ {
+  "ime": "brez id je veljavno",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "neznano polje se prezre",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\", \"dodatno\": \"x\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "prazno besedilo",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"   \", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "2001 znakov",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "2000 znakov (š, en znak) je veljavno",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"šššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššššš\", \"vir\": \"tipkovnica\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "1001 emoji (2002 enot UTF-16) je veljavno: dolžina v kodnih točkah",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\", \"vir\": \"tipkovnica\", \"jezik\": \"en\", \"id\": \"t-emoji\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "krmilni znak (tabulator)",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni\\tdol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "krmilni znak (nova vrstica v nizu)",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni\\ndol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "napačen v",
+  "zahteva": "{\"v\": 2, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "napačna vrsta",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"stanje\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "napačen vir",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"mis\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "napačen jezik",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"de\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "napačen id",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"ne sme imeti presledka\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "ni JSON",
+  "zahteva": "pomakni dol",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "JSON ni objekt",
+  "zahteva": "[1,2]",
+  "pricakovano": {
+   "ok": false,
+   "koda": "neveljavno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "več kot 8192 bajtov brez nove vrstice",
+  "zahteva": {
+   "prevelik": true
+  },
+  "pricakovano": {
+   "ok": false,
+   "koda": "prevelik",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "»da« (čaka potrditev ali ne) se zavrne",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"da\", \"vir\": \"tipkovnica\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "priprava": "caka",
+  "pricakovano": {
+   "ok": false,
+   "koda": "zavrnjeno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "»Lina, potrjujem.« se zavrne",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"Lina, potrjujem.\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "pricakovano": {
+   "ok": false,
+   "koda": "zavrnjeno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "»da, pošlji« med čakanjem na potrditev se zavrne",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"da, pošlji\", \"vir\": \"tipkovnica\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "priprava": "caka",
+  "pricakovano": {
+   "ok": false,
+   "koda": "zavrnjeno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "stikalo izklopljeno",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "priprava": "izklop",
+  "pricakovano": {
+   "ok": false,
+   "koda": "ni_dovoljeno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "brez lastnika (gesla)",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"pomakni dol\", \"vir\": \"glas\", \"jezik\": \"sl\", \"id\": \"t-1\"}",
+  "priprava": "brez_lastnika",
+  "pricakovano": {
+   "ok": false,
+   "koda": "ni_dovoljeno",
+   "potrebna_potrditev": false
+  }
+ },
+ {
+  "ime": "2000 štiribajtnih znakov v surovem UTF-8 (pod 8192 bajti) je veljavno",
+  "zahteva": "{\"v\": 1, \"vrsta\": \"ukaz\", \"besedilo\": \"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\", \"vir\": \"tipkovnica\", \"jezik\": \"sl\", \"id\": \"Abcdefghijklmnop\"}",
+  "pricakovano": {
+   "ok": true,
+   "koda": "ok",
+   "potrebna_potrditev": false
+  }
+ }
+]
