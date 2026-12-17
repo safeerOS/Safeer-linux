@@ -529,9 +529,12 @@ def test_zacni_kms_samo_h264(monkeypatch):
     monkeypatch.setattr(lz, "kms_na_voljo", lambda: True)
     monkeypatch.setattr(lz, "kms_monitorji", lambda: 1)
     monkeypatch.setattr(lz, "seja_aktivna", lambda: True)
-    _, _, args = _zacni(monkeypatch, kms=True)
+    _, _, args = _zacni(monkeypatch, kms=True, zmoznosti=["kazalec"])
     assert args[5] == {"sirina": 1920, "visina": 1080, "fps": 60, "kodek": "h264", "qp": 16}
-    z, _, args = _zacni(monkeypatch, kms=True, kodeki=["hevc"], najvecja={"hevc": [3840, 2160]})
+    # kmsgrab kazalca ne zajame: KMS samo gledalcu, ki kazalec narise sam (caps "kazalec"), sicer x11grab.
+    _, _, args = _zacni(monkeypatch, kms=True)
+    assert args[5] is None
+    z, _, args = _zacni(monkeypatch, kms=True, kodeki=["hevc"], najvecja={"hevc": [3840, 2160]}, zmoznosti=["kazalec"])
     assert args[5] is None and z._kodek == "hevc"
 
 
@@ -782,4 +785,5 @@ def test_glava_seje_rece_au():
     """Seja doda "au" v glavo (ne glava_toka: ta ostane bajt za bajtom za stare televizorje)."""
     import inspect
     vir = inspect.getsource(lz)
-    assert 'if cele_slike(kodek_seje, kms):\n                glava["au"] = True' in vir
+    # "au" po dejanskem zajemu (KMS zavrnjen -> x11grab, cele slike); vedenje preverja tests/test_link_zaslon_kms.py.
+    assert 'if cele_slike(kodek_seje, kms_slika is not None):\n                glava["au"] = True' in vir

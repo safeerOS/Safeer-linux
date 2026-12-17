@@ -2115,8 +2115,8 @@ class Zaslon:
         self.tls_mapa = tls_mapa
         #: Uporabnik mora deljenje zaslona vklopiti v Safeer Controlu; privzeto je izklopljeno.
         self.vklopljeno = bool(vklopljeno)
-        #: Zajem prek KMS (privilegiran pomocnik). Privzeto izklopljen: kmsgrab ne narise
-        #: kazalca miske (x11grab ga z -draw_mouse 1), na namizju pa kazalca ne posljemo drugace.
+        #: Zajem prek KMS (privilegiran pomocnik). Privzeto izklopljen; tudi vklopljen velja samo za gledalca, ki
+        #: kazalec narise sam (kmsgrab kazalca ne zajame, glej izbiro v seji).
         self.kms = bool(kms)
         #: Klicatelj (Control) ga nastavi, da si izbiro zapomni in pokaze stanje v pladnju.
         self.ob_spremembi = None
@@ -2430,7 +2430,10 @@ class Zaslon:
         # aktivno sejo (straza med zajemom). Samo H.264: ali pomocnik zna HEVC, ni preverjeno. Pred zaklepom,
         # ker loginctl lahko traja do 3 s.
         # Pomocnik KMS okvirja (rob) ne zna: z robom x11grab.
-        if (self.kms and not rob and not na_drugem and not wayland and kodek_x11 == "h264" and vaapi_x11
+        # kmsgrab kazalca miske ne zajame: KMS samo gledalcu, ki kazalec narise sam (caps "kazalec", okvir 3);
+        # drugim x11grab s kazalcem v sliki, da kazalec na TV ne izgine.
+        if (self.kms and link_kazalec.ZMOZNOST in {str(z) for z in (zmoznosti or [])}
+                and not rob and not na_drugem and not wayland and kodek_x11 == "h264" and vaapi_x11
                 and tuple(odmik) == (0, 0) and kms_na_voljo() and kms_monitorji() == 1 and seja_aktivna() is True):
             kms = {"sirina": sirina, "visina": visina, "fps": int(k["fps"]), "kodek": "h264",
                    "qp": int(k["qp"])}
@@ -2729,6 +2732,9 @@ class Zaslon:
         omejevalnik = self._kljucni
         konec_prevzete = None
         slika = zvok = None
+        # Odprt KMS, ki se ni vpisal v self._proces. Finally ga ustavi, ce seja pade prej:
+        # pomocnik dovoli en zajem naenkrat in bi sicer ostal zaseden.
+        kms_slika = None
         meritve = None
         #: Konec seje za niti utripa in meritev (finally ga nastavi).
         konec_seje = threading.Event()
@@ -2813,7 +2819,14 @@ class Zaslon:
             # Krog ostrine (25. 10. 2026): barve slike, brezizgubno, kazalec kot podatek in profil (gledalec ga pokaze
             # v vrstici, npr. »LAN · 1 Gb/s · neposredno · 2560×1440 · 60 fps«). Starejsi gledalci polja preskocijo.
             glava["barve"] = barve
-            if cele_slike(kodek_seje, kms):
+            # Zajem KMS (do nekaj s) odpremo pred glavo in zunaj kljucavnice. "au" sme reci samo, ko vemo,
+            # ali KMS res tece: ce pomocnik zavrne (slika_kms vrne None), seja gre na x11grab in reze na
+            # cele slike. Znana meja: preklop KMS -> x11grab med sejo (strazi_kms) ostane brez "au"
+            # (glava je ze poslana, _crpaj tece po kosih). x11grab po preklopu uporablja isti ukaz VAAPI
+            # (ena rezina), zato slika ostane cela.
+            _cas("pred_popen_slika", seja)
+            kms_slika = slika_kms(kms, seja) if kms else None
+            if cele_slike(kodek_seje, kms_slika is not None):
                 glava["au"] = True
             if barve == "rgb":
                 glava["brezizgubno"] = True
@@ -2854,13 +2867,11 @@ class Zaslon:
                     nit.start()
                     niti_izpisa.append(nit)
                 return p
-            # Zajem KMS prek pomocnika (do nekaj s) odpremo zunaj kljucavnice; ob vsaki zavrnitvi ostane x11grab kot prej.
-            _cas("pred_popen_slika", seja)
-            kms_slika = slika_kms(kms, seja) if kms else None
             with self._kljucavnica:
                 if self._seja_st != seja or self._posluh is not posluh:
                     if kms_slika is not None:
                         kms_slika.terminate()
+                    kms_slika = None
                     return                  # medtem ustavljeno ali pa se je zacela nova seja
                 # Zajem zazenemo pod kljucem in ga takoj vpisemo: ustavi() ga tako vedno najde.
                 if kms_slika is not None:
@@ -2875,6 +2886,8 @@ class Zaslon:
                 zacetek_zajema = time.monotonic()
                 nit_izpisa = niti_izpisa[0] if niti_izpisa else None
                 self._proces = slika
+                # Vpisano: konec seje pospravi self._proces. Varovalka v finally tega ne ustavi se enkrat.
+                kms_slika = None
                 self._odjemalec = odjemalec
                 self._povezan = True
                 self._kodek = kodek_seje
@@ -2949,6 +2962,9 @@ class Zaslon:
         except (OSError, ssl.SSLError, ValueError):
             pass
         finally:
+            # Izjema po odprtju in pred vpisom (npr. sendall glave): pomocnik bi sicer ostal zaseden.
+            if kms_slika is not None and self._proces is not kms_slika:
+                kms_slika.terminate()
             konec_seje.set()                # niti utripa in meritev nehajo
             budnost.POKROV.sprosti("zaslon-%d" % seja)     # kljucavnica se sprosti; Safeer ne uspava sam
             if omejevalnik.sprejetih or omejevalnik.zavrnjenih:
@@ -3486,6 +3502,9 @@ class Zaslon:
             print("[zaslon] kazalec:", e, flush=True)
             return
         sprememba = link_kazalec.Sprememba()
+        poslanih = 0
+        # Diagnostika poti kazalca kot podatka (TV 30. 11. 2026 ni prejel nobenega sporocila): zagon in stevilo.
+        print("[zaslon] kazalec: nit tece (display %s, odmik %s)" % (display, odmik), flush=True)
         # Stalni takt po monotonicni uri: ce sendall traja dlje od RAZMIK_S, takoj preberemo svez polozaj brez dodatnih 8 ms.
         naslednji = time.monotonic()
         try:
@@ -3508,8 +3527,10 @@ class Zaslon:
                 if sporocilo is not None:
                     if not self._obvesti(odjemalec, sporocilo, prednost=True):
                         break
+                    poslanih += 1
         finally:
             kazalec.zapri()
+            print("[zaslon] kazalec: konec, poslanih sporocil %d" % poslanih, flush=True)
 
     def _obvesti(self, odjemalec, podatki: dict, prednost: bool = False) -> bool:
         """Obvestilo televizorju po isti povezavi kot slika (okvir izbire, kazalec za povecavo ...)."""

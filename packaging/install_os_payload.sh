@@ -23,7 +23,7 @@ for modul in budnost otroci qt_dnevnik nastavitve_shema en_proces storitve_na_za
              os_splet splet_spanje splet_skripte processes_page tab_monitor tab_lifecycle splet_temno splet_varuh jeziki_strani ikone_strani dlna_zvocniki zvok_na_zvocnik adblock config bookmarks_importer doh_proxy filter_lists webkit_filters scit_pravila bank_guard odlozisce_varuh ozadje_strani drm safeer_drm splet_prenosi external_apps i18n pojavna_okna network_errors https_nadgradnja zascita dovoljenja_strani \
              spletni_klepeti katalog_storitev varna_svg varen_xml varen_naslov os_kanali_sporocil vstavi_okno namizni_programi znacke_programov \
              poraba_kanalov os_poraba_kanalov \
-             lupina_most lupina_streznik lupina_proces varuh_procesov urejen_izhod zaslon_namizja navidezni_zaslon evdi_odjemalec razporeditev_zaslonov os_scit_windows link_deljenje link_zaslon link_kazalec link_plosek link_vnos link_zaslon_meritve link_zaslon_profil portal_zaslon; do
+             lupina_most lupina_streznik lupina_proces varuh_procesov urejen_izhod zaslon_namizja navidezni_zaslon evdi_odjemalec razporeditev_zaslonov os_scit_windows link_deljenje link_zaslon link_kms_pomocnik link_kazalec link_plosek link_vnos link_zaslon_meritve link_zaslon_profil portal_zaslon; do
     cp -a "$ROOT/core/$modul.py" "$LIB/core/"
 done
 mkdir -p "$LIB/core/sporocila" && install -m 644 "$ROOT"/core/sporocila/*.py "$LIB/core/sporocila/"
@@ -42,6 +42,12 @@ cp -a "$ROOT/packaging/VERSION_OS" "$LIB/packaging/"
 # Pomocnik Scita: Flatpak in AppImage ga ob prvem vklopu Scita (geslo) polozita na gostitelja (core/os_scit.namesti_pravilo,
 # SHA-256 preveri root). Brez izvrsljivega bita: tu ga nihce ne zaganja.
 install -m 644 "$ROOT/packaging/scit-dns" "$LIB/packaging/scit-dns"
+# Pomocnik KMS je v zanki modulov (core/link_kms_pomocnik.py -> $LIB/core/).
+# Enoti ostaneta v paketu ($LIB/packaging/systemd, 644), ne v /usr/lib/systemd/system
+# in se ob namestitvi ne vklopita: enota s CAP_SYS_ADMIN ne sme teci na vsakem
+# racunalniku. Lastnik ju na svojem prenosniku vklopi rocno z geslom sudo.
+mkdir -p "$LIB/packaging/systemd"
+install -m 644 "$ROOT/packaging/systemd/safeer-kms.service" "$ROOT/packaging/systemd/safeer-kms.socket" "$LIB/packaging/systemd/"
 # En proces (core/en_proces.py): Safeer OS zazene Safeer Control v svojem procesu, zato ima ves tovor Controla
 # (safeer_control.py, moduli Linka, stran assets/link). Iz istega izvora - nicesar ne prepisemo (cp -n).
 TOVOR_CONTROL="$(mktemp -d)"
