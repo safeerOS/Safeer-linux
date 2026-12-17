@@ -67,6 +67,17 @@ class SejaLina(unittest.TestCase):
         self.assertEqual(self.izvor.call_args[0][0], ":51")
         self.assertEqual(self.izvor.call_args[1].get("okolje", {}).get("XAUTHORITY"), LINA["XAUTHORITY"])
 
+    def test_lina_na_waylandu_ne_zajame_uporabnikovega_monitorja(self):
+        with mock.patch("core.seja_prikaza.je_wayland", return_value=True), \
+                mock.patch.object(link_zaslon.Zaslon, "_odpri_portal") as portal, \
+                mock.patch.object(link_zaslon.Zaslon, "_na_drugem", return_value=True) as drugi:
+            seja = self.z.zacni("tv", cilj="lina", lina=LINA)
+            portal.assert_not_called()
+            drugi.assert_not_called()
+        self.assertEqual(seja["screen"], "lina")
+        self.assertEqual(self.zajeto[-1][6], ":51")
+        self.assertIsNone(self.z._geometrija_x11)
+
     def test_namizje_kot_prej(self):
         seja = self.z.zacni("tv", cilj="desktop")
         self.assertEqual(seja["screen"], "desktop")
@@ -128,13 +139,13 @@ class ScreenStartLina(unittest.TestCase):
     def test_brez_zascite_ni_dovoljeno(self):
         klici, izid = self._start(zascita="")
         self.assertFalse(izid["ok"])
-        self.assertEqual(izid.get("code"), "ni_dovoljeno")
+        self.assertEqual(izid.get("code"), "ni_ozji_krog")
         self.assertEqual(klici, [])
 
     def test_izven_ozjega_kroga_ni_dovoljeno(self):
         klici, izid = self._start(ozji=False)
         self.assertFalse(izid["ok"])
-        self.assertEqual(izid.get("code"), "ni_dovoljeno")
+        self.assertEqual(izid.get("code"), "ni_ozji_krog")
         self.assertEqual(klici, [])
 
     def test_lina_nima_zaslona(self):

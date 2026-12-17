@@ -27,7 +27,7 @@ def _moja_datoteka(pot: str) -> Optional[bytes]:
     """Vsebina navadne datoteke tega uporabnika (brez povezav, najvec 64 KiB) ali None."""
     try:
         fd = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except OSError:
+    except (OSError, ValueError):       # ValueError: NUL v poti
         return None
     try:
         st = os.fstat(fd)
@@ -65,7 +65,7 @@ def mape() -> List[str]:
     vsebina = _moja_datoteka(KAZALEC)
     if vsebina is not None:
         pot = vsebina.decode("utf-8", "replace").strip()
-        if os.path.isabs(pot) and "\n" not in pot:
+        if os.path.isabs(pot) and "\n" not in pot and "\0" not in pot:
             izid.append(pot)
     if os.environ.get("LINA_DATA"):
         izid.append(os.environ["LINA_DATA"])
@@ -81,7 +81,7 @@ def _iz_mape(podatki: str) -> Dict[str, str]:
     try:
         zapis = json.loads(vsebina)
         zaslon, pid, zagon = zapis.get("DISPLAY"), zapis.get("pid"), zapis.get("zagon")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return {}
     m = _STEVILKA.fullmatch(zaslon) if isinstance(zaslon, str) else None
     if not m or not _moja_vticnica(os.path.join(X11_MAPA, "X" + m.group(1))):

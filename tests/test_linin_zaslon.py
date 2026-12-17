@@ -114,3 +114,23 @@ def test_zmoznost_screen_lina_v_registru_in_prijavi():
     with open(os.path.join(koren, "core", "safeer_link.py"), encoding="utf-8") as f:
         assert '+ (["screen.lina"] if self.zaslon is not None and _lina_namescena() else [])' in f.read()
     assert "screen.lina" in link_zmoznosti.ZMOZNOSTI
+
+
+def test_globoko_gnezden_json(okolje):
+    (okolje / "linin-zaslon.okolje").write_text("[" * 30000)
+    assert lz.okolje() == {}
+
+
+def test_nul_v_kazalcu(okolje):
+    os.makedirs(os.path.dirname(lz.KAZALEC), mode=0o700)
+    with open(lz.KAZALEC, "w") as f:
+        f.write("/tmp/a\0b")
+    assert lz.okolje()["DISPLAY"] == ":51"      # kazalec zavrnjen, LINA_DATA velja
+
+
+def test_pid_pod_2(okolje):
+    (okolje / "linin-zaslon.okolje").write_text(json.dumps({"DISPLAY": ":51", "pid": 1, "zagon": "987654"}))
+    os.makedirs(lz.PROC + "/1", exist_ok=True)
+    with open(lz.PROC + "/1/stat", "w") as f:
+        f.write("1 (init) S " + " ".join(["0"] * 18) + " 987654 0 0\n")
+    assert lz.okolje() == {}

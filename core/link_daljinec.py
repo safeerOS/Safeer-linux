@@ -533,7 +533,8 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 # preverimo ob vsaki zahtevi (oglas "screen.lina" v seznamu naprav je lahko zastarel).
                 from core import link_dostop, linin_zaslon
                 if not zascita or not link_dostop.v_ozjem_krogu(posiljatelj):
-                    koncaj(izid(False, "Linin zaslon sme gledati samo naprava iz ožjega kroga", koda="ni_dovoljeno"))
+                    # Lastna koda: "ni_dovoljeno" TV razume kot izklopljen zaslon ali cakajoco prosnjo za dostop.
+                    koncaj(izid(False, "Linin zaslon sme gledati samo naprava iz ožjega kroga", koda="ni_ozji_krog"))
                     return
                 okolje_line = linin_zaslon.okolje()
                 if not okolje_line:
