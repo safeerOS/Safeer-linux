@@ -940,7 +940,10 @@ class OddaljeniGledalec(Gtk.Window):
         self.stanje = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.stanje.set_halign(Gtk.Align.CENTER)
         self.stanje.set_valign(Gtk.Align.CENTER)
+        self.stanje.add_css_class("osd")    # sporocilo stoji nad zadnjo sliko: na svetli temi je bilo temno na crnem
         self.napis = Gtk.Label(label="Povezujem ...")
+        for rob in ("top", "bottom", "start", "end"):
+            getattr(self.napis, "set_margin_" + rob)(12)
         self.napis.set_wrap(True)
         self.ponovno = Gtk.Button(label="Povezi znova")
         self.ponovno.set_visible(False)
