@@ -215,6 +215,27 @@ class Podaljsek(unittest.TestCase):
         izid = self._start(_Lazni(), {"screen": "desktop", "extend": True})
         self.assertFalse(izid["ok"])
 
+    def test_stop_odgovori_tudi_ob_napaki_izklopa(self):
+        z = _Lazni()
+        self._start(z, {"screen": "desktop", "extend": True})
+        link_zaslon.PODALJSEK = mock.Mock(side_effect=OSError("evdi"))
+        izidi = []
+        link_daljinec.izvedi_control("screen.stop", {}, lambda u: None, izidi.append, posiljatelj="tv", zaslon=z)
+        self.assertTrue(izidi[-1]["ok"])
+
+    def test_napaka_po_odgovoru_ne_odgovori_dvakrat(self):
+        izidi = []
+
+        def koncaj(r):
+            izidi.append(r)
+            raise ValueError("prenos odgovora")     # napaka PO odgovoru
+        link_daljinec.izvedi_control("screen.start", {"screen": "desktop", "extend": True}, lambda u: None,
+                                     koncaj, posiljatelj="tv", zaslon=_Lazni())
+        _pocakaj(izidi)
+        time.sleep(0.2)
+        self.assertEqual(len(izidi), 1)
+        self.assertTrue(izidi[0]["ok"])
+
     def test_druga_naprava_ne_pospravi(self):
         z = _Lazni()
         self._start(z, {"screen": "desktop", "extend": True})
