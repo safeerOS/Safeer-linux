@@ -136,6 +136,99 @@ class Podaljsek(unittest.TestCase):
                 self.assertIsNot(_pocakaj(niti), threading.current_thread(), dejanje)
                 self.assertTrue(_pocakaj(izidi)["ok"])
 
+    def _pocasen_izklop(self, sekund=0.6):
+        """Pravi izklop (xrandr, konec evdi) traja sekunde; PODALJSEK tece pod kljucavnico."""
+        self.izklop_tece = threading.Event()
+        pravi = self.os
+
+        def pocasen(d, naprava=""):
+            r = pravi(d, naprava)
+            if d == "izklop":
+                self.izklop_tece.set()
+                time.sleep(sekund)
+            return r
+        p = mock.patch.object(link_zaslon, "PODALJSEK", pocasen)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _ukaz(self, dejanje, parametri, z, naprava="tv"):
+        izidi, t = [], time.monotonic()
+        link_daljinec.izvedi_control(dejanje, parametri, lambda u: None, izidi.append, posiljatelj=naprava, zaslon=z)
+        return izidi, time.monotonic() - t
+
+    def test_stop_in_takoj_start_ne_ustavita_glavne_niti(self):
+        """Ponovni pregled 17. 12. 2026: TV ob menjavi nacina poslje stop in takoj start; start je na glavni niti cakal
+        na izklop monitorja in namizje je zamrznilo."""
+        self._pocasen_izklop()
+        for naprava in ("tv", "telefon"):
+            z = _Lazni()
+            self.izklop_tece.clear()
+            self._start(z, {"screen": "desktop", "extend": True})
+            _, trajanje = self._ukaz("screen.stop", {}, z)
+            self.assertLess(trajanje, 0.3)
+            self.assertTrue(self.izklop_tece.wait(3))
+            izidi, trajanje = self._ukaz("screen.start", {"screen": "desktop"}, z, naprava)
+            self.assertLess(trajanje, 0.3, naprava)
+            self.assertTrue(_pocakaj(izidi)["ok"])
+
+    def test_stop_med_cakanjem_na_izklop_ne_zacne_seje(self):
+        """Start brez extend caka v niti na izklop, vmes pride stop: po potrjenem stopu se seja ne sme zaceti."""
+        self._pocasen_izklop()
+        z = _Lazni()
+        self._start(z, {"screen": "desktop", "extend": True})
+        izidi, _ = self._ukaz("screen.start", {"screen": "desktop"}, z)
+        self.assertTrue(self.izklop_tece.wait(3))
+        stop, _ = self._ukaz("screen.stop", {}, z)
+        self.assertTrue(stop[-1]["ok"])
+        self.assertEqual(_pocakaj(izidi)["code"], "preklicano")
+        self.assertEqual(len(z.klici), 1)
+
+    def test_stop_med_vklopom_po_tuji_seji(self):
+        """Pred tem je gledal telefon (Zaslon si ga zapomni): stop TV med vklopom mora preklicati start TV, telefonove
+        seje pa ne sme koncati. Naprava brez cakajocega starta se vedno dobi ni_seje."""
+        z = _Lazni()
+        z.sme_ustaviti = lambda naprava, *a: naprava == "telefon"
+        vklop, naprej = threading.Event(), threading.Event()
+        pravi = self.os
+
+        def pocasen(d, naprava=""):
+            if d == "vklop":
+                vklop.set()
+                naprej.wait(3)
+            return pravi(d, naprava)
+        with mock.patch.object(link_zaslon, "PODALJSEK", pocasen):
+            izidi, _ = self._ukaz("screen.start", {"screen": "desktop", "extend": True}, z)
+            self.assertTrue(vklop.wait(3))
+            tuj, _ = self._ukaz("screen.stop", {}, z, "tablica")
+            self.assertEqual(tuj[-1]["code"], "ni_seje")
+            stop, _ = self._ukaz("screen.stop", {}, z)
+            self.assertTrue(stop[-1]["ok"], stop)
+            naprej.set()
+            self.assertEqual(_pocakaj(izidi)["code"], "preklicano")
+        self.assertEqual((z.klici, z.ustavljen), ([], 0))
+        self.assertEqual(link_zaslon._PODALJSAN, {}, "monitor se ugasne")
+        for _ in range(100):
+            if not link_zaslon.zacetek_caka("tv"):
+                break
+            time.sleep(0.01)
+        self.assertEqual(self._ukaz("screen.stop", {}, z)[0][-1]["code"], "ni_seje")
+
+    def test_dva_hitra_starta_extend_monitorja_ne_izgubita(self):
+        """Prvi start je zastarel, drugi iste naprave ze uporablja isti monitor: prvi ga ne sme ugasniti."""
+        z = _Lazni()
+        pravi, prvi = link_zaslon.prizgi_podaljsek, []
+
+        def prizgi(naprava, zahteva):
+            r = pravi(naprava, zahteva)
+            if not prvi:
+                prvi.append(zahteva)
+                link_zaslon.nova_zahteva(naprava)      # drugi start iste naprave pride tik po vklopu
+            return r
+        with mock.patch.object(link_zaslon, "prizgi_podaljsek", prizgi):
+            izid = self._start(z, {"screen": "desktop", "extend": True})
+        self.assertEqual(izid["code"], "preklicano")
+        self.assertEqual(self.os.klici, [("vklop", "tv")])
+
     def test_zahteva_druge_naprave_stopa_ne_preklice(self):
         """Pregled 17. 12. 2026: stop naprave A in takoj start naprave B - monitor A se mora ugasniti."""
         self.assertTrue(link_zaslon.prizgi_podaljsek("tv", link_zaslon.nova_zahteva("tv"))["ok"])

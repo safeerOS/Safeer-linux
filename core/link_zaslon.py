@@ -605,12 +605,17 @@ PODALJSEK: Optional[Callable] = None
 #: Naprava, ki ji je podaljsek prizgala SEJA (screen.start "extend"); podaljska, ki ga je prizgal uporabnik, seja ne ugasne.
 _PODALJSEK_SEJE: Dict[str, str] = {}
 _podaljsek_zaklep = threading.Lock()
+#: Preverba zahteve in zacetek seje skupaj: stop med njima bi seja prezivela. Drzi se samo za zacni()/ustavi(), nikoli med
+#: vklopom ali izklopom monitorja.
+zacetek_zaklep = threading.Lock()
 #: Stevec zahtev screen.start/stop: vklop (do 8 s v niti) po novejsi zahtevi ne sme zaceti seje. Svoja kljucavnica:
 #: nova zahteva (glavna nit) ne sme cakati na vklop ali izklop monitorja.
 _ZAHTEVA = [0]
 _zahteva_zaklep = threading.Lock()
 #: Zadnja zahteva vsake naprave: konec seje ene naprave ne sme obdrzati monitorja zaradi zahteve druge.
 _ZAHTEVA_NAPRAVE: Dict[str, int] = {}
+#: Naprave, katerih screen.start se caka v niti (vklop ali izklop monitorja): njihov stop velja, ceprav seje se ni.
+_CAKA_ZACETEK: Dict[str, int] = {}
 #: Seja se je koncala brez screen.stop: toliko pocakamo na ponovno povezavo, preden dodatni zaslon ugasnemo.
 PODALJSEK_POCAKA_S = 15.0
 
@@ -621,6 +626,18 @@ def nova_zahteva(naprava: str = "") -> int:
         if naprava:
             _ZAHTEVA_NAPRAVE[_kljuc_naprave(naprava)] = _ZAHTEVA[0]
         return _ZAHTEVA[0]
+
+
+def zacetek_caka(naprava: str, sprememba: int = 0) -> bool:
+    """Ali screen.start te naprave se caka v niti; `sprememba` +1 ob zacetku niti, -1 ob koncu."""
+    kljuc = _kljuc_naprave(naprava)
+    with _zahteva_zaklep:
+        stevilo = _CAKA_ZACETEK.get(kljuc, 0) + sprememba
+        if stevilo > 0:
+            _CAKA_ZACETEK[kljuc] = stevilo
+        else:
+            _CAKA_ZACETEK.pop(kljuc, None)
+        return stevilo > 0
 
 
 def zahteva_velja(st: int) -> bool:
@@ -667,6 +684,12 @@ def podaljsek_seje(naprava: str = "") -> bool:
     """Ali gori podaljsek, ki ga je prizgala seja (te naprave; prazno = katere koli)."""
     kljuc = _PODALJSEK_SEJE.get("naprava")
     return bool(kljuc) and (not naprava or kljuc == _kljuc_naprave(naprava))
+
+
+def podaljsek_zaseden(naprava: str = "") -> bool:
+    """Ali bi pospravi_podaljsek cakal: podaljsek seje gori ali pa se ravno ugasa (seja je takrat ze pozabljena,
+    kljucavnica pa zasedena vec sekund). Vrstni red preverb je pomemben: najprej seja, nato kljucavnica."""
+    return podaljsek_seje(naprava) or _podaljsek_zaklep.locked()
 
 
 def pospravi_podaljsek(naprava: str = "", zahteva: Optional[int] = None) -> bool:
