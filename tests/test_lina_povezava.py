@@ -296,6 +296,26 @@ var assert = require("assert");
 """
         subprocess.run(["node", "-e", koda], check=True, timeout=20)
 
+    @unittest.skipUnless(shutil.which("node"), "node ni namescen")
+    def test_zastarel_ukaz_se_ne_poslje(self):
+        a = self.js.index("  function izberiZadetek(v) {")
+        koda = """
+var polje = { value: "ugasni luc" }, poslano = [], iskano = [];
+function $() { return polje; }
+function zapomniIzbiro() {}
+function skrijZadetke() {}
+function isci(q) { iskano.push(q); }
+function povejLini(q) { poslano.push(q); }
+""" + self.js[a:self.js.index('    else if (v.vrsta === "spletNaslov")', a)] + """
+}
+var assert = require("assert");
+izberiZadetek({ vrsta: "lina", q: "prizgi luc" });
+assert.deepStrictEqual([poslano, iskano], [[], ["ugasni luc"]]);
+izberiZadetek({ vrsta: "lina", q: "ugasni luc" });
+assert.deepStrictEqual(poslano, ["ugasni luc"]);
+"""
+        subprocess.run(["node", "-e", koda], check=True, timeout=20)
+
 
 if __name__ == "__main__":
     unittest.main()

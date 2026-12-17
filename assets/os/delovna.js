@@ -3223,9 +3223,9 @@
     klic("lupaZapomni", [ql, k, prvi]).catch(function () {});
   }
   function izberiZadetek(v) {
+    zapomniIzbiro(v);
     // Besedilo se je po izrisu spremenilo: Lini ne posljemo starega ukaza, ampak poiscemo znova.
     if (v.vrsta === "lina" && v.q !== $("iskalnoPolje").value.trim()) { isci($("iskalnoPolje").value); return; }
-    zapomniIzbiro(v);
     skrijZadetke();
     if (v.vrsta === "splet") odpriSplet(v.q);
     else if (v.vrsta === "lina") povejLini(v.q, v.glas);
