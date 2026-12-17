@@ -620,11 +620,14 @@ def zahteva_velja(st: int) -> bool:
 
 
 def podaljsek_mozen() -> bool:
-    """Ali racunalnik zna dodatni zaslon (oglas "screen.extend"): Safeer OS tece in modul evdi je nalozen."""
+    """Ali racunalnik zna dodatni zaslon (oglas "screen.extend"): Safeer OS tece, modul evdi je nalozen in knjiznica
+    libevdi je vidna temu procesu (enaki pogoji kot SafeerOS._navidezni_zaslon; v Flatpaku /usr/local ni viden -
+    testni PC 17. 12. 2026: oglaseno, vklop pa ni_knjiznice)."""
     if PODALJSEK is None:
         return False
+    import ctypes.util
     from core import navidezni_zaslon
-    return navidezni_zaslon.modul_nalozen()
+    return navidezni_zaslon.modul_nalozen() and bool(ctypes.util.find_library("evdi"))
 
 
 def prizgi_podaljsek(naprava: str, zahteva: int) -> dict:

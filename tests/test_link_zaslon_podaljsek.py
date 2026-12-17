@@ -243,8 +243,14 @@ class Podaljsek(unittest.TestCase):
         link_daljinec.izvedi_control("screen.stop", {}, lambda u: None, izidi.append, posiljatelj="telefon", zaslon=z)
         self.assertEqual(self.os.klici, [("vklop", "tv")])
 
+    def test_brez_knjiznice_ni_oglasa(self):
+        with mock.patch("core.navidezni_zaslon.modul_nalozen", return_value=True), \
+                mock.patch("ctypes.util.find_library", return_value=None):
+            self.assertFalse(link_zaslon.podaljsek_mozen())
+
     def test_mozen_samo_z_os_in_modulom(self):
-        with mock.patch("core.navidezni_zaslon.modul_nalozen", return_value=True):
+        with mock.patch("core.navidezni_zaslon.modul_nalozen", return_value=True), \
+                mock.patch("ctypes.util.find_library", return_value="libevdi.so.1"):
             self.assertTrue(link_zaslon.podaljsek_mozen())
             with mock.patch.object(link_zaslon, "PODALJSEK", None):
                 self.assertFalse(link_zaslon.podaljsek_mozen())
