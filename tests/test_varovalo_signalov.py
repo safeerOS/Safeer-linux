@@ -315,3 +315,21 @@ def test_clan_skupine_postane_zombi_med_preverjanjem(varovalo, monkeypatch):
     monkeypatch.setattr(vs, "_zombi", lambda pid: next(stanja, True))
     monkeypatch.setattr(vs, "_ppid", lambda pid: 1)
     assert varovalo._skupina_dovoljena(777)
+
+
+def test_osirotel_clan_umre_sele_po_ponovnem_pogledu(varovalo, monkeypatch):
+    """CI 50048991718: osirotel clan je bil tudi ob drugem pogledu se ziv, zombi je postal trenutek zatem."""
+    import varovalo_signalov as vs
+    stanja = iter([False] * 5)
+    monkeypatch.setattr(vs, "_vsi_procesi", lambda: [424242])
+    monkeypatch.setattr(vs, "_pgrp", lambda pid: 777)
+    monkeypatch.setattr(vs, "_zombi", lambda pid: next(stanja, True))
+    monkeypatch.setattr(vs, "_ppid", lambda pid: 1)
+    assert varovalo._skupina_dovoljena(777)
+
+
+def test_ziv_tujec_v_skupini_ostane_krsitev(varovalo, tujec):
+    with pytest.raises(KrsitevSignala):
+        os.killpg(tujec, signal.SIGTERM)
+    assert _ziv(tujec)
+    varovalo.krsitve.clear()
