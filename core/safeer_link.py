@@ -1729,6 +1729,9 @@ class SafeerLink:
             dodatne_zmoznosti=(["files"] if self.datoteke is not None else [])
             + (["apps"] if self.programi is not None and self.programi.vklopljeno else [])
             + (["desktop"] if self.zaslon is not None and self.zaslon.na_voljo().get("dovoljeno") else [])
+            # Kazalec kot podatek s povratkom v sliko (link_zaslon.PRVI_KAZALEC_S): samo takemu racunalniku TV poslje
+            # caps "kazalec"; starejsi Linux ob napaki niti kazalca ostane brez kazalca (pregled 17. 12. 2026).
+            + (["screen.cursor"] if self.zaslon is not None else [])
             # Safeer Chat: sporocila sprejema Control (in jih vpise v Sporocila Safeer OS). chat.delete: zna zahtevo za
             # izbris (payload.delete) - Android sicer »Izbrisi na vseh« zadrzi (pregled D5, core/sporocila/izbris_linka.py).
             + (["chat", "chat.delete"] if self.control else [])

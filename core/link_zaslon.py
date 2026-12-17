@@ -1576,6 +1576,35 @@ def slika_kms(zahteva: dict, seja: int = 0) -> Optional[_ProcesSlike]:
     return slika
 
 
+#: Ce nit kazalca toliko casa po zagonu ni poslala prvega sporocila, se zajem znova zazene s kazalcem v sliki
+#: (lastnik 17. 12. 2026: trajni kazalec na TV; 30. 11. TV ni prejel nobenega sporocila in je ostal brez kazalca).
+PRVI_KAZALEC_S = 2.0
+
+
+def ukaz_s_kazalcem(ukaz: List[str]) -> Optional[List[str]]:
+    """Isti zajem x11grab s kazalcem v sliki (-draw_mouse 1); None, ce ukaz nima -draw_mouse (npr. kmsgrab)."""
+    try:
+        i = ukaz.index("-draw_mouse")
+    except ValueError:
+        return None
+    nov = list(ukaz)
+    nov[i + 1] = "1"
+    return nov
+
+
+def povrni_kazalec_v_sliko(celica: list, slika, zazeni: Callable[[], subprocess.Popen]) -> bool:
+    """Zamenja ukaz v celici (iz nje bere zazeni) z zajemom s kazalcem in preklopi proces slike; ob neuspehu vrne staro."""
+    star = celica[0]
+    nov = ukaz_s_kazalcem(star)
+    if nov is None or nov == star:
+        return False
+    celica[0] = nov
+    if slika.preklopi(zazeni):
+        return True
+    celica[0] = star
+    return False
+
+
 def odpri_sliko(zazeni_x11: Callable[[], subprocess.Popen], kms: Optional[dict] = None,
                 seja: int = 0) -> Tuple[_ProcesSlike, bool]:
     """(proces slike, ali je KMS). Brez zahteve KMS ali ob vsaki zavrnitvi: x11grab kot prej."""
@@ -2236,6 +2265,8 @@ class Zaslon:
             "plosek": self._plosek.mozno(),
             "kakovosti": sorted(KAKOVOSTI),
             "locen_zaslon": self.drugi is not None,
+            # Kazalec kot podatek s povratkom v sliko (isto kot zmoznost "screen.cursor" v seznamu naprav).
+            "cursor": True,
         }
 
     def stanje(self) -> dict:
@@ -2857,9 +2888,11 @@ class Zaslon:
             # stderr v omejen rep (prej DEVNULL: vzrok odpovedi ni bil v nobenem dnevniku); bere ga nit za VSAK
             # proces slike te seje (tudi nadomestni x11grab po preklopu KMS).
             rep_izpisa, niti_izpisa = RepIzpisa(), []
+            # En ukaz za vse zagone te seje (znova, preklop KMS): po povratku kazalca v sliko ostane -draw_mouse 1.
+            ukaz_celica = [ukaz]
 
             def zazeni_x11():
-                p = subprocess.Popen(ukaz, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                p = subprocess.Popen(ukaz_celica[0], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      stdin=subprocess.DEVNULL, bufsize=0, env=okolje, **dodatno)
                 if getattr(p, "stderr", None) is not None:
                     nit = threading.Thread(target=beri_izpis, args=(p.stderr, rep_izpisa),
@@ -2922,7 +2955,10 @@ class Zaslon:
                      meritve.opis["pot"], ", ping v toku" if utrip else "",
                      ", pomanjsa graficna" if ukaz_pomanjsa_gpu(ukaz) else ""), flush=True)
             if self._kazalec_x11 is not None:
+                def povratek_kazalca(_slika=slika):
+                    return self._proces is _slika and povrni_kazalec_v_sliko(ukaz_celica, _slika, zazeni_x11)
                 niti.append(threading.Thread(target=self._posiljaj_kazalec, args=(odjemalec, konec_seje),
+                                             kwargs={"povratek": povratek_kazalca},
                                              name="safeer-zaslon-kazalec", daemon=True))
             if getattr(self, "_geometrija_x11", None) is not None:
                 niti.append(threading.Thread(target=self._strazi_geometrijo,
@@ -3493,13 +3529,40 @@ class Zaslon:
         print("[zaslon] profil: %s" % json.dumps(profil, ensure_ascii=False), flush=True)
         return profil
 
-    def _posiljaj_kazalec(self, odjemalec, konec: threading.Event) -> None:
-        """Kazalec kot podatek (okvir 3) gledalcu, ki ga kaze sam: polozaj ob premiku, oblika in slika ob menjavi."""
+    def _posiljaj_kazalec(self, odjemalec, konec: threading.Event,
+                          povratek: Optional[Callable[[], bool]] = None) -> None:
+        """Kazalec kot podatek (okvir 3) gledalcu, ki ga kaze sam: polozaj ob premiku, oblika in slika ob menjavi.
+
+        povratek: znova zazene zajem s kazalcem v sliki. Poklice se, ce nit ne more zaceti, med sejo pade ali v
+        PRVI_KAZALEC_S ne poslje prvega sporocila (straza je zunaj te niti, ker ta lahko obtici v pisanju); gledalec
+        nato dobi {"kazalec_v_sliki": true} in te seje nobenega kazalca vec.
+        """
         display, odmik = self._kazalec_x11
+        prvo, ustavi, odsel, enkrat = threading.Event(), threading.Event(), threading.Event(), threading.Lock()
+
+        def povrni(razlog: str) -> None:
+            # Seja se konca (konec, nov gledalec, pisanje ne gre): povratek ni potreben.
+            if (povratek is None or konec.is_set() or odsel.is_set() or self._odjemalec is not odjemalec
+                    or not enkrat.acquire(blocking=False)):
+                return
+            ustavi.set()
+            if povratek():
+                print("[zaslon] kazalec: v sliki (%s)" % razlog, flush=True)
+                self._obvesti(odjemalec, {"kazalec_v_sliki": True}, prednost=True)
+            else:
+                ustavi.clear()
+                print("[zaslon] kazalec: povratek v sliko ni uspel (%s)" % razlog, flush=True)
+
+        def straza() -> None:
+            if not prvo.wait(PRVI_KAZALEC_S):
+                povrni("ni prvega sporocila v %.1f s" % PRVI_KAZALEC_S)
+        if povratek is not None:
+            threading.Thread(target=straza, name="safeer-zaslon-kazalec-straza", daemon=True).start()
         try:
             kazalec = link_kazalec.KazalecX11(display)
-        except OSError as e:
+        except Exception as e:          # tudi manjkajoc simbol knjiznice (AttributeError), ne le OSError
             print("[zaslon] kazalec:", e, flush=True)
+            povrni("napaka ob zagonu")
             return
         sprememba = link_kazalec.Sprememba()
         poslanih = 0
@@ -3508,7 +3571,7 @@ class Zaslon:
         # Stalni takt po monotonicni uri: ce sendall traja dlje od RAZMIK_S, takoj preberemo svez polozaj brez dodatnih 8 ms.
         naslednji = time.monotonic()
         try:
-            while not konec.is_set():
+            while not konec.is_set() and not ustavi.is_set():
                 cakanje = naslednji - time.monotonic()
                 if cakanje > 0 and konec.wait(cakanje):
                     break
@@ -3524,10 +3587,15 @@ class Zaslon:
                 slika = (self._slika.get("width", 1), self._slika.get("height", 1))
                 sporocilo = sprememba.naslednje(stanje, odmik, self._izvor, slika,
                                                 okvir_roba(slika[0], slika[1], getattr(self, "_rob", 0)))
-                if sporocilo is not None:
+                if sporocilo is not None and not ustavi.is_set():
                     if not self._obvesti(odjemalec, sporocilo, prednost=True):
+                        odsel.set()
                         break
                     poslanih += 1
+                    prvo.set()
+        except Exception as e:
+            print("[zaslon] kazalec:", e, flush=True)
+            povrni("napaka med sejo")
         finally:
             kazalec.zapri()
             print("[zaslon] kazalec: konec, poslanih sporocil %d" % poslanih, flush=True)
