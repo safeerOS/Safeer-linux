@@ -1595,7 +1595,7 @@ Item {
         z: 20
         property var ob: null
         anchors.horizontalCenter: parent.horizontalCenter
-        y: koren.height - koren.robSpodaj - 30 - height
+        y: koren.height - koren.robSpodaj - 70 - (height - 40)     // daljse besedilo raste navzgor
         height: Math.max(40, napisObv.height + 20); radius: 20; width: vrsticaObv.width + 30
         color: koren.plosca(0.94); border.color: koren.crta(0.14)
         opacity: 0; visible: opacity > 0
