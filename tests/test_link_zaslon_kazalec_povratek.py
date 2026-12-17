@@ -33,6 +33,7 @@ def _zaslon(monkeypatch, kazalec, obvesti):
     monkeypatch.setattr(link_kazalec, "Sprememba", _Sprememba)
     monkeypatch.setattr(link_kazalec, "RAZMIK_S", 0.001)
     monkeypatch.setattr(lz, "PRVI_KAZALEC_S", 0.2)
+    monkeypatch.setattr(lz, "POVRATEK_PREMOR_S", 0.01)
     z = lz.Zaslon()
     odjemalec = object()
     z._odjemalec = odjemalec
@@ -204,9 +205,29 @@ def test_neuspel_povratek_brez_obvestila(monkeypatch):
     z, odjemalec = _zaslon(monkeypatch, kazalec, obvesti)
     povratek, konec = _Povratek(izid=False), threading.Event()
     _pozeni(z, odjemalec, povratek, konec).join(3)
-    assert _pocakaj(lambda: povratek.klicev == 1)
+    assert _pocakaj(lambda: povratek.klicev == lz.POVRATEK_POSKUSOV)
     time.sleep(0.3)
+    assert povratek.klicev == lz.POVRATEK_POSKUSOV
     assert {"kazalec_v_sliki": True} not in poslano
+    konec.set()
+
+
+def test_povratek_ponovi_po_neuspelem_preklopu(monkeypatch):
+    poslano, obvesti = _obvestila()
+
+    def kazalec(d):
+        raise OSError("ni zaslona")
+    z, odjemalec = _zaslon(monkeypatch, kazalec, obvesti)
+    izidi = [False, True]
+
+    class _Dvakrat(_Povratek):
+        def __call__(self):
+            self.klicev += 1
+            return izidi[min(self.klicev - 1, 1)]
+    povratek, konec = _Dvakrat(), threading.Event()
+    _pozeni(z, odjemalec, povratek, konec).join(3)
+    assert _pocakaj(lambda: {"kazalec_v_sliki": True} in poslano)
+    assert povratek.klicev == 2
     konec.set()
 
 

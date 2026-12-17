@@ -1579,6 +1579,9 @@ def slika_kms(zahteva: dict, seja: int = 0) -> Optional[_ProcesSlike]:
 #: Ce nit kazalca toliko casa po zagonu ni poslala prvega sporocila, se zajem znova zazene s kazalcem v sliki
 #: (lastnik 17. 12. 2026: trajni kazalec na TV; 30. 11. TV ni prejel nobenega sporocila in je ostal brez kazalca).
 PRVI_KAZALEC_S = 2.0
+#: Povratek v sliko: toliko poskusov preklopa s premorom med njimi (pregled 17. 12.: en neuspel poskus je pustil TV brez kazalca).
+POVRATEK_POSKUSOV = 3
+POVRATEK_PREMOR_S = 0.5
 
 
 def ukaz_s_kazalcem(ukaz: List[str]) -> Optional[List[str]]:
@@ -2266,7 +2269,7 @@ class Zaslon:
             "kakovosti": sorted(KAKOVOSTI),
             "locen_zaslon": self.drugi is not None,
             # Kazalec kot podatek s povratkom v sliko (isto kot zmoznost "screen.cursor" v seznamu naprav).
-            "cursor": True,
+            "cursor": not wayland,
         }
 
     def stanje(self) -> dict:
@@ -3546,12 +3549,16 @@ class Zaslon:
                     or not enkrat.acquire(blocking=False)):
                 return
             ustavi.set()
-            if povratek():
-                print("[zaslon] kazalec: v sliki (%s)" % razlog, flush=True)
-                self._obvesti(odjemalec, {"kazalec_v_sliki": True}, prednost=True)
-            else:
-                ustavi.clear()
-                print("[zaslon] kazalec: povratek v sliko ni uspel (%s)" % razlog, flush=True)
+            # Preklop zavrne tudi zamenjava, ki se ni izpraznjena (_ProcesSlike.znova): nekaj poskusov, ne enega.
+            for poskus in range(POVRATEK_POSKUSOV):
+                if poskus and (konec.wait(POVRATEK_PREMOR_S) or self._odjemalec is not odjemalec):
+                    break
+                if povratek():
+                    print("[zaslon] kazalec: v sliki (%s)" % razlog, flush=True)
+                    self._obvesti(odjemalec, {"kazalec_v_sliki": True}, prednost=True)
+                    return
+            ustavi.clear()
+            print("[zaslon] kazalec: povratek v sliko ni uspel (%s)" % razlog, flush=True)
 
         def straza() -> None:
             if not prvo.wait(PRVI_KAZALEC_S):
