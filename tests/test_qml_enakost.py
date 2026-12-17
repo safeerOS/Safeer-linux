@@ -153,6 +153,18 @@ class PotSkoziSafeerOs(unittest.TestCase):
             self._klic("prilepiDatoteke", [["/tmp/a"], "/tmp/c", True])
             dat.prilepi.assert_called_with(["/tmp/a"], "/tmp/c", True)
 
+    def test_povezava_z_lino(self):
+        import safeer_os as so
+        odgovor = {"ok": True, "koda": "ok", "besedilo": "Narejeno.", "potrebna_potrditev": False}
+        with mock.patch.object(so.lina_povezava, "na_voljo", return_value=True), \
+                mock.patch.object(so.lina_povezava, "poslji", return_value=odgovor) as poslji, \
+                mock.patch.object(so.os_govor, "jezik_govora", return_value="sl"):     # sicer jezik okolja (LANG)
+            self.assertEqual(self._klic("linaNaVoljo", []), (7, True, True))
+            self.assertEqual(self._klic("linaPoslji", ["prizgi luc", "glas"]), (7, True, odgovor))
+            poslji.assert_called_with("prizgi luc", "glas", "sl")
+            self._klic("linaPoslji", ["prizgi luc", "kar koli"])
+            poslji.assert_called_with("prizgi luc", "tipkovnica", "sl")
+
     def test_naprave_mediji_programi(self):
         import safeer_os as so
         control = mock.MagicMock(return_value={"ok": True})
