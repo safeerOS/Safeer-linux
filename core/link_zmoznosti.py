@@ -27,6 +27,8 @@ ZMOZNOSTI: Dict[str, Tuple[str, str]] = {
     "audio": ("predvaja zvok računalnika", "plays the computer's audio"),
     "apps": ("našteje in zažene svoje programe", "lists and launches its apps"),
     "desktop": ("pokaže svoje namizje na drugi napravi", "shows its desktop on another device"),
+    "screen.extend": ("zaslon televizorja doda kot dodatni zaslon računalnika",
+                      "adds the TV as an extra screen of the computer"),
     "screen.lina": ("pokaže zaslon, na katerem dela Lina (samo ogled, ožji krog)",
                     "shows the screen Lina works on (view only, inner circle)"),
     "screen.cursor": ("kazalec pošlje kot podatek in ga ob napaki sam vrne v sliko",

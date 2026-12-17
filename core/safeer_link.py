@@ -157,6 +157,14 @@ def _lina_namescena() -> bool:
         return False
 
 
+def _podaljsek_mozen() -> bool:
+    try:
+        from core import link_zaslon
+        return link_zaslon.podaljsek_mozen()
+    except Exception:  # noqa: BLE001 - brez Safeer OS ali evdi zmoznosti ni
+        return False
+
+
 def _magnet_na_voljo() -> bool:
     """Ali ta racunalnik zna odpreti magnet povezavo z druge naprave (Safeer OS je namescen)."""
     from core import link_daljinec
@@ -1742,6 +1750,8 @@ class SafeerLink:
             + (["screen.cursor"] if self.zaslon is not None else [])
             # Linin zaslon (cilj "lina"): racunalnik ga zna pokazati, ce ima Lino; prizganost preveri screen.start.
             + (["screen.lina"] if self.zaslon is not None and _lina_namescena() else [])
+            # Dodatni zaslon (screen.start "extend"): Safeer OS tece in evdi je nalozen.
+            + (["screen.extend"] if self.zaslon is not None and _podaljsek_mozen() else [])
             # Safeer Chat: sporocila sprejema Control (in jih vpise v Sporocila Safeer OS). chat.delete: zna zahtevo za
             # izbris (payload.delete) - Android sicer »Izbrisi na vseh« zadrzi (pregled D5, core/sporocila/izbris_linka.py).
             + (["chat", "chat.delete"] if self.control else [])

@@ -78,6 +78,16 @@ class SejaLina(unittest.TestCase):
         self.assertEqual(self.zajeto[-1][6], ":51")
         self.assertIsNone(self.z._geometrija_x11)
 
+    def test_extended_samo_ko_seja_zajema_navidezni_monitor(self):
+        nav = {"ime": "DVI-I-1-1", "x": 1920, "y": 0, "sirina": 1920, "visina": 1080}
+        link_zaslon.nastavi_podaljsan("tv", "DVI-I-1-1")
+        self.addCleanup(link_zaslon.nastavi_podaljsan)
+        with mock.patch.object(link_zaslon, "_deljeni_monitor", side_effect=lambda izhod="": nav if izhod else None):
+            self.assertTrue(self.z.zacni("tv").get("extended", False))
+            self.assertFalse(self.z.zacni("telefon").get("extended", False), "druga naprava gleda primarni monitor")
+        with mock.patch.object(link_zaslon, "_deljeni_monitor", return_value=None):
+            self.assertFalse(self.z.zacni("tv").get("extended", False), "monitorja ni: brez tihega zrcaljenja kot podaljsek")
+
     def test_namizje_kot_prej(self):
         seja = self.z.zacni("tv", cilj="desktop")
         self.assertEqual(seja["screen"], "desktop")

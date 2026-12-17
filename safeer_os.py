@@ -1984,6 +1984,8 @@ class SafeerOS(Gtk.Application):
         self.posnetek = posnetek
         self._koncano = False
         self._izhod_v_teku = False
+        # Dodatni zaslon na zahtevo gledalca (screen.start "extend", core/link_daljinec) gre skozi isti vklop kot pladenj.
+        link_zaslon.PODALJSEK = self._navidezni_zaslon
         from core import urejen_izhod
         urejen_izhod.povezi_signale(self._koncaj)     # M5/P3: ENA povezava signalov na proces (v __init__, pred prvo aktivacijo)
         self.shramba = os_programi.Shramba()

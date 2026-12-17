@@ -592,10 +592,75 @@ def _kljuc_naprave(id_naprave: str) -> str:
 
 def nastavi_podaljsan(naprava: str = "", izhod: str = "") -> None:
     """Vklop (obe vrednosti) ali izklop (prazno) podaljsanega zaslona za eno napravo."""
+    # Vsaka sprememba (tudi uporabnikova v pladnju) prevzame podaljsek: seja potem ne ugasne tujega.
+    _PODALJSEK_SEJE.clear()
     if naprava and izhod:
         _PODALJSAN.update({"naprava": _kljuc_naprave(naprava), "izhod": str(izhod)})
     else:
         _PODALJSAN.clear()
+
+
+#: Vklop/izklop navideznega monitorja (SafeerOS._navidezni_zaslon(dejanje, naprava) -> dict); None = brez Safeer OS.
+PODALJSEK: Optional[Callable] = None
+#: Naprava, ki ji je podaljsek prizgala SEJA (screen.start "extend"); podaljska, ki ga je prizgal uporabnik, seja ne ugasne.
+_PODALJSEK_SEJE: Dict[str, str] = {}
+_podaljsek_zaklep = threading.Lock()
+#: Stevec zahtev screen.start/stop: vklop (do 8 s v niti) po novejsi zahtevi ne sme zaceti seje.
+_ZAHTEVA = [0]
+
+
+def nova_zahteva() -> int:
+    with _podaljsek_zaklep:
+        _ZAHTEVA[0] += 1
+        return _ZAHTEVA[0]
+
+
+def zahteva_velja(st: int) -> bool:
+    return _ZAHTEVA[0] == st
+
+
+def podaljsek_mozen() -> bool:
+    """Ali racunalnik zna dodatni zaslon (oglas "screen.extend"): Safeer OS tece in modul evdi je nalozen."""
+    if PODALJSEK is None:
+        return False
+    from core import navidezni_zaslon
+    return navidezni_zaslon.modul_nalozen()
+
+
+def prizgi_podaljsek(naprava: str, zahteva: int) -> dict:
+    """Dodatni zaslon za napravo (screen.start "extend": true). {"ok"} ali {"ok": False, "koda"}; traja do 8 s.
+    Obstojecega podaljska te naprave (tudi uporabnikovega) seja ne prevzame v last; tujega ne vzame."""
+    kljuc = _kljuc_naprave(naprava)
+    with _podaljsek_zaklep:
+        if PODALJSEK is None:
+            return {"ok": False, "koda": "ni_podaljsanja"}
+        drzi = _PODALJSAN.get("naprava")
+        if drzi and drzi != kljuc:
+            return {"ok": False, "koda": "ni_podaljsanja"}      # podaljsek ima uporabnik ali druga naprava
+        if drzi == kljuc:
+            return {"ok": True}
+    r = PODALJSEK("vklop", naprava) or {}
+    if not r.get("ok"):
+        return {"ok": False, "koda": str(r.get("koda") or "ni_monitorja")}
+    with _podaljsek_zaklep:
+        ziv = _PODALJSAN.get("naprava") == kljuc and _PODALJSAN.get("izhod") == r.get("izhod")
+        if not zahteva_velja(zahteva) or not ziv:
+            if ziv:
+                PODALJSEK("izklop")         # zahteva je zastarela (stop ali preklop med vklopom): pospravimo svojega
+            return {"ok": False, "koda": "preklicano" if not zahteva_velja(zahteva) else "ni_monitorja"}
+        _PODALJSEK_SEJE["naprava"] = kljuc
+    return {"ok": True}
+
+
+def pospravi_podaljsek(naprava: str = "") -> None:
+    """Ugasne podaljsek, ki ga je prizgala seja (te naprave; prazno = katere koli). Uporabnikovega ne."""
+    with _podaljsek_zaklep:
+        kljuc = _PODALJSEK_SEJE.get("naprava")
+        if not kljuc or (naprava and kljuc != _kljuc_naprave(naprava)):
+            return
+        _PODALJSEK_SEJE.clear()
+        if PODALJSEK is not None:
+            PODALJSEK("izklop")         # pod kljucavnico: vklop nove zahteve ne dobi monitorja, ki ravno ugasa
 
 
 def izhod_za_napravo(naprava: str) -> str:
@@ -2448,6 +2513,7 @@ class Zaslon:
         kms = None
         izbira_monitorja: dict = {}
         self._izhod_zajema = ""
+        self._podaljsan = False
         if na_drugem:
             rob = 0
             # Drugi zaslon je natanko tako velik, kot ga naprava prikaze: brez prevzorcenja in brez crnih robov.
@@ -2478,6 +2544,9 @@ class Zaslon:
             izbran = monitor if any(m.get("ime") == monitor for m in monitorji) else ""
             self._izhod_zajema = izbran or izhod_za_napravo(id_naprave)
             monitor = _deljeni_monitor(self._izhod_zajema) if self._izhod_zajema else _deljeni_monitor()
+            # Gledalec res vidi navidezni monitor (ne tihega zrcaljenja primarnega): TV preveri "extended".
+            self._podaljsan = bool(self._izhod_zajema and monitor and monitor.get("ime") == self._izhod_zajema
+                                   and self._izhod_zajema == _PODALJSAN.get("izhod"))
             if len(monitorji) > 1 and monitor:
                 izbira_monitorja = {"monitors": [{"name": m.get("ime"), "w": m.get("sirina"), "h": m.get("visina")}
                                                  for m in monitorji],
@@ -2673,6 +2742,8 @@ class Zaslon:
                 "audio": {"hz": ZVOK_HZ, "channels": ZVOK_KANALI, "format": "s16le"} if self._zvok_vir else None,
                 "input": self._vnos.mozno, "gamepad": self._plosek.mozno() and not self._brez_vnosa,
                 "screen": self._cilj,
+                # Samo ce je res: odgovor obicajne seje ostane enak (gledalec bere data.extended == true).
+                **({"extended": True} if self._podaljsan else {}),
                 # Igra: puscice daljinca morajo biti puscice, ne miska.
                 "game": self._cilj == "apps" and getattr(self.drugi, "zadnja_skupina", "") == "igre",
                 # Racunalnik zna skok po gumbih (dogodek "fokus"); starejsi Control tega ne zna.

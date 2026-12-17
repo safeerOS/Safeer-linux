@@ -510,7 +510,10 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 drugi = getattr(zaslon, "drugi", None)
                 if parametri.get("close_apps") and drugi is not None and hasattr(drugi, "zapri_okna"):
                     drugi.zapri_okna()
+                from core import link_zaslon
+                link_zaslon.nova_zahteva()      # vklop dodatnega zaslona, ki se tece, seje ne zacne
                 zaslon.ustavi()
+                link_zaslon.pospravi_podaljsek(posiljatelj)     # dodatni zaslon, ki ga je prizgala ta seja
                 koncaj(izid(True, "Deljenje zaslona je koncano"))
                 return
             na_voljo = zaslon.na_voljo()
@@ -559,25 +562,58 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
             if zascita:
                 # Straza seje preverja dostop po jedru preverjenega kljuca, ne po oznaki posiljatelja.
                 dodatno["jedro"] = str(zascita)
-            try:
-                seja = zaslon.zacni(posiljatelj, kakovost, cilj, **dodatno)
-            except RuntimeError as e:
-                if type(e).__name__ == "ZajemPada":
-                    # Zajem je zapored padel takoj (link_zaslon.OdpovediZajema): gledalec ne sme ponavljati v zanki.
-                    koncaj(izid(False, str(e), {"konec": "zajem", "razlog": str(getattr(e, "razlog", ""))[:32]},
-                                koda="zajem_pada"))
+            from core import link_zaslon
+            # Dodatni zaslon (lastnik 17. 12. 2026): samo izrecni true in samo za namizje; brez tihega zrcaljenja.
+            podaljsaj = parametri.get("extend") is True and cilj in ("", "desktop")
+            zahteva = link_zaslon.nova_zahteva()
+
+            def zacni_sejo() -> None:
+                try:
+                    zacni_sejo_zares()
+                except Exception as e:  # noqa: BLE001 - odgovor mora priti, monitor seje ne sme ostati
+                    link_zaslon.pospravi_podaljsek(posiljatelj)
+                    koncaj(_izid_napake("Deljenja zaslona ni bilo mogoce zaceti", e))
+
+            def zacni_sejo_zares() -> None:
+                if podaljsaj:
+                    r = link_zaslon.prizgi_podaljsek(posiljatelj, zahteva)
+                    if not r.get("ok"):
+                        koncaj(izid(False, "Dodatnega zaslona ni bilo mogoce prizgati", koda=r["koda"]))
+                        return
+                    if not link_zaslon.zahteva_velja(zahteva):
+                        link_zaslon.pospravi_podaljsek(posiljatelj)
+                        koncaj(izid(False, "Zahtevo je zamenjala novejsa", koda="preklicano"))
+                        return
+                else:
+                    link_zaslon.pospravi_podaljsek()      # preklop iz dodatnega zaslona v drug nacin
+                try:
+                    seja = zaslon.zacni(posiljatelj, kakovost, cilj, **dodatno)
+                except RuntimeError as e:
+                    if podaljsaj:
+                        link_zaslon.pospravi_podaljsek(posiljatelj)
+                    if type(e).__name__ == "ZajemPada":
+                        # Zajem je zapored padel takoj (link_zaslon.OdpovediZajema): gledalec ne sme ponavljati v zanki.
+                        koncaj(izid(False, str(e), {"konec": "zajem", "razlog": str(getattr(e, "razlog", ""))[:32]},
+                                    koda="zajem_pada"))
+                        return
+                    # ProgramaNi: televizor je hotel program, ki ga ni vec - pove to in gre domov.
+                    koncaj(izid(False, str(e), koda="ni_programa" if type(e).__name__ == "ProgramaNi" else "ni_zajema"))
                     return
-                # ProgramaNi: televizor je hotel program, ki ga ni vec - pove to in gre domov.
-                koncaj(izid(False, str(e), koda="ni_programa" if type(e).__name__ == "ProgramaNi" else "ni_zajema"))
-                return
-            if parametri.get("handoff") and seja.get("screen") == "desktop":
-                # Naprava je preklopila na namizje, ker se je program odprl (ali je ze bil odprt) tam: njegovo okno
-                # postavimo v ospredje. wmctrl ni za nit vmesnika.
-                drugi = getattr(zaslon, "drugi", None)
-                if drugi is not None and hasattr(drugi, "pokazi_na_namizju"):
-                    import threading
-                    threading.Thread(target=drugi.pokazi_na_namizju, name="safeer-okno-namizje", daemon=True).start()
-            koncaj(izid(True, "Zaslon se deli", {**seja, "hosts": _lastni_naslovi(hub_url)}))
+                if parametri.get("handoff") and seja.get("screen") == "desktop":
+                    # Naprava je preklopila na namizje, ker se je program odprl (ali je ze bil odprt) tam: njegovo okno
+                    # postavimo v ospredje. wmctrl ni za nit vmesnika.
+                    drugi = getattr(zaslon, "drugi", None)
+                    if drugi is not None and hasattr(drugi, "pokazi_na_namizju"):
+                        import threading
+                        threading.Thread(target=drugi.pokazi_na_namizju, name="safeer-okno-namizje", daemon=True).start()
+                koncaj(izid(True, "Zaslon se deli", {**seja, "hosts": _lastni_naslovi(hub_url)}))
+
+            if podaljsaj:
+                # Vklop navideznega monitorja traja do 8 s: ne v niti, ki sprejema ukaze Linka.
+                import threading
+                threading.Thread(target=zacni_sejo, name="safeer-zaslon-podaljsek", daemon=True).start()
+            else:
+                zacni_sejo()
         elif d in DEJANJA_PREDAJA:
             # Kaj racunalnik predvaja in kje (uporabnik je na telefonu izbral »Nadaljuj z druge naprave«).
             # D-Bus do Safeer OS in zagon streznika datotek nista za glavno nit.
