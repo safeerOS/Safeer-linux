@@ -74,6 +74,23 @@ BESEDILA_KONCA = {
         "fr": "Pour le voir hors de chez toi, mets à jour Safeer sur {ime}.",
         "it": "Per vederlo fuori casa, aggiorna Safeer su {ime}.",
     },
+    # Linin zaslon (screen.start "lina", core/link_daljinec): odgovor racunalnika brez besedila v jeziku uporabnika.
+    "ni_lininega_zaslona": {
+        "sl": "Lina na tem računalniku zdaj nima vklopljenega zaslona.",
+        "en": "Lina’s screen is not turned on on that computer right now.",
+        "de": "Linas Bildschirm ist auf diesem Computer gerade nicht eingeschaltet.",
+        "es": "La pantalla de Lina no está activada ahora en ese ordenador.",
+        "fr": "L’écran de Lina n’est pas activé sur cet ordinateur pour le moment.",
+        "it": "Lo schermo di Lina non è attivo su quel computer in questo momento.",
+    },
+    "ni_ozji_krog": {
+        "sl": "Linin zaslon sme gledati samo naprava iz ožjega kroga tistega računalnika.",
+        "en": "Only a device in that computer’s inner circle may view Lina’s screen.",
+        "de": "Linas Bildschirm darf nur ein Gerät aus dem engen Kreis dieses Computers ansehen.",
+        "es": "Solo un dispositivo del círculo de confianza de ese ordenador puede ver la pantalla de Lina.",
+        "fr": "Seul un appareil du cercle de confiance de cet ordinateur peut voir l’écran de Lina.",
+        "it": "Solo un dispositivo della cerchia ristretta di quel computer può vedere lo schermo di Lina.",
+    },
     "ni_poti": {
         "sl": "Naprave ni bilo mogoče doseči ne neposredno ne prek Global Linka.",
         "en": "The device could not be reached, neither directly nor through Global Link.",

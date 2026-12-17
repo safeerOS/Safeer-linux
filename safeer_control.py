@@ -971,6 +971,12 @@ class OddaljeniGledalec(Gtk.Window):
         self.gumb_zvok.connect("toggled", lambda g: setattr(self, "_zvok_vklopljen", g.get_active()))
         self.gumb_zvok.set_visible(False)
         self.vrstica.skatla.insert_child_after(self.gumb_zvok, self.vrstica.gumb_celo)
+        # Linin zaslon (samo ogled): le pri racunalniku, ki ga oglasi ("screen.lina"); brez njega gumba ni.
+        self.gumb_lina = Gtk.ToggleButton(label=self.vrstica.t("lina"))
+        self.gumb_lina.set_tooltip_text(self.vrstica.t("lina_namig"))
+        self.gumb_lina.set_visible("screen.lina" in (podatki.get("zmoznosti") or []))
+        self.gumb_lina.connect("toggled", lambda g: self._preklopi_lino(g.get_active()))
+        self.vrstica.skatla.insert_child_after(self.gumb_lina, self.gumb_zvok)
         if celo:
             self.fullscreen()
 
@@ -1010,11 +1016,24 @@ class OddaljeniGledalec(Gtk.Window):
         self._poslji(preslikaj_tipko("Escape", "", True))
         self._poslji(preslikaj_tipko("Escape", "", False))
 
-    def _izberi(self, kljuc: str, vrednost: str) -> None:
+    def _izberi(self, kljuc: str, vrednost) -> None:
         """Nova izbira velja z novo sejo."""
-        _IZBIRA_ZASLONA.setdefault(self.id_naprave, {})[kljuc] = vrednost
+        izbira = _IZBIRA_ZASLONA.setdefault(self.id_naprave, {})
+        izbira[kljuc] = vrednost
+        if kljuc == "monitor" and izbira.pop("lina", False):     # izbran monitor = nazaj na namizje
+            self.gumb_lina.set_active(False)
+            self.vrstica.gumb_prilepi.set_sensitive(True)
         self.obnova.ponastavi()
         self._ponovi()
+
+    def _preklopi_lino(self, vklopljeno: bool) -> None:
+        if vklopljeno == bool(_IZBIRA_ZASLONA.get(self.id_naprave, {}).get("lina")):
+            return                               # gumb je sledil izbiri monitorja, seja se ze odpira
+        # Racunalnik vnosa na Linin zaslon ne sprejme; zaceto lepljenje ne sme javiti »poslano«. Spuscene datoteke
+        # gredo racunalniku (ne v Linin zaslon), zato ostanejo.
+        self.vrstica.preklici_lepljenje()
+        self.vrstica.gumb_prilepi.set_sensitive(not vklopljeno)
+        self._izberi("lina", vklopljeno)
 
     def _pokazi_napako(self, sporocilo: str, obnovi: bool = False, gledalec=None) -> bool:
         if self.zaprto or (gledalec is not None and self.gledalec is not gledalec):
@@ -1343,7 +1362,7 @@ class OddaljeniGledalec(Gtk.Window):
         threading.Thread(target=delo, name="safeer-gledalec-ponovi", daemon=True).start()
 
     def _poslji(self, dogodek) -> None:
-        if dogodek and self.gledalec is not None:
+        if dogodek and self.gledalec is not None and not _IZBIRA_ZASLONA.get(self.id_naprave, {}).get("lina"):
             try:
                 self.gledalec.poslji(dogodek)
             except OSError:
@@ -2372,10 +2391,12 @@ class SafeerControl(_OSNOVA):
             naslov = naslov.split(":")[0]
         omrezje = link_zaslon_profil.lokalno_omrezje(naslov.strip("[]")).get("vrsta") or ""
         izbira = _IZBIRA_ZASLONA.get(id_naprave, {})
+        lina = bool(izbira.get("lina"))
         odgovor = self.link.ukaz_pocakaj(id_naprave, "screen.start",
-                                         {**({"monitor": izbira["monitor"]} if izbira.get("monitor") else {}),
+                                         {**({"monitor": izbira["monitor"]} if izbira.get("monitor") and not lina else {}),
                                           **({"relay": True} if vrata_huba else {}),
-                                          "quality": izbira.get("quality", "najvisja"), "screen": "desktop", "net": omrezje,
+                                          "quality": izbira.get("quality", "najvisja"),
+                                          "screen": "lina" if lina else "desktop", "net": omrezje,
                                           "caps": zmoznosti_gledalca(izbira.get("quality", "najvisja"))}, cas=15.0)
         if not odgovor.get("ok"):
             koda = str(odgovor.get("koda") or "")
@@ -2383,6 +2404,8 @@ class SafeerControl(_OSNOVA):
                 # Zajem tam zapored pade (core/link_zaslon.ZajemPada): sporocilo naprave nosi tehnicni razlog
                 # (npr. izhod_234) - uporabnik dobi stavek, kaj lahko naredi.
                 return {"ok": False, "message": sporocilo_konca(_jezik_controla(self), "zajem"), "koda": koda}
+            if koda in ("ni_lininega_zaslona", "ni_ozji_krog"):
+                return {"ok": False, "message": sporocilo_konca(_jezik_controla(self), koda), "koda": koda}
             # Sporocilo ciljne naprave mora ostati nespremenjeno (tudi zavrnitev dovoljenja).
             return {"ok": False, "message": str(odgovor.get("message") or "Naprava je zahtevo zavrnila."),
                     "koda": koda}
@@ -2397,7 +2420,7 @@ class SafeerControl(_OSNOVA):
             return {"ok": False, "koda": "ni_releja",
                     "message": sporocilo_konca(_jezik_controla(self), "posodobi_zdoma").format(ime=ime)}
         return {"ok": True, "ime": ime, "naslov": str(naprava.get("naslov") or ""), "seja": seja,
-                "vrata_huba": vrata_huba}
+                "vrata_huba": vrata_huba, "zmoznosti": list(naprava.get("zmoznosti") or [])}
 
     def _zaklep_zaslona(self, id_naprave: str):
         with self._zaslon_stanje:
@@ -2437,6 +2460,7 @@ class SafeerControl(_OSNOVA):
                 return {"ok": True}
             if stari is not None and stari.id_naprave == id_naprave:
                 self._ustavi_oddaljeno_sejo(id_naprave)
+            _IZBIRA_ZASLONA.get(id_naprave, {}).pop("lina", None)      # novo okno vedno zacne z namizjem
             self._seje_rod[id_naprave] = self._seje_rod.get(id_naprave, 0) + 1
             zacetna = self._nova_oddaljena_seja(id_naprave)
             rod = self._seje_rod[id_naprave]

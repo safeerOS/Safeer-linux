@@ -134,3 +134,71 @@ def test_pid_pod_2(okolje):
     with open(lz.PROC + "/1/stat", "w") as f:
         f.write("1 (init) S " + " ".join(["0"] * 18) + " 987654 0 0\n")
     assert lz.okolje() == {}
+
+
+def _gledalec(monkeypatch):
+    """Control in okno gledalca brez GTK: prave metode nad laznimi polji."""
+    import threading
+    import types
+    from unittest import mock
+
+    import safeer_control as sc
+    monkeypatch.setattr(sc, "_IZBIRA_ZASLONA", {})
+    link = mock.Mock(naprave=[{"id": "pc", "ime": "PC", "naslov": "192.0.2.7", "zmoznosti": ["desktop", "screen.lina"]}])
+    control = types.SimpleNamespace(link=link, _vrata_huba_naprave=lambda _i: None, _oddaljeni_gledalec=None,
+                                    _zaslon_zaklepi={}, _seje_rod={}, _zaslon_zahteva=0,
+                                    _zaslon_stanje=threading.Lock(), _ustavi_oddaljeno_sejo=mock.Mock(),
+                                    _odpri_oddaljeni_gledalec=mock.Mock())
+    for ime in ("_nova_oddaljena_seja", "_zaklep_zaslona", "upravljaj_racunalnik"):
+        setattr(control, ime, types.MethodType(getattr(sc.SafeerControl, ime), control))
+    link.ukaz_pocakaj.return_value = {"ok": True, "data": {"port": 40123, "fp": "ab" * 32, "token": "zeton-zeton"}}
+    okno = mock.MagicMock(id_naprave="pc")
+    for ime in ("_izberi", "_preklopi_lino", "_poslji"):
+        setattr(okno, ime, types.MethodType(getattr(sc.OddaljeniGledalec, ime), okno))
+    return sc, control, link, okno
+
+
+def _zahtevano(control, link):
+    r = control._nova_oddaljena_seja("pc")
+    return r, link.ukaz_pocakaj.call_args.args[2]
+
+
+def test_gledalec_linux_zahteva_linin_zaslon_in_nazaj_namizje(monkeypatch):
+    sc, control, link, okno = _gledalec(monkeypatch)
+    r, p = _zahtevano(control, link)
+    assert p["screen"] == "desktop" and r["zmoznosti"] == ["desktop", "screen.lina"]
+    sc._IZBIRA_ZASLONA["pc"] = {"monitor": "DP-1"}
+    okno._preklopi_lino(True)
+    okno._ponovi.assert_called_once()
+    _, p = _zahtevano(control, link)
+    assert p["screen"] == "lina" and "monitor" not in p
+    okno.gumb_lina.set_active.side_effect = okno._preklopi_lino      # kot signal "toggled"
+    okno._izberi("monitor", "DP-2")
+    assert okno._ponovi.call_count == 2          # ena nova seja, ne dveh
+    _, p = _zahtevano(control, link)
+    assert p["screen"] == "desktop" and p["monitor"] == "DP-2"
+
+
+def test_gledalec_linux_na_linin_zaslon_ne_posilja_vnosa(monkeypatch):
+    sc, _control, _link, okno = _gledalec(monkeypatch)
+    okno._preklopi_lino(True)
+    okno.vrstica.gumb_prilepi.set_sensitive.assert_called_with(False)
+    okno.vrstica.preklici_lepljenje.assert_called_once()      # zaceto lepljenje ne javi »poslano«
+    okno._poslji({"vrsta": "besedilo", "besedilo": "x"})
+    okno.gledalec.poslji.assert_not_called()
+    okno._preklopi_lino(False)
+    okno.vrstica.gumb_prilepi.set_sensitive.assert_called_with(True)
+    okno._poslji({"vrsta": "besedilo", "besedilo": "x"})
+    okno.gledalec.poslji.assert_called_once()
+
+
+def test_gledalec_linux_zavrnitev_v_jeziku_in_novo_okno_na_namizje(monkeypatch):
+    sc, control, link, okno = _gledalec(monkeypatch)
+    monkeypatch.setattr(sc, "_jezik_controla", lambda _c: "de")
+    okno._preklopi_lino(True)
+    for koda in ("ni_lininega_zaslona", "ni_ozji_krog"):
+        link.ukaz_pocakaj.return_value = {"ok": False, "koda": koda, "message": "slovensko"}
+        assert control._nova_oddaljena_seja("pc")["message"] == sc.sporocilo_konca("de", koda) != koda
+    link.ukaz_pocakaj.return_value = {"ok": False, "koda": "x"}
+    control.upravljaj_racunalnik("pc")
+    assert link.ukaz_pocakaj.call_args.args[2]["screen"] == "desktop"
