@@ -75,7 +75,7 @@ class StaroOknoNikoli(unittest.TestCase):
 
     def test_noben_razdelek_ne_odpre_stare_lupine(self):
         for r in ("domov", "media", "mediji:x", "naprave", "sporocila", "pogovor:a:b", "kanal:k", "zapiski", "zapisek:1",
-                  "splet", "programi", "datoteke", "nastavitve", "nastavitve#blokPosodobitve", "omrezje", "zvok", "scit",
+                  "splet", "programi", "datoteke", "nastavitve", "nastavitve#blokPosodobitve", "nastavitve#posodobi", "omrezje", "zvok", "scit",
                   "hitro", "neznano"):
             with mock.patch.object(self.so.sporocila_vklop, "sporocila_vklopljena", lambda: True):
                 self.assertNotIn(("lupina",), self._odpri(r)[1], r)
@@ -361,7 +361,7 @@ class NamizjeQmlVseIzOs(unittest.TestCase):
         self.assertTrue(self._pocakaj(lambda: gumb.property("visible")))
         self.assertEqual(gumb.property("besedilo"), "Na voljo je posodobitev: Safeer OS 0.4.86")
         self._js("posodobitevGumb.klik()")
-        self.assertTrue(self._klicano("odpriRazdelek", ["nastavitve#blokPosodobitve"]))
+        self.assertTrue(self._klicano("odpriRazdelek", ["nastavitve#posodobi"]))
 
     def test_razdelek_datoteke_in_programi_na_namizju(self):
         self._namizje()

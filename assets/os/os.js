@@ -518,6 +518,8 @@
     // Iskanje na delovni povrsini odpre razdelek tudi pri dolocenem bloku (npr. »nastavitve#blokScit«).
     var sidro = "";
     if (kam.indexOf("#") > 0) { sidro = kam.slice(kam.indexOf("#") + 1); kam = kam.slice(0, kam.indexOf("#")); }
+    // Opomba posodobitve na namizju: posodobitev se zacne takoj, Nastavitve pokazejo potek (lastnik 17. 12. 2026).
+    if (sidro === "posodobi") { naPosodobitve(true); return; }
     pojdi(kam);
     if (/^blok[A-Za-z]+$/.test(sidro)) setTimeout(function () {
       var blok = $(sidro);
@@ -4222,8 +4224,10 @@
   // Z domacega zaslona na gumb Posodobitve v Nastavitvah. Nastavitve se narisejo v vec korakih (teme, hitre
   // nastavitve, brskalnik, viri), zato gumb v pogled premaknemo veckrat - sicer ga pozneje nalozena vsebina
   // odrine in uporabnik pristane sredi strani brez gumba.
-  function naPosodobitve() {
+  function naPosodobitve(zacni) {
     pojdi("nastavitve");
+    // Klik na opombo posodobitve (Domov, namizje) jo tudi namesti, ne le pokaze gumba (lastnik 17. 12. 2026).
+    if (zacni === true) klic("posodobitveStanje", [false]).then(function (st) { narisiPosodobitve(st); posodobi(); }).catch(function () {});
     [0, 250, 700, 1500].forEach(function (ms) {
       setTimeout(function () {
         var g = $("gumbPosodobi");
@@ -11462,7 +11466,7 @@ function narisiKatViri() {
     $("gumbPosodobi").addEventListener("click", posodobi);
     $("gumbFlatpak").addEventListener("click", flatpakPreklop);
     $("stikaloBeta").addEventListener("click", preklopiBeto);
-    $("domPosodobitevGumb").addEventListener("click", naPosodobitve);
+    $("domPosodobitevGumb").addEventListener("click", function () { naPosodobitve(true); });
     $("stikaloPredaja").addEventListener("click", function () {
       // "Predvajanje za druge naprave": Nadaljuj z druge naprave / Pošlji na napravo proti temu računalniku (nastavitev Controla).
       var b = $("stikaloPredaja"), nov = b.getAttribute("aria-checked") !== "true";

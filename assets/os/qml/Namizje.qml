@@ -888,7 +888,7 @@ Item {
             poudarjen: true
             besedilo: koren.t("posodobitevNaVoljo", { opis: koren.posodobitev })
             ime: besedilo + " · " + koren.t("posodobitevOdpri")
-            onKlik: koren.klic("odpriRazdelek", ["nastavitve#blokPosodobitve"])
+            onKlik: koren.klic("odpriRazdelek", ["nastavitve#posodobi"])   // Nastavitve pokazejo potek, namestitev se zacne takoj
         }
     }
 
