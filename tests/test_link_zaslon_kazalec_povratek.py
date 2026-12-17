@@ -277,3 +277,32 @@ def test_zmoznost_screen_cursor_oglasena_in_v_registru():
     with open(os.path.join(koren, "core", "safeer_link.py"), encoding="utf-8") as f:
         assert '+ (["screen.cursor"] if self.zaslon is not None else [])' in f.read()
     assert "screen.cursor" in link_zmoznosti.ZMOZNOSTI
+
+
+def test_konec_seje_med_poskusi_ustavi_povratek(monkeypatch, capsys):
+    poslano, obvesti = _obvestila()
+
+    def kazalec(d):
+        raise OSError("ni zaslona")
+    z, odjemalec = _zaslon(monkeypatch, kazalec, obvesti)
+    monkeypatch.setattr(lz, "POVRATEK_PREMOR_S", 0.3)
+    konec = threading.Event()
+
+    class _KoncaSejo(_Povratek):
+        def __call__(self):
+            self.klicev += 1
+            konec.set()                          # seja se konca med prvim poskusom
+            return False
+    povratek = _KoncaSejo()
+    _pozeni(z, odjemalec, povratek, konec).join(3)
+    assert povratek.klicev == 1
+    assert "ni uspel" not in capsys.readouterr().out
+
+
+def test_cursor_v_na_voljo_samo_na_x11(monkeypatch):
+    from unittest import mock
+    z = lz.Zaslon()
+    monkeypatch.setattr(z, "_zmore_portal", lambda: {})
+    for wayland, pricakovano in ((False, True), (True, False)):
+        with mock.patch("core.seja_prikaza.je_wayland", return_value=wayland):
+            assert z.na_voljo()["cursor"] is pricakovano

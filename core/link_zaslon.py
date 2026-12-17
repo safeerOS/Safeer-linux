@@ -3552,13 +3552,14 @@ class Zaslon:
             # Preklop zavrne tudi zamenjava, ki se ni izpraznjena (_ProcesSlike.znova): nekaj poskusov, ne enega.
             for poskus in range(POVRATEK_POSKUSOV):
                 if poskus and (konec.wait(POVRATEK_PREMOR_S) or self._odjemalec is not odjemalec):
-                    break
+                    return                  # seja se je koncala: to ni neuspeh povratka
                 if povratek():
                     print("[zaslon] kazalec: v sliki (%s)" % razlog, flush=True)
                     self._obvesti(odjemalec, {"kazalec_v_sliki": True}, prednost=True)
                     return
+            # Nit kazalca, ki je med poskusi ze koncala, se ne vrne: seja ostane brez kazalca (dnevnik to pove).
             ustavi.clear()
-            print("[zaslon] kazalec: povratek v sliko ni uspel (%s)" % razlog, flush=True)
+            print("[zaslon] kazalec: povratek v sliko ni uspel (%s), seja je brez kazalca" % razlog, flush=True)
 
         def straza() -> None:
             if not prvo.wait(PRVI_KAZALEC_S):
