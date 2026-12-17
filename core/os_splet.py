@@ -595,7 +595,7 @@ def css_spleta(tokeni: dict) -> str:
         #splet-naslov:focus-within { border-color: %(fokus)s; }
         #splet-vnos { background: transparent; color: %(besedilo)s; border: 0; box-shadow: none; outline: none;
           font-size: 16px; padding: 10px 4px; }
-        #splet-vnos selection { background: %(izbor)s; }
+        #splet-vnos selection { background: %(izbor)s; color: %(besedilo)s; }
         popover.menu contents { background: %(polna)s; color: %(besedilo)s; border: 1px solid %(rob)s; }
         popover.menu modelbutton:hover { background: %(izbrano)s; }
         #safeer-splet searchbar > revealer > box { background: %(ozadje)s; border-bottom: 1px solid %(rob14)s; }
