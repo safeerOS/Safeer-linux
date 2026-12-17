@@ -456,6 +456,50 @@ _BRISANJE = {
 for _j, _b in (list(_BRISANJE.items()) + list(splet_prenosi.BESEDILA.items()) + list(pojavna_okna.BESEDILA.items()) + list(_BRSKALNIK.items())
                + list(zascita.BESEDILA.items()) + list(_NASTAVITVE.items()) + list(dovoljenja_strani.BESEDILA.items()) + list(drm.BESEDILA.items())):   # skupaj s Safeer Browserjem
     BESEDILA.setdefault(_j, {}).update(_b)
+# Mikrofon v naslovni vrstici (core/glas_vnos.py, lastnik 17. 12. 2026): izidi kot Android GlasPravila.
+_GLAS = {
+    "sl": {"glas": "Iskanje z glasom", "glas_poslusam": "Poslušam …", "glas_prepoznavam": "Prepoznavam …",
+           "glas_namescam": "Prenašam prepoznavo govora …", "glas_prenos_naslov": "Prenesem prepoznavo govora?",
+           "glas_prenos_opis": "Govor se prepozna na tem računalniku, nič ne gre na splet. Prenos: {mb} MB.",
+           "glas_prenesi": "Prenesi", "glas_ni_razumel": "Nisem razumel, poskusi znova",
+           "glas_omrezje": "Prenos prepoznave govora ni uspel", "glas_mikrofon": "Mikrofona ni mogoče uporabiti",
+           "glas_napaka": "Prepoznava govora ni uspela"},
+    "en": {"glas": "Search by voice", "glas_poslusam": "Listening …", "glas_prepoznavam": "Recognising …",
+           "glas_namescam": "Downloading speech recognition …", "glas_prenos_naslov": "Download speech recognition?",
+           "glas_prenos_opis": "Speech is recognised on this computer, nothing goes online. Download: {mb} MB.",
+           "glas_prenesi": "Download", "glas_ni_razumel": "Didn't catch that, try again",
+           "glas_omrezje": "Speech recognition download failed", "glas_mikrofon": "The microphone can't be used",
+           "glas_napaka": "Speech recognition failed"},
+    "de": {"glas": "Sprachsuche", "glas_poslusam": "Ich höre zu …", "glas_prepoznavam": "Wird erkannt …",
+           "glas_namescam": "Spracherkennung wird geladen …", "glas_prenos_naslov": "Spracherkennung herunterladen?",
+           "glas_prenos_opis": "Sprache wird auf diesem Computer erkannt, nichts geht ins Internet. Download: {mb} MB.",
+           "glas_prenesi": "Herunterladen", "glas_ni_razumel": "Nicht verstanden, bitte erneut versuchen",
+           "glas_omrezje": "Download der Spracherkennung fehlgeschlagen",
+           "glas_mikrofon": "Das Mikrofon kann nicht verwendet werden", "glas_napaka": "Spracherkennung fehlgeschlagen"},
+    "es": {"glas": "Buscar por voz", "glas_poslusam": "Escuchando …", "glas_prepoznavam": "Reconociendo …",
+           "glas_namescam": "Descargando el reconocimiento de voz …",
+           "glas_prenos_naslov": "¿Descargar el reconocimiento de voz?",
+           "glas_prenos_opis": "La voz se reconoce en este ordenador, nada sale a internet. Descarga: {mb} MB.",
+           "glas_prenesi": "Descargar", "glas_ni_razumel": "No te he entendido, inténtalo de nuevo",
+           "glas_omrezje": "No se pudo descargar el reconocimiento de voz",
+           "glas_mikrofon": "No se puede usar el micrófono", "glas_napaka": "El reconocimiento de voz ha fallado"},
+    "fr": {"glas": "Recherche vocale", "glas_poslusam": "J'écoute …", "glas_prepoznavam": "Reconnaissance …",
+           "glas_namescam": "Téléchargement de la reconnaissance vocale …",
+           "glas_prenos_naslov": "Télécharger la reconnaissance vocale ?",
+           "glas_prenos_opis": "La voix est reconnue sur cet ordinateur, rien ne part sur Internet. Téléchargement : {mb} Mo.",
+           "glas_prenesi": "Télécharger", "glas_ni_razumel": "Je n'ai pas compris, réessayez",
+           "glas_omrezje": "Échec du téléchargement de la reconnaissance vocale",
+           "glas_mikrofon": "Le micro ne peut pas être utilisé", "glas_napaka": "La reconnaissance vocale a échoué"},
+    "it": {"glas": "Cerca con la voce", "glas_poslusam": "Ascolto …", "glas_prepoznavam": "Riconoscimento …",
+           "glas_namescam": "Scaricamento del riconoscimento vocale …",
+           "glas_prenos_naslov": "Scaricare il riconoscimento vocale?",
+           "glas_prenos_opis": "La voce viene riconosciuta su questo computer, nulla va online. Download: {mb} MB.",
+           "glas_prenesi": "Scarica", "glas_ni_razumel": "Non ho capito, riprova",
+           "glas_omrezje": "Download del riconoscimento vocale non riuscito",
+           "glas_mikrofon": "Il microfono non può essere usato", "glas_napaka": "Riconoscimento vocale non riuscito"},
+}
+for _j, _b in _GLAS.items():
+    BESEDILA.setdefault(_j, {}).update(_b)
 
 
 
@@ -545,11 +589,13 @@ def css_spleta(tokeni: dict) -> str:
         .nav { font-size: 20px; padding: 6px 9px; border-radius: 10px; color: %(ikona)s; }
         .nav image, .address-action image, #splet-meni image { color: %(ikona)s; -gtk-icon-size: 20px; }
         .nav:hover, .address-action:hover, #splet-meni > button:hover { background: %(izbrano)s; }
+        .address-action.poslusam { background: %(poud08)s; border-radius: 10px; }
+        .address-action.poslusam image { color: %(poudarek)s; }
         #splet-naslov { background: %(polna)s; border: 2px solid %(poud55)s; border-radius: 20px; padding: 2px 6px; }
         #splet-naslov:focus-within { border-color: %(fokus)s; }
         #splet-vnos { background: transparent; color: %(besedilo)s; border: 0; box-shadow: none; outline: none;
           font-size: 16px; padding: 10px 4px; }
-        #splet-vnos selection { background: %(izbor)s; }
+        #splet-vnos selection { background: %(izbor)s; color: %(besedilo)s; }
         popover.menu contents { background: %(polna)s; color: %(besedilo)s; border: 1px solid %(rob)s; }
         popover.menu modelbutton:hover { background: %(izbrano)s; }
         #safeer-splet searchbar > revealer > box { background: %(ozadje)s; border-bottom: 1px solid %(rob14)s; }
@@ -1261,7 +1307,7 @@ class VdelaniSplet:
 
     def __init__(self, Gtk, Gdk, Gio, GLib, WebKit2, koren: str, jezik, stanje_povezave,
                  odpri_zapisek=None, stars=None, stremio_dodatek=None, prvi_zavihek: bool = True, config=None,
-                 avtomatizacija: bool = False):
+                 avtomatizacija: bool = False, govor=None):
         # WebKit2 je tu modul WebKit (API 6.0); ime parametra ostane zaradi skupnih pomoznih funkcij.
         self.Gtk, self.Gdk, self.Gio, self.GLib, self.WebKit2 = Gtk, Gdk, Gio, GLib, WebKit2
         self.avtomatizacija = bool(avtomatizacija)
@@ -1303,6 +1349,7 @@ class VdelaniSplet:
         # Spanje zavihkov v ozadju in safeer://procesi (core/splet_spanje.py, iz GTK3); obnova omreznega procesa je v
         # 1.0.129 izklopljena (RECIKLIRANJE_OMREZNEGA).
         self.spanje = splet_spanje.SpanjeZavihkov(self)
+        self._govor = govor
         self._zgradi()
         self._zazeni_zascito()
         if prvi_zavihek:
@@ -1587,6 +1634,24 @@ class VdelaniSplet:
         self.skripte = splet_skripte.SpletSkripte(self)     # uporabniske skripte: oznaka, ko tecejo na strani
         naslov.append(self.skripte.znak)
         naslov.append(self.gumb_povecave)
+        # Mikrofon (core/glas_vnos.py nad core/os_govor.py, prepoznava na tem racunalniku): samo, kjer govor dela.
+        self.mikrofon, self._glas = None, None
+        if self._govor is not None and self._govor.stanje().get("podprto"):
+            from core import glas_vnos, os_govor
+            self.mikrofon = (Gtk.Button.new_from_icon_name("audio-input-microphone-symbolic")
+                             if self._ima_ikono("audio-input-microphone-symbolic") else Gtk.Button(label="🎤"))
+            self.mikrofon.set_has_frame(False)
+            self.mikrofon.add_css_class("address-action")
+            self._poimenuj(self.mikrofon, "glas")
+            self.mikrofon.connect("clicked", lambda *_: self._glas_klik())
+            # Naslovna vrstica ni vec vidna (drug razdelek, zaprto okno): mikrofon ne sme poslusati naprej.
+            self.mikrofon.connect("unmap", lambda *_: self._glas.skrij())
+            jezik_vmesnika = self.jezik
+            self._glas = glas_vnos.GlasVnos(
+                self._govor, lambda: os_govor.jezik_govora(jezik_vmesnika() if callable(jezik_vmesnika) else jezik_vmesnika),
+                lambda izid: self.GLib.idle_add(self._glas_izid, izid),
+                lambda s: self.GLib.idle_add(self._glas_stanje, s))
+            naslov.append(self.mikrofon)
         naslov.append(self.zvezdica)
         orodja.append(naslov)
         self.gumb_prenosov = self._gumb("⬇", self._pokazi_prenose, "nav")
@@ -2365,6 +2430,8 @@ class VdelaniSplet:
     def tipka(self, dogodek) -> bool:
         """Bliznjice brskalnika; vrne True, ce je tipka porabljena."""
         Gdk = self.Gdk
+        if self._glas_preklici_ob(Gdk.keyval_name(dogodek.keyval) or ""):
+            return True
         stanje = dogodek.state
         dejanje = blizjica(Gdk.keyval_name(dogodek.keyval) or "", bool(stanje & Gdk.ModifierType.CONTROL_MASK),
                            bool(stanje & Gdk.ModifierType.SHIFT_MASK), bool(stanje & Gdk.ModifierType.ALT_MASK))
@@ -2857,6 +2924,67 @@ class VdelaniSplet:
         if lokalno:
             self.nov_zavihek(normalen, lokalno=True); return True
         self.nov_zavihek(normalen); return True
+
+    # ------------------------------------------------------------------ glas v naslovni vrstici (core/glas_vnos.py)
+    def _glas_klik(self) -> None:
+        r = self._glas.zacni()
+        if r == "namescam_drugje":
+            self._glas_prenos_drugje()
+            return
+        if r != "potrebna_namestitev":
+            return
+        mb = max(1, round(self._glas.velikost_prenosa() / 1e6))
+        self._vprasaj(self._t("glas_prenos_naslov"), self._t("glas_prenos_opis", mb=mb),
+                      [self._t("preklici"), self._t("glas_prenesi")],
+                      lambda i: self._glas_prenesi() if i == 1 else None)
+
+    def _glas_prenos_drugje(self) -> None:
+        """Prenos je zacelo namizje: pokazemo, da tece, ne tisina."""
+        self.vnos.set_placeholder_text(self._t("glas_namescam"))
+        self.GLib.timeout_add_seconds(4, self._glas_vrni_namig)
+
+    def _glas_prenesi(self) -> None:
+        if self._glas.namesti() == "namescam_drugje":
+            self._glas_prenos_drugje()
+
+    def _glas_preklici_ob(self, tipka: str) -> bool:
+        """Esc med poslusanjem ali prepoznavo preklice govor (kot na namizju); nic se ne vpise."""
+        glas = getattr(self, "_glas", None)
+        if tipka != "Escape" or glas is None or glas.stanje not in ("poslusam", "prepoznavam"):
+            return False
+        glas.preklici()
+        return True
+
+    def _glas_stanje(self, stanje: str) -> bool:
+        if self.mikrofon is not None:
+            (self.mikrofon.add_css_class if stanje == "poslusam" else self.mikrofon.remove_css_class)("poslusam")
+        kljuc = {"poslusam": "glas_poslusam", "prepoznavam": "glas_prepoznavam", "namescam": "glas_namescam"}
+        self.vnos.set_placeholder_text(self._t(kljuc.get(stanje, "naslov")))
+        if stanje == "poslusam":
+            self.vnos.set_text("")
+        return False
+
+    def _glas_izid(self, izid: dict) -> bool:
+        """Izgovorjeno se vpise v polje in izbere; odpre ga sele uporabnikov Enter (kot na namizju: glas iz okolice ne
+        sme sam odpreti naslova). Napaka je vidna v polju."""
+        from core import glas_vnos
+        if izid.get("izid") == "besedilo":
+            self.vnos.set_text(izid["besedilo"])
+            self.vnos.grab_focus()
+            self.vnos.select_region(0, -1)
+            return False
+        kljuc = glas_vnos.sporocilo(izid.get("izid", ""))
+        if kljuc:
+            self.vnos.set_text("")
+            self.vnos.set_placeholder_text(self._t(kljuc))
+            self.GLib.timeout_add_seconds(4, self._glas_vrni_namig)
+        return False
+
+    def _glas_vrni_namig(self) -> bool:
+        """Po 4 s vrne namig polja, razen ce medtem ze tece novo poslusanje (njegov namig ostane)."""
+        if not getattr(getattr(self, "_glas", None), "stanje", ""):
+            self.vnos.set_placeholder_text(self._t("naslov"))
+        return False
 
     def _vnesi_naslov(self, vnos):
         besedilo = vnos.get_text().strip()

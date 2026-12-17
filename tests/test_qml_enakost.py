@@ -153,6 +153,18 @@ class PotSkoziSafeerOs(unittest.TestCase):
             self._klic("prilepiDatoteke", [["/tmp/a"], "/tmp/c", True])
             dat.prilepi.assert_called_with(["/tmp/a"], "/tmp/c", True)
 
+    def test_povezava_z_lino(self):
+        import safeer_os as so
+        odgovor = {"ok": True, "koda": "ok", "besedilo": "Narejeno.", "potrebna_potrditev": False}
+        with mock.patch.object(so.lina_povezava, "na_voljo", return_value=True), \
+                mock.patch.object(so.lina_povezava, "poslji", return_value=odgovor) as poslji, \
+                mock.patch.object(so.os_govor, "jezik_govora", return_value="sl"):     # sicer jezik okolja (LANG)
+            self.assertEqual(self._klic("linaNaVoljo", []), (7, True, True))
+            self.assertEqual(self._klic("linaPoslji", ["prizgi luc", "glas"]), (7, True, odgovor))
+            poslji.assert_called_with("prizgi luc", "glas", "sl")
+            self._klic("linaPoslji", ["prizgi luc", "kar koli"])
+            poslji.assert_called_with("prizgi luc", "tipkovnica", "sl")
+
     def test_naprave_mediji_programi(self):
         import safeer_os as so
         control = mock.MagicMock(return_value={"ok": True})
@@ -539,6 +551,54 @@ class NamizjeQml(unittest.TestCase):
         self._js('polje.text = "zaslon"')
         self.assertTrue(self._pocakaj(lambda: self._js("zadetki.zadnjiNiz") == "zaslon" and self._js("zadetki.caka") == 0))
         self.assertEqual(self._js("zadetkiModel.get(1).skupina"), "Nastavitve")
+
+    def test_povej_lini_samo_po_izrecni_izbiri(self):
+        self._namizje()
+
+        def vrste():
+            return [self._js("zadetkiModel.get(%d).vrsta" % j) for j in range(self._js("zadetkiModel.count"))]
+
+        def isci(niz):
+            self._js('polje.text = "%s"' % niz)
+            self.assertTrue(self._pocakaj(lambda: self._js("zadetki.zadnjiNiz") == niz and self._js("zadetki.caka") == 0))
+        isci("prizgi")                                   # Lina ne poslusa: lupa dela kot doslej
+        self.assertNotIn("lina", vrste())
+        self.odgovori["linaNaVoljo"] = True
+        self.odgovori["linaPoslji"] = {"ok": False, "koda": "caka_potrditev", "besedilo": ""}
+        isci("prizgi luc")
+        self.assertEqual(vrste()[-1], "lina")
+        zadnja = self._js("zadetkiModel.count") - 1
+        self.assertNotEqual(self._js("zadetki.trenutni"), zadnja)
+        self._js("zadetki.enter()")
+        self.assertEqual([k for k in self.klici if k[0] == "linaPoslji"], [])     # Enter je ne izbere
+        isci("prizgi luc")
+        self._js("zadetki.izberi(%d)" % (self._js("zadetkiModel.count") - 1))
+        self.assertTrue(self._klicano("linaPoslji", ["prizgi luc", "tipkovnica"]))
+        self.assertTrue(self._pocakaj(lambda: self._js("koren.linaTece") is False))
+        self.assertFalse(any("lina" in str(k) for k in self.klici if k[0] == "lupaZapomni"))
+        self._js("koren.linaTece = true")                # prejsnji ukaz se tece: drugi klik ga ne ponovi
+        self._js('koren.povejLini("prizgi luc", false)')
+        self.assertEqual(len([k for k in self.klici if k[0] == "linaPoslji"]), 1)
+        self._js("koren.linaTece = false")
+        # Odgovor Line je navadno besedilo (brez oblik in slik), brez odgovora ne trdimo, da ukaz ni izveden.
+        self.odgovori["linaPoslji"] = {"ok": True, "koda": "ok", "besedilo": "<img src='http://x/a.png'><b>x</b>"}
+        self._js('koren.povejLini("x y", false)')
+        napis = self._obj("napisObvestila")
+        self.assertTrue(self._pocakaj(lambda: napis.property("text").startswith("<img")))
+        self.assertEqual(self._js("napisObv.textFormat"), 0)              # Text.PlainText
+        self.odgovori["linaPoslji"] = {"ok": False, "koda": "cas", "besedilo": ""}
+        self._js('koren.povejLini("x y", false)')
+        self.assertTrue(self._pocakaj(lambda: napis.property("text").startswith("Odgovora Line ni bilo")))
+        # Besedilo spremenjeno po izrisu: stari ukaz se ne poslje.
+        isci("prizgi vse")
+        pred = len([k for k in self.klici if k[0] == "linaPoslji"])
+        self._js('polje.text = "ugasni vse"')
+        self._js("zadetki.izberi(%d)" % (self._js("zadetkiModel.count") - 1))
+        self.assertEqual(len([k for k in self.klici if k[0] == "linaPoslji"]), pred)
+        self.n.dogodek("govor", {"vrsta": "besedilo", "besedilo": "ugasni luc"})
+        self.assertTrue(self._pocakaj(lambda: self._js("zadetki.zadnjiNiz") == "ugasni luc" and self._js("zadetki.caka") == 0))
+        self._js("zadetki.izberi(%d)" % (self._js("zadetkiModel.count") - 1))
+        self.assertTrue(self._klicano("linaPoslji", ["ugasni luc", "glas"]))
 
     def test_iskanje_z_glasom(self):
         self._namizje()

@@ -137,6 +137,24 @@ Item {
             else obvesti((r && r.povzetek) || t("niUspelo"))
         }, function () { obvesti(t("niUspelo")) })
     }
+    // Ukaz Lini (core/lina_povezava.py, pogodba v1; isto kot povejLini v delovna.js): samo iz vrstice »Povej Lini«.
+    property bool linaTece: false
+    function povejLini(q, glas) {
+        if (linaTece) { obvesti(t("linaZasedena")); return }      // Lina odgovarja do 130 s: brez dvojnega dejanja
+        obvesti(t("linaPosiljam"))
+        linaTece = true
+        klic("linaPoslji", [q, glas ? "glas" : "tipkovnica"], function (r) {
+            linaTece = false
+            r = r || {}
+            if (r.koda === "caka_potrditev") obvesti(t("linaPotrdi"))
+            else if (r.koda === "ni_line") obvesti(t("linaNi"))
+            else if (r.koda === "prevelik") obvesti(t("linaPrevelik"))
+            else if (r.ok) obvesti(r.besedilo || t("linaOk"))
+            else if (r.koda === "zasedeno") obvesti(t("linaZasedena"))
+            else if (r.koda === "cas" || r.koda === "napaka") obvesti(r.besedilo || t("linaBrezOdgovora"))   // morda je izveden
+            else obvesti(r.besedilo || t("linaNapaka"))
+        }, function () { linaTece = false; obvesti(t("linaBrezOdgovora")) })
+    }
     // Vnos agenta samo, ce model res odgovarja (safeer_os agentLupa: preverba v ozadju z rokom 1,5 s, izid velja 60 s).
     // Ob vsakem odprtju lupe, uporabnik ne caka (lastnik, 5. 11. 2026: naslov nastavljen, model ne tece -> prazen vnos).
     function osveziAgenta() {
@@ -335,6 +353,7 @@ Item {
                 else { govor.plosca = ""; koren.obvesti(koren.t("govorNiPodprto")) }
             })
         }
+        property string zadnjiGlas: ""       // Lini povemo, ali je bil ukaz izgovorjen
         function dogodek(d) {
             var v = d.vrsta
             if (v === "raven") { var r = ravni.slice(-33); r.push(d.r || 0); ravni = r; return }
@@ -346,7 +365,7 @@ Item {
             if (v === "namescam") { odstotek = d.odstotek || 0; plosca = "prenos" }
             else if (v === "namesceno") { plosca = ""; poslusaj() }
             else if (v === "besedilo") {
-                if (d.besedilo) { polje.text = d.besedilo; polje.forceActiveFocus(); casovnikIskanja.stop(); zadetki.isci(d.besedilo) }
+                if (d.besedilo) { zadnjiGlas = d.besedilo.trim(); polje.text = d.besedilo; polje.forceActiveFocus(); casovnikIskanja.stop(); zadetki.isci(d.besedilo) }
                 else koren.obvesti(koren.t("govorTisina"))
             }
             else if (v === "tisina") koren.obvesti(koren.t("govorTisina"))
@@ -438,6 +457,7 @@ Item {
         onTrenutniChanged: if (trenutni >= 0 && trenutni < zadetkiModel.count) seznamZadetkov.positionViewAtIndex(trenutni, ListView.Contain)
         function nizUcenja(q) { return Iskanje.SafeerIskanje.brezNaglasa(q).replace(/\s+/g, " ").trim() }
         function kljucZadetka(z) {
+            if (z.vrsta === "lina") return ""          // se ne uci in nikoli ni privzeta: ukaz gre Lini le po izrecni izbiri
             if (z.vrsta === "splet" || z.vrsta === "spletNaslov" || z.vrsta === "mediji" || z.vrsta === "agent") return z.vrsta
             return (z.vrsta === "mapa" ? "datoteka" : z.vrsta) + ":" + z.kljuc
         }
@@ -588,6 +608,7 @@ Item {
                 var poNaslovu = r.filter(function (x) { return zadetki.ujema((x.naslov || "") + " " + (x.izvajalec || ""), bs) })
                 return (poNaslovu.length ? poNaslovu : r).slice(0, 5)
             })
+            if (linux && !cilj && q.length >= 2) pocakaj("linaNaVoljo", [], "lina", function (r) { return r === true })
             // Sprotni zadetki spleta (core/spletni_zadetki.py, lastnik 20. 10. 2026): stran rezultatov izbranega iskalnika v
             // skritem Spletu, sele ko uporabnik za trenutek neha tipkati. Ne steje v »caka«: Enter ne caka nanje.
             spletniCasovnik.stop()
@@ -649,6 +670,9 @@ Item {
                                                       ikona: k.slika && /^https:\/\//.test(k.slika) ? k.slika : "", podatki: JSON.stringify({ k: k }) }) })
             if (q.length >= 2 && koren.platforma === "linux")
                 v.push({ vrsta: "mediji", skupina: koren.t("skMediji"), ime: koren.t("isciVMedijih", { q: q }), opis: koren.t("odpreMedijski"), kljuc: q, ikona: "", podatki: "{}" })
+            // Lina (samo ko poslusa): zadnja vrstica, poslje cel vpisani niz.
+            if (d.lina === true)
+                v.push({ vrsta: "lina", skupina: koren.t("skLina"), ime: koren.t("linaPoslji", { q: zadnjiNiz }), opis: koren.t("linaPod"), kljuc: zadnjiNiz, ikona: "", podatki: "{}" })
             zadetkiModel.clear()
             v.forEach(function (x) { zadetkiModel.append(x) })
             var i = -1
@@ -715,6 +739,8 @@ Item {
             izberiVnos({ vrsta: z.vrsta, kljuc: z.kljuc, ime: z.ime, podatki: z.podatki }, i)
         }
         function izberiVnos(z, i) {
+            // Besedilo se je po izrisu spremenilo: Lini ne posljemo starega ukaza, ampak poiscemo znova.
+            if (z.vrsta === "lina" && z.kljuc !== polje.text.trim()) { casovnikIskanja.stop(); isci(polje.text); return }
             var ql = nizUcenja(zadnjiNiz), k = kljucZadetka(z)
             if (ql && k) {
                 var prvi = k === privzetiKljuc
@@ -739,6 +765,7 @@ Item {
             else if (z.vrsta === "katalog") odpriIzKataloga(p.k)
             else if (z.vrsta === "naCilj") prikaziNa(p.n, p.k, p.naslov)
             else if (z.vrsta === "agent") koren.vprasajAgenta(z.kljuc)
+            else if (z.vrsta === "lina") koren.povejLini(z.kljuc, z.kljuc === govor.zadnjiGlas)
             else odpriSplet(z.kljuc)
             polje.text = ""
         }
@@ -807,17 +834,18 @@ Item {
                     Image { source: model.ikona; width: 26; height: 26; visible: model.ikona !== ""; sourceSize: Qt.size(52, 52) }
                     Text { text: (model.vrsta === "splet" || model.vrsta === "spletNaslov") ? "🌐" : model.vrsta === "spletZadetek" ? "↗" : model.vrsta === "mapa" ? "📁" : model.vrsta === "zapisek" ? "📝" : model.vrsta === "pogovor" ? "✉"
                                : (model.vrsta === "medij" || model.vrsta === "katalog" || model.vrsta === "mediji") ? "🎵"
-                               : (model.vrsta === "naprava" || model.vrsta === "naCilj") ? "📺" : (model.vrsta === "safeer" || model.vrsta === "agent") ? "✦"
+                               : (model.vrsta === "naprava" || model.vrsta === "naCilj") ? "📺" : (model.vrsta === "safeer" || model.vrsta === "agent" || model.vrsta === "lina") ? "✦"
                                : model.vrsta === "program" ? "▣" : "📄"
                            visible: model.ikona === ""; font.pixelSize: koren.px(18); width: 26; color: koren.paleta.medlo }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        Text { text: model.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(14); elide: Text.ElideRight; width: seznamZadetkov.width - 70 }
-                        Text { text: model.opis; color: koren.paleta.medlo; font.pixelSize: koren.px(11); elide: Text.ElideMiddle; width: seznamZadetkov.width - 70; visible: text !== "" }
+                        Text { text: model.ime; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(14); elide: Text.ElideRight; width: seznamZadetkov.width - 70 }
+                        Text { text: model.opis; textFormat: Text.PlainText; color: koren.paleta.medlo; font.pixelSize: koren.px(11); elide: Text.ElideMiddle; width: seznamZadetkov.width - 70; visible: text !== "" }
                     }
                 }
                 MouseArea { id: mz; anchors.fill: parent; hoverEnabled: true; onClicked: zadetki.izberi(index)
-                            onContainsMouseChanged: if (containsMouse) { zadetki.trenutni = index; zadetki.premaknjen = true } }
+                            // Vrstice Line kazalec ne izbere (le klik ali puscica): izris pod mirujoco misko bi jo dal pod Enter.
+                            onContainsMouseChanged: if (containsMouse && model.vrsta !== "lina") { zadetki.trenutni = index; zadetki.premaknjen = true } }
             }
         }
     }
@@ -1578,7 +1606,7 @@ Item {
         }
         Row {
             id: vrsticaObv; anchors.centerIn: parent; spacing: 14
-            Text { id: napisObv; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); anchors.verticalCenter: parent.verticalCenter }
+            Text { id: napisObv; objectName: "napisObvestila"; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); anchors.verticalCenter: parent.verticalCenter }
             Gumb { id: gumbObv; visible: besedilo !== ""; onKlik: { if (obvestilo.ob) obvestilo.ob(); obvestilo.opacity = 0 } }
         }
         Timer { id: skrijObv; interval: 6000; onTriggered: obvestilo.opacity = 0 }
