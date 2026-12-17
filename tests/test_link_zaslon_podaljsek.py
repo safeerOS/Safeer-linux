@@ -183,6 +183,25 @@ class Podaljsek(unittest.TestCase):
         self.assertEqual(_pocakaj(izidi)["code"], "preklicano")
         self.assertEqual(len(z.klici), 1)
 
+    def test_druga_naprava_med_cakanjem_pove_prevzeto(self):
+        """Gledalec kodo "preklicano" razume kot svoj preklic in molci: ob zahtevi druge naprave bi obvisel na »Povezujem«
+        (seja TV, 17. 12. 2026). Velja za cakanje na izklop in za vklop dodatnega zaslona."""
+        self._pocasen_izklop()
+        z = _Lazni()
+        self._start(z, {"screen": "desktop", "extend": True})
+        izidi, _ = self._ukaz("screen.start", {"screen": "desktop"}, z)
+        self.assertTrue(self.izklop_tece.wait(3))
+        self._ukaz("screen.start", {"screen": "desktop"}, z, "telefon")
+        izid = _pocakaj(izidi)
+        self.assertEqual((izid["ok"], izid["code"]), (False, "prevzeto"))
+        self.assertIn("druga naprava", izid["message"])
+        with mock.patch.object(link_zaslon, "prizgi_podaljsek",
+                               lambda n, st: (link_zaslon.nova_zahteva("telefon"), {"ok": False, "koda": "preklicano"})[1]):
+            izidi, _ = self._ukaz("screen.start", {"screen": "desktop", "extend": True}, z)
+            izid = _pocakaj(izidi)
+        self.assertEqual(izid["code"], "prevzeto")
+        self.assertIn("druga naprava", izid["message"])
+
     def test_stop_med_vklopom_po_tuji_seji(self):
         """Pred tem je gledal telefon (Zaslon si ga zapomni): stop TV med vklopom mora preklicati start TV, telefonove
         seje pa ne sme koncati. Naprava brez cakajocega starta se vedno dobi ni_seje."""

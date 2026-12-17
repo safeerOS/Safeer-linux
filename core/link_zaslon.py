@@ -644,6 +644,14 @@ def zahteva_velja(st: int) -> bool:
     return _ZAHTEVA[0] == st
 
 
+def preklic_zahteve(naprava: str, zahteva: int) -> Tuple[str, str]:
+    """(koda, sporocilo) za zahtevo, ki ne velja vec. "preklicano" gledalec razume kot svoj preklic in molci, zato
+    zahteva druge naprave dobi svojo kodo."""
+    with _zahteva_zaklep:
+        tuja = bool(naprava) and _ZAHTEVA_NAPRAVE.get(_kljuc_naprave(naprava), 0) <= zahteva
+    return ("prevzeto", "Zaslon je medtem zahtevala druga naprava") if tuja else ("preklicano", "Zahtevo je zamenjala novejsa")
+
+
 def podaljsek_mozen() -> bool:
     """Ali racunalnik zna dodatni zaslon (oglas "screen.extend"): Safeer OS tece, modul evdi je nalozen in knjiznica
     libevdi je vidna temu procesu (enaki pogoji kot SafeerOS._navidezni_zaslon; v Flatpaku /usr/local ni viden -

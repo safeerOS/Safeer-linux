@@ -605,7 +605,10 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 if podaljsaj:
                     r = link_zaslon.prizgi_podaljsek(posiljatelj, zahteva)
                     if not r.get("ok"):
-                        koncaj_enkrat(izid(False, "Dodatnega zaslona ni bilo mogoce prizgati", koda=r["koda"]))
+                        koda, besedilo = r["koda"], "Dodatnega zaslona ni bilo mogoce prizgati"
+                        if koda == "preklicano":
+                            koda, besedilo = link_zaslon.preklic_zahteve(posiljatelj, zahteva)
+                        koncaj_enkrat(izid(False, besedilo, koda=koda))
                         return
                 else:
                     link_zaslon.pospravi_podaljsek(zahteva=zahteva)      # preklop iz dodatnega zaslona v drug nacin
@@ -627,7 +630,8 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 if not velja:
                     if podaljsaj:
                         link_zaslon.pospravi_podaljsek(posiljatelj, zahteva)
-                    koncaj_enkrat(izid(False, "Zahtevo je zamenjala novejsa", koda="preklicano"))
+                    koda, besedilo = link_zaslon.preklic_zahteve(posiljatelj, zahteva)
+                    koncaj_enkrat(izid(False, besedilo, koda=koda))
                     return
                 if parametri.get("handoff") and seja.get("screen") == "desktop":
                     # Naprava je preklopila na namizje, ker se je program odprl (ali je ze bil odprt) tam: njegovo okno
