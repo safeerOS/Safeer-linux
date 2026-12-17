@@ -149,6 +149,14 @@ def _agent_na_voljo() -> bool:
         return False
 
 
+def _lina_namescena() -> bool:
+    try:
+        from core import linin_zaslon
+        return linin_zaslon.namescena()
+    except Exception:  # noqa: BLE001 - brez Line zmoznosti ni
+        return False
+
+
 def _magnet_na_voljo() -> bool:
     """Ali ta racunalnik zna odpreti magnet povezavo z druge naprave (Safeer OS je namescen)."""
     from core import link_daljinec
@@ -1732,6 +1740,8 @@ class SafeerLink:
             # Kazalec kot podatek s povratkom v sliko (link_zaslon.PRVI_KAZALEC_S): samo takemu racunalniku TV poslje
             # caps "kazalec"; starejsi Linux ob napaki niti kazalca ostane brez kazalca (pregled 17. 12. 2026).
             + (["screen.cursor"] if self.zaslon is not None else [])
+            # Linin zaslon (cilj "lina"): racunalnik ga zna pokazati, ce ima Lino; prizganost preveri screen.start.
+            + (["screen.lina"] if self.zaslon is not None and _lina_namescena() else [])
             # Safeer Chat: sporocila sprejema Control (in jih vpise v Sporocila Safeer OS). chat.delete: zna zahtevo za
             # izbris (payload.delete) - Android sicer »Izbrisi na vseh« zadrzi (pregled D5, core/sporocila/izbris_linka.py).
             + (["chat", "chat.delete"] if self.control else [])

@@ -519,12 +519,14 @@ class ZigiSlike:
         return prebrano_ms - self._zakasnitev_ms
 
 
-def _zaslon_geometrija(display: str) -> Optional[tuple]:
+def _zaslon_geometrija(display: str, okolje: Optional[dict] = None) -> Optional[tuple]:
     """Velikost zaslona X11 v pikah; ce je ni mogoce izmeriti, None (ne ugibamo).
 
     Najprej nasa povezava z X (core/x11, brez zunanjega programa), nato xdotool. Izmerjeno 10. 11. 2026 na testnem
     PC (zaslon 1440x900, xdotool ni namescen): prej je brez xdotool veljalo 1920x1080, x11grab je zavrnil obmocje
     zunaj zaslona, zajem je koncal v 0,1 s in telefon je v zanki kazal »Povezava je padla«."""
+    if okolje:
+        return _geometrija_v_okolju(display, okolje)
     if display and display == os.environ.get("DISPLAY", ""):
         try:
             from core import x11
@@ -551,9 +553,26 @@ def _zaslon_geometrija(display: str) -> Optional[tuple]:
     return None
 
 
-def _izvor_zaslona(display: str) -> tuple:
+def _geometrija_v_okolju(display: str, okolje: dict) -> Optional[tuple]:
+    """Velikost drugega zaslona X (Linin, s svojim XAUTHORITY): v podprocesu, okolja tega procesa (niti) ne menjamo."""
+    env = dict(os.environ, **okolje, DISPLAY=display)
+    koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ukazi = ([["xdotool", "getdisplaygeometry"]] if shutil.which("xdotool") else []) + [
+        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from core import x11; "
+         "p = x11.Povezava(); print(*p.velikost_korena())", koren]]
+    for ukaz in ukazi:
+        try:
+            deli = subprocess.run(ukaz, text=True, capture_output=True, timeout=5, env=env).stdout.split()
+            if len(deli) == 2 and int(deli[0]) > 0 and int(deli[1]) > 0:
+                return int(deli[0]), int(deli[1])
+        except Exception:  # noqa: BLE001 - poskusimo naslednjega
+            pass
+    return None
+
+
+def _izvor_zaslona(display: str, okolje: Optional[dict] = None) -> tuple:
     """Velikost zaslona za zajem ali RuntimeError: napacna velikost zajem podre takoj, zato raje jasna zavrnitev."""
-    izvor = _zaslon_geometrija(display)
+    izvor = _zaslon_geometrija(display, okolje) if okolje else _zaslon_geometrija(display)
     if not izvor:
         raise RuntimeError("Velikosti zaslona ni mogoce ugotoviti")
     return izvor
@@ -2141,6 +2160,8 @@ class Zaslon:
     """Deljenje zaslona racunalnika s televizorjem: ena seja naenkrat, samo na uporabnikov ukaz."""
 
     ZMOZNOST = "desktop"
+    #: Seja brez vnosa (Linin zaslon): noben dogodek gledalca ne pride do racunalnika.
+    _brez_vnosa = False
 
     def __init__(self, tls_mapa: str = TLS_MAPA, ffmpeg: Optional[str] = None,
                  vklopljeno: bool = False, kms: bool = False) -> None:
@@ -2366,7 +2387,8 @@ class Zaslon:
 
     def zacni(self, id_naprave: str, kakovost: str = PRIVZETA_KAKOVOST, cilj: str = "",
               prek_huba: bool = False, pogled: Optional[dict] = None, zmoznosti=None, kodeki=None,
-              omrezje: str = "", jedro: str = "", najvecja=None, rob: int = 0, monitor: str = "") -> dict:
+              omrezje: str = "", jedro: str = "", najvecja=None, rob: int = 0, monitor: str = "",
+              lina: Optional[dict] = None) -> dict:
         """Pripravi sejo: odpre TLS vrata in caka televizor. Zajem se zacne sele, ko se ta javi.
 
         `pogled`: povrsina naprave, ki gleda (`view` iz `screen.start`). Loceni zaslon dobi njeno obliko in
@@ -2378,7 +2400,9 @@ class Zaslon:
         `kodeki` ("codecs") in `najvecja` ("maxsize", npr. {"hevc": [3840, 2160]}) sta izrecni zmoznosti naprave: slika
         nad osnovno velikostjo (do NAJVEC_HEVC) samo s HEVC, samo ob izrecni izjavi in pri polni kakovosti (izberi_tok).
         `rob` ("rob", promili 0..ROB_NAJVEC): crn okvir v sliki za TV, ki obreze video ravnino (filter_roba). Velja za
-        namizje (X11 in Wayland); loceni zaslon (wf-recorder) ga ne zna - tam 0 in TV ostane pri svojem robu."""
+        namizje (X11 in Wayland); loceni zaslon (wf-recorder) ga ne zna - tam 0 in TV ostane pri svojem robu.
+        `lina` (cilj "lina", core/linin_zaslon.okolje): {"DISPLAY", "XAUTHORITY"} Lininega zaslona - samo ogled: brez vnosa,
+        ploscka, zvoka in KMS, kazalec v sliki (lastnik 17. 12. 2026; dovoljenje preveri link_daljinec)."""
         rob = rob_iz(rob)
         if not self.vklopljeno:
             raise RuntimeError("Deljenje zaslona ni vklopljeno")
@@ -2388,8 +2412,12 @@ class Zaslon:
         if not self.ffmpeg:
             raise RuntimeError("Na tem racunalniku ni ffmpeg")
         from core import seja_prikaza
-        display = os.environ.get("DISPLAY", "")
-        wayland = seja_prikaza.je_wayland()
+        if cilj == "lina" and not (lina and lina.get("DISPLAY") and lina.get("XAUTHORITY")):
+            raise RuntimeError("Lina nima vklopljenega zaslona")
+        lina = dict(lina) if cilj == "lina" else None
+        display = lina["DISPLAY"] if lina else os.environ.get("DISPLAY", "")
+        # Linin zaslon je vedno X (Xvfb/Xephyr), tudi ce ima uporabnik Wayland.
+        wayland = False if lina else seja_prikaza.je_wayland()
         if not display and not wayland:
             raise RuntimeError("Zaslona ni mogoce zajeti (seja ni na voljo)")
         # Ime ne sme biti `kljuc`: spodaj je to pot do kljuca TLS (zagotovi_potrdilo).
@@ -2413,7 +2441,7 @@ class Zaslon:
         with self._kljucavnica:
             prevzem = bool(self._povezan and self._kljuc_seje and self._kljuc_seje != kljuc_naprave)
         self.ustavi(obvestilo={"konec": "prevzeto"} if prevzem else None)
-        na_drugem = self._na_drugem(cilj)
+        na_drugem = False if lina else self._na_drugem(cilj)
         merilo = 1.0
         kodek_x11 = vaapi_x11 = None
         odmik = (0, 0)
@@ -2436,6 +2464,12 @@ class Zaslon:
             portal = self._odpri_portal()
             izvor = (portal.tok["sirina"], portal.tok["visina"])
             sirina, visina = self._prilagodi(izvor, k["sirina"], k["visina"])
+        elif lina:
+            izvor = _izvor_zaslona(display, okolje={"XAUTHORITY": lina["XAUTHORITY"]})
+            vaapi_x11 = vaapi_naprava(self.ffmpeg)
+            kodek_x11, sirina, visina = izberi_tok(
+                None, None, izvor, (k["sirina"], k["visina"]), lambda w, h: False,
+                (kakovost if kakovost in KAKOVOSTI else PRIVZETA_KAKOVOST) == PRIVZETA_KAKOVOST)
         else:
             # Vec monitorjev: delimo primarni monitor (prej ves koren, oba zaslona stisnjena v eno sliko - drobno
             # besedilo neberljivo). En monitor ali brez RandR: kot prej, ves zaslon.
@@ -2467,7 +2501,7 @@ class Zaslon:
         # kmsgrab kazalca miske ne zajame: KMS samo gledalcu, ki kazalec narise sam (caps "kazalec", okvir 3);
         # drugim x11grab s kazalcem v sliki, da kazalec na TV ne izgine.
         if (self.kms and link_kazalec.ZMOZNOST in {str(z) for z in (zmoznosti or [])}
-                and not rob and not na_drugem and not wayland and kodek_x11 == "h264" and vaapi_x11
+                and not rob and not na_drugem and not wayland and not lina and kodek_x11 == "h264" and vaapi_x11
                 and tuple(odmik) == (0, 0) and kms_na_voljo() and kms_monitorji() == 1 and seja_aktivna() is True):
             kms = {"sirina": sirina, "visina": visina, "fps": int(k["fps"]), "kodek": "h264",
                    "qp": int(k["qp"])}
@@ -2499,6 +2533,7 @@ class Zaslon:
             self._povezan = False
             self._prek_huba = bool(prek_huba)
             self._zmoznosti = {str(z) for z in (zmoznosti or []) if isinstance(z, str)}
+            self._brez_vnosa = bool(lina)
             # Kazalec kot podatek in sestava po profilu - samo namizje X11 (spodaj); drugje None.
             self._kazalec_x11 = None
             self._geometrija_x11 = None
@@ -2569,11 +2604,12 @@ class Zaslon:
                                     vaapi, self.ffmpeg, int(raven["qp"]), kodek=kodek, gop=gop,
                                     vhod=portal_zaslon.vhod_ffmpeg(sirina, visina, int(raven["fps"])), **z_robom, **nv))[0]
             else:
-                self._cilj = "desktop"
-                self._okolje_zajema = None
+                self._cilj = "lina" if lina else "desktop"
+                # Linin zaslon: zajem z njenim piskotkom; brez zvoka racunalnika in brez vnosa (xdotool "" = ne zna).
+                self._okolje_zajema = dict(os.environ, DISPLAY=display, XAUTHORITY=lina["XAUTHORITY"]) if lina else None
                 self._zajem_dodatno = {}
-                self._zvok_vir = privzeti_monitor()
-                self._vnos = Vnos(display=display, odmik=odmik)
+                self._zvok_vir = None if lina else privzeti_monitor()
+                self._vnos = Vnos(display=display, xdotool="") if lina else Vnos(display=display, odmik=odmik)
                 na_monitor = {"odmik": odmik} if tuple(odmik) != (0, 0) else {}
                 vaapi = vaapi_x11
                 self._kodek = kodek_x11
@@ -2584,9 +2620,14 @@ class Zaslon:
                     self._prilagodi(izvor, k["sirina"], k["visina"]))
                 # Gledalec, ki kazalec kaze sam (caps "kazalec"), ga ne dobi v sliki - samo obliko in polozaj
                 # (core/link_kazalec.py; lastnik 25. 10. 2026: dvojni kazalec v gledalcu Windows).
-                kazalec_v_sliki = link_kazalec.ZMOZNOST not in self._zmoznosti
+                # Linin zaslon: kazalec vedno v sliki (nit kazalca bere uporabnikov X brez Lininega piskotka).
+                kazalec_v_sliki = bool(lina) or link_kazalec.ZMOZNOST not in self._zmoznosti
                 self._kazalec_x11 = None if kazalec_v_sliki else (display, tuple(odmik))
+                # shortcut: Lininega zaslona straza geometrije ne meri (merjenje rabi piskotek), sprememba velikosti
+                # Xephyr zajem pokvari; dodati merjenje z okoljem, ce bo Lina zaslon med ogledom spreminjala.
                 self._geometrija_x11 = (display, (int(izvor[0]), int(izvor[1])), (int(odmik[0]), int(odmik[1])))
+                if lina:
+                    self._geometrija_x11 = None
                 # Starejsi gledalec: ukaz kot doslej (brez novega argumenta).
                 kaz = {} if kazalec_v_sliki else {"kazalec_v_sliki": False}
                 # Graficna pretvori barve (in po potrebi pomanjsa) - zamik in poraba glej ukaz_ffmpeg.
@@ -2630,7 +2671,8 @@ class Zaslon:
         return {"port": self.vrata, "fp": self.odtis, "token": self._zeton, "v": 2,
                 "codec": self._kodek, **self._slika, "quality": self._kakovost,
                 "audio": {"hz": ZVOK_HZ, "channels": ZVOK_KANALI, "format": "s16le"} if self._zvok_vir else None,
-                "input": self._vnos.mozno, "gamepad": self._plosek.mozno(), "screen": self._cilj,
+                "input": self._vnos.mozno, "gamepad": self._plosek.mozno() and not self._brez_vnosa,
+                "screen": self._cilj,
                 # Igra: puscice daljinca morajo biti puscice, ne miska.
                 "game": self._cilj == "apps" and getattr(self.drugi, "zadnja_skupina", "") == "igre",
                 # Racunalnik zna skok po gumbih (dogodek "fokus"); starejsi Control tega ne zna.
@@ -2847,7 +2889,8 @@ class Zaslon:
             # Ping v toku samo gledalcu, ki ga zna (caps 'rtt'); glava mu to potrdi. Starejsi gledalec dobi iste
             # bajte kot doslej.
             utrip = "rtt" in self._zmoznosti and rtt_vklopljen()
-            glava = glava_toka(self._slika, bool(self._zvok_vir), self._vnos.mozno, self._plosek.mozno(), kodek_seje)
+            glava = glava_toka(self._slika, bool(self._zvok_vir), self._vnos.mozno,
+                               self._plosek.mozno() and not self._brez_vnosa, kodek_seje)
             glava.update({"kodek": kodek_seje, "qp": int(KAKOVOSTI[raven_ime]["qp"]) if self._strojno else 0,
                           "kakovost": raven_ime})
             # Krog ostrine (25. 10. 2026): barve slike, brezizgubno, kazalec kot podatek in profil (gledalec ga pokaze
@@ -3796,6 +3839,8 @@ class Zaslon:
                             except Exception:  # noqa: BLE001 - meritev ne sme ustaviti vnosa
                                 pass
                         continue
+                    if self._brez_vnosa:
+                        continue            # Linin zaslon: samo ogled, nic od gledalca do racunalnika
                     if isinstance(dogodek, dict) and dogodek.get("vrsta") == "tocka":
                         dogodek = self._v_zaslon(dogodek)
                     if isinstance(dogodek, dict) and dogodek.get("vrsta") == "medij":

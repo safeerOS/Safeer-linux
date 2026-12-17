@@ -528,6 +528,18 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
             kakovost = str(parametri.get("quality", "") or "srednja")
             cilj = str(parametri.get("screen", "") or "").strip().lower()
             dodatno = {}
+            if cilj == "lina":
+                # Linin zaslon (lastnik 17. 12. 2026): samo naprava iz ozjega kroga z zascitenim ukazom; zapis Line
+                # preverimo ob vsaki zahtevi (oglas "screen.lina" v seznamu naprav je lahko zastarel).
+                from core import link_dostop, linin_zaslon
+                if not zascita or not link_dostop.v_ozjem_krogu(posiljatelj):
+                    koncaj(izid(False, "Linin zaslon sme gledati samo naprava iz ožjega kroga", koda="ni_dovoljeno"))
+                    return
+                okolje_line = linin_zaslon.okolje()
+                if not okolje_line:
+                    koncaj(izid(False, "Lina nima vklopljenega zaslona", koda="ni_lininega_zaslona"))
+                    return
+                dodatno["lina"] = okolje_line
             if parametri.get("relay"):
                 # Gledalec zna po sliko tudi do Huba (Global Link, zdoma). Ce res pride po tej poti, dobi kakovost,
                 # umerjeno na obicajno povezavo 4G (link_zaslon.kakovost_za_pot); doma ostane najvisja.

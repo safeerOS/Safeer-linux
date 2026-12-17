@@ -27,6 +27,8 @@ ZMOZNOSTI: Dict[str, Tuple[str, str]] = {
     "audio": ("predvaja zvok računalnika", "plays the computer's audio"),
     "apps": ("našteje in zažene svoje programe", "lists and launches its apps"),
     "desktop": ("pokaže svoje namizje na drugi napravi", "shows its desktop on another device"),
+    "screen.lina": ("pokaže zaslon, na katerem dela Lina (samo ogled, ožji krog)",
+                    "shows the screen Lina works on (view only, inner circle)"),
     "screen.cursor": ("kazalec pošlje kot podatek in ga ob napaki sam vrne v sliko",
                       "sends the pointer as data and puts it back into the picture if that fails"),
     "chat": ("Safeer Chat (sporočila med napravami)", "Safeer Chat (messages between devices)"),
