@@ -153,3 +153,28 @@ def test_delegacija_iz_os_scit_na_windows(monkeypatch):
     for ime in ("vmesniki_povezani", "usmeri", "povrni", "upstream_strezniki", "nekdo_poslusa", "vrata_nasa", "tuj_scit"):
         assert ime in imena
     assert ("usmeri", ("5", 53, None)) in klici
+
+
+def test_set_nastavi_nas_naslov_in_fiksno_javno_rezervo():
+    """Ob sesutju brez RESET DNS dela naprej (rezerva), Windows ne kaze »No Internet access« (lastnik 13. 12. 2026)."""
+    m = re.search(r"-ServerAddresses ('127\.0\.0\.1'(?:,'[0-9.]+')*)", w.SKRIPTA)
+    assert m and m.group(1) == "'127.0.0.1','1.1.1.1','9.9.9.9'"
+    assert "@@SET@@" not in w.SKRIPTA
+    # rezerva je v skripti, ne v zahtevi: zahteva sprejme se vedno samo SET/RESET + indeks
+    assert w.SKRIPTA.count("-ServerAddresses") == 1
+
+
+def test_ponovni_usmeri_ne_prepise_prvotnega_dns_z_nasim_rezervo(okolje, monkeypatch):
+    monkeypatch.setattr(w, "_ps", LazniPs({"Get-DnsClientServerAddress": (0, "192.168.1.1\n8.8.8.8")}))
+    assert w.usmeri("12", 53) == ""
+    monkeypatch.setattr(w, "_ps", LazniPs({"Get-DnsClientServerAddress": (0, "127.0.0.1\n1.1.1.1\n9.9.9.9")}))
+    assert w.usmeri("12", 53) == ""
+    assert w.upstream_strezniki("12") == ["192.168.1.1", "8.8.8.8"]
+
+
+def test_ostanek_je_prepoznan_tudi_z_rezervo(monkeypatch):
+    monkeypatch.setattr(w, "_ps", LazniPs({"Get-DnsClientServerAddress": (0, "127.0.0.1\n1.1.1.1\n9.9.9.9")}))
+    monkeypatch.setattr(w, "nekdo_poslusa", lambda vrata=w.VRATA: False)
+    assert w.je_ostanek("12")
+    monkeypatch.setattr(w, "nekdo_poslusa", lambda vrata=w.VRATA: True)
+    assert not w.je_ostanek("12")
