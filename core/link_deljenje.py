@@ -35,6 +35,14 @@ from core import link_tls
 
 KAKOVOST_JPEG = 60
 NAJVEC_PX = 1280
+#: Najvecji odgovor oddaljenega huba, ki ga preberemo (enako kot HubPairing/OmejenoBranje na TV).
+MEJA_ODGOVORA = 1024 * 1024
+#: Med prejemom na toliko bajtov preverimo rezervo na disku: napovedana velikost je lahko lazna ali je ni.
+PROSTOR_NA_BAJTOV = 64 * 1024 * 1024
+#: Najmanjsa povprecna hitrost prevzema, merjena v drsecem oknu (lastnik 13. 12. 2026): tok, ki le kaplja (bajt na 29 s), bi sicer
+#: obsel rok 30 s brez podatkov in nikoli ne koncal. Delno datoteko obdrzimo: nov poskus (Range, do POSKUSOV) nadaljuje.
+NAJMANJSA_HITROST = 32 * 1024
+OKNO_HITROSTI_S = 120.0       # tudi obdobje milosti: pred prvim polnim oknom se hitrost ne preverja
 RAZMIK_S = 0.25          # ~4 okvirji/s: dovolj za pogled, prijazno do procesorja
 UTRIP_S = 4.0            # zadnji okvir ponovimo, da Hub ve, da še živimo
 KOS = 64 * 1024
@@ -232,7 +240,11 @@ def _oddaja(gostitelj: str, vrata: int, odtis: str, zeton: str, cilj_pot: str, p
             odgovor = povezava.getresponse()
         except Exception as e:  # noqa: BLE001
             return "napaka", 0, {"napaka": str(prekinjeno or e)}
-        telo = odgovor.read().decode("utf-8", "replace")
+        # Odgovor oddaljenega huba je nezaupan: meja 1 MiB (TV: OmejenoBranje.kt, najdba F3); vecji odgovor je napaka.
+        surovo = odgovor.read(MEJA_ODGOVORA + 1)
+        if len(surovo) > MEJA_ODGOVORA:
+            return "napaka", 0, {"napaka": "odgovor huba je prevelik"}
+        telo = surovo.decode("utf-8", "replace")
         try:
             j = json.loads(telo) if telo else {}
         except json.JSONDecodeError:
@@ -396,12 +408,32 @@ def _prevzem_enkrat(gostitelj: str, vrata: int, odtis: str, pot_huba: str, delno
         else:
             nacin = "wb"                      # sredisce Range ne zna (ali ga ni bilo): od zacetka
         pricakovan = pricakovan_odtis or (odgovor.getheader("x-safeer-sha256") or "")
+        zacetek = imamo if nacin == "ab" else 0
+        napoved = odgovor.getheader("Content-Length")
+        if napoved and napoved.isdigit() and not _dovolj_prostora(os.path.dirname(delno), int(napoved)):
+            return "koncno", "ni prostora", 0
+        skupaj = preverjeno = zacetek
+        zacetek_ure = time.monotonic()
+        vzorci = [(zacetek_ure, skupaj)]          # najvec en vzorec na sekundo, starejse od okna se opuscajo
         try:
             with open(delno, nacin) as f:
                 while True:
-                    kos = odgovor.read(KOS)
+                    kos = odgovor.read1(KOS)      # kar je prispelo; read() caka na cel kos in kapljanja ne vidi
                     if not kos:
                         break
+                    skupaj += len(kos)
+                    zdaj = time.monotonic()
+                    if zdaj - vzorci[-1][0] >= 1.0:
+                        vzorci.append((zdaj, skupaj))
+                    while len(vzorci) > 1 and zdaj - vzorci[1][0] >= OKNO_HITROSTI_S:
+                        vzorci.pop(0)
+                    if zdaj - zacetek_ure >= OKNO_HITROSTI_S and zdaj - vzorci[0][0] >= OKNO_HITROSTI_S * 0.9 \
+                            and (skupaj - vzorci[0][1]) / (zdaj - vzorci[0][0]) < NAJMANJSA_HITROST:
+                        return "znova", "prenos prepocasen", 0
+                    if skupaj - preverjeno >= PROSTOR_NA_BAJTOV:
+                        preverjeno = skupaj
+                        if not _dovolj_prostora(os.path.dirname(delno), 0):
+                            return "koncno", "ni prostora", 0
                     f.write(kos)
                     h.update(kos)
         except (OSError, http.client.HTTPException) as e:
