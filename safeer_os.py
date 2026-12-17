@@ -4504,7 +4504,9 @@ class SafeerOS(Gtk.Application):
                 if s["izid"] is None:
                     s["cas"] = time.time() - os_posodobitve.PREVERBA_S + 600   # cez 10 minut znova
         izid = s["izid"] or {"nove": [], "nacin": os_posodobitve.nacin_namestitve(), "stran": os_posodobitve.STRAN}
-        return {"nove": izid.get("nove") or [], "opis": os_posodobitve.opis(izid), "nacin": izid.get("nacin"), "novo": izid.get("novo") or {},
+        # Po uspesni namestitvi tece se stara razlicica: preverba bi isto posodobitev ponudila znova (testni PC 17. 12.).
+        nove = [] if self.posodabljanje.faza == "koncano" else (izid.get("nove") or [])
+        return {"nove": nove, "opis": os_posodobitve.opis(izid), "nacin": izid.get("nacin"), "novo": izid.get("novo") or {},
                 "stran": izid.get("stran"), "nasa": RAZLICICA, "napaka": s["napaka"], "posodabljanje": self.posodabljanje.stanje(),
                 "flatpak_preklop": self._flatpak_ponudba(izid), "kanal": kanal,
                 "na_beti": os_posodobitve.je_predizdaja(RAZLICICA)}
@@ -4613,6 +4615,7 @@ class SafeerOS(Gtk.Application):
                         pass
             self.posodobitve["izid"] = None   # naslednja preverba pove, da smo na najnovejsi
             p.sporocilo = os_posodobitve.opis(st)
+            self._dogodek("posodobitev", {"nove": [], "opis": ""})   # namizje in Domov skrijeta opombo
         return {"ok": self.posodabljanje.zacni(delo)}
 
     # ------------------------------------------------------------------ nova razlicica po namestitvi
