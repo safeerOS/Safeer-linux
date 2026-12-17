@@ -511,12 +511,18 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                 if parametri.get("close_apps") and drugi is not None and hasattr(drugi, "zapri_okna"):
                     drugi.zapri_okna()
                 from core import link_zaslon
-                link_zaslon.nova_zahteva()      # vklop dodatnega zaslona, ki se tece, seje ne zacne
+                st_stop = link_zaslon.nova_zahteva(posiljatelj)      # vklop dodatnega zaslona, ki se tece, seje ne zacne
                 zaslon.ustavi()
-                try:
-                    link_zaslon.pospravi_podaljsek(posiljatelj)
-                except Exception as e:  # noqa: BLE001 - seja je koncana, gledalec mora dobiti odgovor
-                    print("[Link] dodatnega zaslona ni bilo mogoce ugasniti:", e, flush=True)     # dodatni zaslon, ki ga je prizgala ta seja
+
+                def ugasni_podaljsek() -> None:
+                    try:
+                        link_zaslon.pospravi_podaljsek(posiljatelj, st_stop)
+                    except Exception as e:  # noqa: BLE001 - seja je koncana
+                        print("[Link] dodatnega zaslona ni bilo mogoce ugasniti:", e, flush=True)
+                if link_zaslon.podaljsek_seje(posiljatelj):
+                    # Izklop monitorja traja vec sekund (xrandr, konec evdi): ne v glavni niti.
+                    import threading
+                    threading.Thread(target=ugasni_podaljsek, name="safeer-zaslon-podaljsek", daemon=True).start()
                 koncaj(izid(True, "Deljenje zaslona je koncano"))
                 return
             na_voljo = zaslon.na_voljo()
@@ -568,7 +574,7 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
             from core import link_zaslon
             # Dodatni zaslon (lastnik 17. 12. 2026): samo izrecni true in samo za namizje; brez tihega zrcaljenja.
             podaljsaj = parametri.get("extend") is True and cilj in ("", "desktop")
-            zahteva = link_zaslon.nova_zahteva()
+            zahteva = link_zaslon.nova_zahteva(posiljatelj)
 
             odgovorjeno = []
 
@@ -599,8 +605,9 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                         link_zaslon.pospravi_podaljsek(posiljatelj)
                         koncaj_enkrat(izid(False, "Zahtevo je zamenjala novejsa", koda="preklicano"))
                         return
-                else:
-                    link_zaslon.pospravi_podaljsek()      # preklop iz dodatnega zaslona v drug nacin
+                elif not link_zaslon.pospravi_podaljsek(zahteva=zahteva):      # preklop iz dodatnega zaslona v drug nacin
+                    koncaj_enkrat(izid(False, "Zahtevo je zamenjala novejsa", koda="preklicano"))
+                    return
                 try:
                     seja = zaslon.zacni(posiljatelj, kakovost, cilj, **dodatno)
                 except RuntimeError as e:
@@ -623,8 +630,8 @@ def izvedi_control(dejanje: str, parametri: dict, odpri_naslov: Callable[[str], 
                         threading.Thread(target=drugi.pokazi_na_namizju, name="safeer-okno-namizje", daemon=True).start()
                 koncaj_enkrat(izid(True, "Zaslon se deli", {**seja, "hosts": _lastni_naslovi(hub_url)}))
 
-            if podaljsaj:
-                # Vklop navideznega monitorja traja do 8 s: ne v niti, ki sprejema ukaze Linka.
+            if podaljsaj or link_zaslon.podaljsek_seje():
+                # Vklop ali izklop navideznega monitorja traja do 8 s: ne v niti, ki sprejema ukaze Linka.
                 import threading
                 threading.Thread(target=zacni_sejo, name="safeer-zaslon-podaljsek", daemon=True).start()
             else:

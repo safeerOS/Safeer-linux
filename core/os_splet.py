@@ -1644,6 +1644,7 @@ class VdelaniSplet:
             self.mikrofon.add_css_class("address-action")
             self._poimenuj(self.mikrofon, "glas")
             self.mikrofon.connect("clicked", lambda *_: self._glas_klik())
+            self._tipke(self.mikrofon, lambda e: self.tipka(e))     # po kliku je fokus na gumbu: Esc mora priti do preklica
             # Naslovna vrstica ni vec vidna (drug razdelek, zaprto okno): mikrofon ne sme poslusati naprej.
             self.mikrofon.connect("unmap", lambda *_: self._glas.skrij())
             jezik_vmesnika = self.jezik
@@ -2978,12 +2979,16 @@ class VdelaniSplet:
             self.vnos.set_text("")
             self.vnos.set_placeholder_text(self._t(kljuc))
             self.GLib.timeout_add_seconds(4, self._glas_vrni_namig)
+        elif not self.vnos.get_text():
+            self._osvezi_orodja()           # preklic: poslusanje je polje izpraznilo, naslov strani se vrne
         return False
 
     def _glas_vrni_namig(self) -> bool:
         """Po 4 s vrne namig polja, razen ce medtem ze tece novo poslusanje (njegov namig ostane)."""
         if not getattr(getattr(self, "_glas", None), "stanje", ""):
             self.vnos.set_placeholder_text(self._t("naslov"))
+            if not self.vnos.get_text() and not self.vnos.get_delegate().has_focus():   # fokus ima notranji Gtk.Text
+                self._osvezi_orodja()
         return False
 
     def _vnesi_naslov(self, vnos):

@@ -605,13 +605,21 @@ PODALJSEK: Optional[Callable] = None
 #: Naprava, ki ji je podaljsek prizgala SEJA (screen.start "extend"); podaljska, ki ga je prizgal uporabnik, seja ne ugasne.
 _PODALJSEK_SEJE: Dict[str, str] = {}
 _podaljsek_zaklep = threading.Lock()
-#: Stevec zahtev screen.start/stop: vklop (do 8 s v niti) po novejsi zahtevi ne sme zaceti seje.
+#: Stevec zahtev screen.start/stop: vklop (do 8 s v niti) po novejsi zahtevi ne sme zaceti seje. Svoja kljucavnica:
+#: nova zahteva (glavna nit) ne sme cakati na vklop ali izklop monitorja.
 _ZAHTEVA = [0]
+_zahteva_zaklep = threading.Lock()
+#: Zadnja zahteva vsake naprave: konec seje ene naprave ne sme obdrzati monitorja zaradi zahteve druge.
+_ZAHTEVA_NAPRAVE: Dict[str, int] = {}
+#: Seja se je koncala brez screen.stop: toliko pocakamo na ponovno povezavo, preden dodatni zaslon ugasnemo.
+PODALJSEK_POCAKA_S = 15.0
 
 
-def nova_zahteva() -> int:
-    with _podaljsek_zaklep:
+def nova_zahteva(naprava: str = "") -> int:
+    with _zahteva_zaklep:
         _ZAHTEVA[0] += 1
+        if naprava:
+            _ZAHTEVA_NAPRAVE[_kljuc_naprave(naprava)] = _ZAHTEVA[0]
         return _ZAHTEVA[0]
 
 
@@ -655,15 +663,26 @@ def prizgi_podaljsek(naprava: str, zahteva: int) -> dict:
     return {"ok": True}
 
 
-def pospravi_podaljsek(naprava: str = "") -> None:
-    """Ugasne podaljsek, ki ga je prizgala seja (te naprave; prazno = katere koli). Uporabnikovega ne."""
+def podaljsek_seje(naprava: str = "") -> bool:
+    """Ali gori podaljsek, ki ga je prizgala seja (te naprave; prazno = katere koli)."""
+    kljuc = _PODALJSEK_SEJE.get("naprava")
+    return bool(kljuc) and (not naprava or kljuc == _kljuc_naprave(naprava))
+
+
+def pospravi_podaljsek(naprava: str = "", zahteva: Optional[int] = None) -> bool:
+    """Ugasne podaljsek, ki ga je prizgala seja (te naprave; prazno = katere koli). Uporabnikovega ne.
+    `zahteva`: samo, ce medtem ni prisla novejsa zahteva (te naprave; brez naprave katere koli); False = prisla je,
+    nic ni ugasnjeno."""
     with _podaljsek_zaklep:
-        kljuc = _PODALJSEK_SEJE.get("naprava")
-        if not kljuc or (naprava and kljuc != _kljuc_naprave(naprava)):
-            return
+        zadnja = _ZAHTEVA_NAPRAVE.get(_kljuc_naprave(naprava), 0) if naprava else _ZAHTEVA[0]
+        if zahteva is not None and zadnja > zahteva:
+            return False
+        if not podaljsek_seje(naprava):
+            return True
         _PODALJSEK_SEJE.clear()
         if PODALJSEK is not None:
             PODALJSEK("izklop")         # pod kljucavnico: vklop nove zahteve ne dobi monitorja, ki ravno ugasa
+    return True
 
 
 def izhod_za_napravo(naprava: str) -> str:
@@ -3144,6 +3163,7 @@ class Zaslon:
             # prej ustavila in podrla tudi njo: ustavi() ne loci, cigav je zajem, ki ga konca.
             with self._kljucavnica:
                 moja = self._seja_st == seja
+                naprava_seje = self._naprava
                 if self._odjemalec is odjemalec:
                     self._odjemalec = None
                 if self._meritve is meritve:
@@ -3152,6 +3172,9 @@ class Zaslon:
                 if self._cilj == "apps" and self.drugi is not None:
                     self._strazi_osirotele(seja)
                     self._pospravi_zvok_po_seji(seja)
+                if podaljsek_seje(naprava_seje):
+                    threading.Thread(target=self._pospravi_podaljsek_po_seji, args=(seja, naprava_seje),
+                                     name="safeer-zaslon-podaljsek-pospravi", daemon=True).start()
                 self.ustavi(seja)
             else:
                 try:
@@ -3172,6 +3195,19 @@ class Zaslon:
                 print("[zaslon] televizorja ni vec, programi na locenem zaslonu se zapirajo", flush=True)
                 drugi.zapri_okna()
         threading.Thread(target=straza, name="safeer-zaslon-osiroteli", daemon=True).start()
+
+    def _pospravi_podaljsek_po_seji(self, seja: int, naprava: str) -> None:
+        """Seja se je koncala brez screen.stop (omrezje, odvzet dostop, zaprta aplikacija): neviden monitor bi ostal in
+        vanj bi usla okna in kazalec. Po PODALJSEK_POCAKA_S ga ugasnemo, razen ce medtem tece nova seja (pospravi ga
+        njen konec). Zahteva v teku (vklop do 8 s) ga obdrzi se en krog."""
+        while podaljsek_seje(naprava):
+            zahteva = _ZAHTEVA[0]
+            time.sleep(PODALJSEK_POCAKA_S)
+            with self._kljucavnica:
+                if self._seja_st != seja and (self._povezan or self._posluh is not None):
+                    return
+            if pospravi_podaljsek(naprava, zahteva):
+                return
 
     def _pospravi_zvok_po_seji(self, seja: int) -> None:
         """Po koncu seje odstrani navidezni izhod Safeer-TV, ko na drugem zaslonu ni vec programov

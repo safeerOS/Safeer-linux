@@ -106,8 +106,87 @@ class Podaljsek(unittest.TestCase):
         izidi = []
         link_daljinec.izvedi_control("screen.stop", {}, lambda u: None, izidi.append, posiljatelj="tv", zaslon=z)
         self.assertTrue(izidi[-1]["ok"])
-        self.assertEqual(self.os.klici[-1], ("izklop", ""))
+        self.assertTrue(self._caka_izklop())
         self.assertEqual(link_zaslon._PODALJSAN, {})
+
+    def _caka_izklop(self, rok=3.0):
+        konec = time.monotonic() + rok
+        while time.monotonic() < konec:
+            if ("izklop", "") in self.os.klici:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def test_izklop_ne_tece_v_klicoci_niti(self):
+        """Izklop monitorja (xrandr, konec evdi) traja sekunde: stop in preklop ne smeta zamrzniti glavne niti."""
+        z = _Lazni()
+        for dejanje, parametri in (("screen.stop", {}), ("screen.start", {"screen": "desktop"})):
+            self._start(z, {"screen": "desktop", "extend": True})
+            niti = []
+            pravi = self.os
+
+            def belezi(d, naprava="", niti=niti, pravi=pravi):
+                if d == "izklop":
+                    niti.append(threading.current_thread())
+                return pravi(d, naprava)
+            izidi = []
+            with mock.patch.object(link_zaslon, "PODALJSEK", belezi):
+                link_daljinec.izvedi_control(dejanje, parametri, lambda u: None, izidi.append,
+                                             posiljatelj="tv", zaslon=z)
+                self.assertIsNot(_pocakaj(niti), threading.current_thread(), dejanje)
+                self.assertTrue(_pocakaj(izidi)["ok"])
+
+    def test_zahteva_druge_naprave_stopa_ne_preklice(self):
+        """Pregled 17. 12. 2026: stop naprave A in takoj start naprave B - monitor A se mora ugasniti."""
+        self.assertTrue(link_zaslon.prizgi_podaljsek("tv", link_zaslon.nova_zahteva("tv"))["ok"])
+        stop = link_zaslon.nova_zahteva("tv")
+        link_zaslon.nova_zahteva("telefon")
+        self.assertTrue(link_zaslon.pospravi_podaljsek("tv", stop))
+        self.assertEqual(self.os.klici[-1], ("izklop", ""))
+
+    def test_star_preklop_novejsega_monitorja_ne_ugasne(self):
+        z = _Lazni()
+        star = link_zaslon.nova_zahteva("telefon")
+        self._start(z, {"screen": "desktop", "extend": True})
+        self.assertFalse(link_zaslon.pospravi_podaljsek(zahteva=star))
+        self.assertEqual(self.os.klici, [("vklop", "tv")])
+        with mock.patch.object(link_zaslon, "nova_zahteva", return_value=star):
+            izid = self._start(z, {"screen": "desktop"})
+        self.assertEqual(izid["code"], "preklicano")
+        self.assertEqual(len(z.klici), 1, "stara zahteva ne zacne seje")
+
+    def _konec_seje(self, z):
+        """Prava nit seje, ki ji gledalec izgine (brez screen.stop)."""
+        z._seja_st += 1
+        z._naprava = "tv"
+        with mock.patch.object(z, "_sprejmi", return_value=None):
+            z._streci(mock.Mock(), None, ["ffmpeg", "-"], z._seja_st)
+
+    def test_konec_seje_brez_stopa_ugasne_monitor(self):
+        """Neodvisni pregled 17. 12. 2026: TV je izgubil omrezje, neviden monitor je ostal na namizju."""
+        self.assertTrue(link_zaslon.prizgi_podaljsek("tv", link_zaslon.nova_zahteva())["ok"])
+        with mock.patch.object(link_zaslon, "PODALJSEK_POCAKA_S", 0.05):
+            self._konec_seje(link_zaslon.Zaslon(ffmpeg="ffmpeg", vklopljeno=True))
+            self.assertTrue(self._caka_izklop())
+
+    def test_ponovna_povezava_monitor_obdrzi(self):
+        self.assertTrue(link_zaslon.prizgi_podaljsek("tv", link_zaslon.nova_zahteva())["ok"])
+        z = link_zaslon.Zaslon(ffmpeg="ffmpeg", vklopljeno=True)
+        with mock.patch.object(link_zaslon, "PODALJSEK_POCAKA_S", 0.3):
+            self._konec_seje(z)
+            link_zaslon.nova_zahteva("tv")              # gledalec se je povezal znova
+            with z._kljucavnica:
+                z._seja_st += 1
+                z._povezan = True
+            self.assertFalse(self._caka_izklop(1.0))
+
+    def test_zavrnjena_tuja_zahteva_monitorja_ne_pusti(self):
+        """Med cakanjem druga naprava dobi zavrnitev (monitor je zaseden): monitor se vseeno ugasne."""
+        self.assertTrue(link_zaslon.prizgi_podaljsek("tv", link_zaslon.nova_zahteva())["ok"])
+        with mock.patch.object(link_zaslon, "PODALJSEK_POCAKA_S", 0.2):
+            self._konec_seje(link_zaslon.Zaslon(ffmpeg="ffmpeg", vklopljeno=True))
+            self.assertFalse(link_zaslon.prizgi_podaljsek("telefon", link_zaslon.nova_zahteva("telefon"))["ok"])
+            self.assertTrue(self._caka_izklop())
 
     def test_preklop_na_monitor_pospravi_in_zrcali(self):
         z = _Lazni()

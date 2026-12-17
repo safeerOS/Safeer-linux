@@ -95,8 +95,10 @@ def _iz_mape(podatki: str) -> Dict[str, str]:
 
 def namescena() -> bool:
     """Ali ima ta uporabnik Lino (mapa podatkov obstaja): samo takrat racunalnik oglasi "screen.lina". Ali je zaslon
-    ta trenutek prizgan, se preveri ob vsaki zahtevi (okolje), zato oglas ne zastara."""
-    return any(os.path.isdir(m) for m in mape())
+    ta trenutek prizgan, se preveri ob vsaki zahtevi (okolje), zato oglas ne zastara. V Flatpaku vticnice X in procesi
+    Line niso vidni (testni PC 17. 12. 2026): ogled tam ne more uspeti, zato ga ne oglasimo."""
+    from core import gostitelj
+    return not gostitelj.v_flatpaku() and any(os.path.isdir(m) for m in mape())
 
 
 def okolje() -> Dict[str, str]:

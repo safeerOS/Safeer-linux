@@ -586,6 +586,12 @@ class NamizjeQml(unittest.TestCase):
         napis = self._obj("napisObvestila")
         self.assertTrue(self._pocakaj(lambda: napis.property("text").startswith("<img")))
         self.assertEqual(self._js("napisObv.textFormat"), 0)              # Text.PlainText
+        self._js('obvestilo.pokazi("dolga beseda ".repeat(300))')         # Lina sme vrniti 4000 znakov
+        self.assertLessEqual(self._js("obvestilo.width"), self._js("koren.width"))
+        self.assertGreaterEqual(self._js("obvestilo.y"), 0)
+        self.assertLessEqual(self._js("obvestilo.y + obvestilo.height"), self._js("koren.height"))
+        self.assertGreater(self._js("obvestilo.height"), 40)
+        self.assertGreater(self._js("skrijObv.interval"), 6000)
         self.odgovori["linaPoslji"] = {"ok": False, "koda": "cas", "besedilo": ""}
         self._js('koren.povejLini("x y", false)')
         self.assertTrue(self._pocakaj(lambda: napis.property("text").startswith("Odgovora Line ni bilo")))

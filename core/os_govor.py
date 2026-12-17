@@ -340,6 +340,7 @@ class Govor:
         if s is None:
             return False
         s["ustavi"].set()
+        self._ustavi_snemalnik(s)
         return True
 
     def preklici(self) -> bool:
@@ -349,11 +350,20 @@ class Govor:
             return False
         s["preklici"].set()
         s["ustavi"].set()
+        self._ustavi_snemalnik(s)
         self._ustavi_proces(s)
         return True
 
+    @staticmethod
+    def _ustavi_snemalnik(seja) -> None:
+        """Snemalnik brez podatkov (zaseden ali odklopljen mikrofon) drzi branje: samo zastavica ga ne konca."""
+        proc = seja.get("snemalnik")
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+
     def _delo(self, seja, jezik, dogodek) -> None:
         proc = subprocess.Popen(self.snemalnik(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        seja["snemalnik"] = proc
         posneto = bytearray()
         javljeno = False
         zaznava = ZaznavaGovora()

@@ -1595,18 +1595,20 @@ Item {
         z: 20
         property var ob: null
         anchors.horizontalCenter: parent.horizontalCenter
-        y: koren.height - koren.robSpodaj - 70
-        height: 40; radius: 20; width: vrsticaObv.width + 30
+        y: koren.height - koren.robSpodaj - 30 - height
+        height: Math.max(40, napisObv.height + 20); radius: 20; width: vrsticaObv.width + 30
         color: koren.plosca(0.94); border.color: koren.crta(0.14)
         opacity: 0; visible: opacity > 0
         Behavior on opacity { enabled: koren.gibanje; NumberAnimation { duration: 200 } }
         function pokazi(b, dejanje, ob) {
             napisObv.text = b; gumbObv.besedilo = dejanje || ""; obvestilo.ob = ob || null
+            skrijObv.interval = Math.min(30000, Math.max(6000, String(b).length * 60))
             opacity = 1; skrijObv.restart()
         }
         Row {
             id: vrsticaObv; anchors.centerIn: parent; spacing: 14
-            Text { id: napisObv; objectName: "napisObvestila"; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); anchors.verticalCenter: parent.verticalCenter }
+            Text { id: napisObv; objectName: "napisObvestila"; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, koren.width * 0.6); wrapMode: Text.Wrap; maximumLineCount: 8; elide: Text.ElideRight }
             Gumb { id: gumbObv; visible: besedilo !== ""; onKlik: { if (obvestilo.ob) obvestilo.ob(); obvestilo.opacity = 0 } }
         }
         Timer { id: skrijObv; interval: 6000; onTriggered: obvestilo.opacity = 0 }

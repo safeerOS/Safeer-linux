@@ -244,6 +244,26 @@ class TestPoslusanje(unittest.TestCase):
         self.assertEqual(dogodki[-1][0], "preklicano")
         self.assertNotIn("besedilo", [d[0] for d in dogodki])
 
+    def test_preklic_in_ustavi_koncata_nemi_snemalnik(self):
+        """Mikrofon, ki ne posilja nicesar, drzi branje: preklic ga mora koncati takoj, ne sele ob izhodu."""
+        nem = [sys.executable, "-c", "import time; time.sleep(30)"]
+        for konec, pricakovano in (("preklici", "preklicano"), ("ustavi", "napaka")):
+            dogodki, koncano = [], threading.Event()
+
+            def dogodek(vrsta, podatki, dogodki=dogodki, koncano=koncano):
+                dogodki.append(vrsta)
+                koncano.set()
+            with mock.patch.object(os_govor.Govor, "snemalnik", return_value=nem):
+                self.assertTrue(self.g.poslusaj("sl", dogodek))
+                time.sleep(0.3)
+                getattr(self.g, konec)()
+                self.assertTrue(koncano.wait(5), konec)
+            self.assertEqual(dogodki, [pricakovano])
+            for _ in range(50):
+                if not self.g.stanje()["poslusam"]:
+                    break
+                time.sleep(0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

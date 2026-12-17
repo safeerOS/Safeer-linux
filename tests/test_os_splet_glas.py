@@ -32,6 +32,9 @@ class _Vnos:
     def select_region(self, a, b):
         self.izbrano = (a, b)
 
+    def get_delegate(self):
+        return mock.Mock(has_focus=lambda: getattr(self, "fokus", False))
+
 
 class _GLib:
     def __init__(self):
@@ -54,6 +57,7 @@ def _splet():
     s._vnesi_naslov = mock.Mock()
     s._vprasaj = mock.Mock()
     s._glas = None
+    s._osvezi_orodja = lambda: s.vnos.set_text("safeer.si")
     return s
 
 
@@ -99,6 +103,22 @@ class Izid(unittest.TestCase):
         s._glas_izid({"izid": "preklic", "besedilo": ""})
         self.assertEqual(s.vnos.namig, "")
         s._vnesi_naslov.assert_not_called()
+
+    def test_preklic_in_napaka_vrneta_naslov_strani(self):
+        s = _splet()
+        s.vnos.set_text("safeer.si")
+        s._glas_stanje("poslusam")
+        self.assertEqual(s.vnos.besedilo, "")
+        s._glas_izid({"izid": "preklic", "besedilo": ""})
+        self.assertEqual(s.vnos.besedilo, "safeer.si")
+        s._glas_izid({"izid": "ni_razumel", "besedilo": ""})
+        self.assertEqual(s.vnos.besedilo, "", "napaka je najprej vidna v polju")
+        s.GLib.casovniki[-1]()
+        self.assertEqual(s.vnos.besedilo, "safeer.si")
+        s.vnos.set_text("")
+        s.vnos.grab_focus()                           # uporabnik pise: naslova mu ne vrinemo
+        s.GLib.casovniki[-1]()
+        self.assertEqual(s.vnos.besedilo, "")
 
     def test_stanje_v_namigu(self):
         s = _splet()
@@ -186,6 +206,18 @@ class PraviKonstruktor(unittest.TestCase):
         self.assertEqual(govor.poslusaj.call_args[0][0], "sl")
         govor.preklici.assert_not_called()
         s.mikrofon.emit("unmap")                      # vrstica ni vec vidna: mikrofon se ustavi
+        govor.preklici.assert_called_once()
+
+    def test_esc_na_gumbu_preklice(self):
+        """Po kliku z misko je fokus na gumbu, ne v polju: Esc mora priti do preklica (neodvisni pregled 17. 12. 2026)."""
+        govor = mock.Mock()
+        govor.stanje.return_value = {"podprto": True, "namesceno": True}
+        govor.poslusaj.return_value = True
+        s = self._splet(govor=govor)
+        s.mikrofon.emit("clicked")
+        krmilniki = [k for k in s.mikrofon.observe_controllers() if isinstance(k, Gtk.EventControllerKey)]
+        esc = [k.emit("key-pressed", Gdk.KEY_Escape, 9, Gdk.ModifierType(0)) for k in krmilniki]
+        self.assertIn(True, esc)
         govor.preklici.assert_called_once()
 
 

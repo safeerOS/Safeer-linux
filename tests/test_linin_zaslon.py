@@ -108,6 +108,20 @@ def test_namescena_po_mapi_podatkov(okolje, tmp_path, monkeypatch):
     assert not lz.namescena()
 
 
+def test_v_flatpaku_ni_oglasa(okolje, monkeypatch):
+    """Peskovnik ne vidi vticnic X in procesov Line: ogled ne bi nikoli uspel (neodvisni pregled 17. 12. 2026)."""
+    from core import gostitelj
+    monkeypatch.setattr(gostitelj, "v_flatpaku", lambda: True)
+    assert not lz.namescena()
+
+
+def test_flatpak_vidi_vticnico_line():
+    """»Povej Lini« v Flatpaku: mapa $XDG_RUNTIME_DIR/lina je v peskovniku, tudi ce se Lina zazene pozneje (create)."""
+    koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(koren, "io.github.memelandfaner.SafeerOS.yml"), encoding="utf-8") as f:
+        assert "  - --filesystem=xdg-run/lina:create\n" in f.read()
+
+
 def test_zmoznost_screen_lina_v_registru_in_prijavi():
     from core import link_zmoznosti
     koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

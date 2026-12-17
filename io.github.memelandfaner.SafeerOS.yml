@@ -28,6 +28,8 @@ finish-args:
   - --filesystem=/run/media
   - --filesystem=/mnt
   - --filesystem=xdg-run/pipewire-0
+  # Vticnica Line (»Povej Lini«, core/lina_povezava.py); create: Safeer OS se zazene pred Lino, ta mapo zaklene na 0700.
+  - --filesystem=xdg-run/lina:create
   - --talk-name=org.freedesktop.Flatpak
   - --own-name=io.github.memelandfaner.SafeerControl
   - --own-name=io.github.memelandfaner.SafeerOS
