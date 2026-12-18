@@ -1247,6 +1247,17 @@ body.v-mediji #ozadje::after, body.predvajalnik #ozadje::after { background: var
 .media-junak-ozadje { position: absolute; inset: 0; z-index: -1; }
 .media-junak-ozadje img { width: 100%; height: 100%; object-fit: cover; object-position: right center; }
 .media-junak-ozadje.zamegljeno img { filter: blur(28px); transform: scale(1.25); }
+/* Premik v globino (core/globina.py): plasti iste velikosti druga na drugi; blizja plast se premakne bolj (--g 0..1).
+   Ozadje rahlo povecano, da rob ob premiku ne pokuka. Brez gibanja ob prefers-reduced-motion in v skritem oknu. */
+.media-junak-ozadje.globina img.plast { position: absolute; inset: 0; transform: scale(1.04); }
+@media (prefers-reduced-motion: no-preference) {
+  .media-junak-ozadje.globina img.plast { animation: globina-premik 16s ease-in-out infinite alternate; }
+  .okno-skrito .media-junak-ozadje.globina img.plast { animation-play-state: paused; }
+}
+@keyframes globina-premik {
+  from { transform: scale(1.04) translate3d(calc(var(--g) * 1.2%), calc(var(--g) * .4%), 0); }
+  to { transform: scale(1.04) translate3d(calc(var(--g) * -1.2%), calc(var(--g) * -.4%), 0); }
+}
 /* Besedilo vedno na temni podlagi (tancica), ne glede na sliko - kontrast ostane enak. */
 .media-junak-ozadje::after { content: ""; position: absolute; inset: 0;
   background: linear-gradient(90deg, var(--media-tancica) 0%, var(--media-tancica) 58%, transparent 100%),

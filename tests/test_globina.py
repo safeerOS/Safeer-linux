@@ -1,0 +1,165 @@
+"""Premik v globino ozadja junaka (core/globina.py, os.js globinaJunaka, os.css globina-premik)."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+Image = pytest.importorskip("PIL.Image")
+
+from core import globina, os_katalog  # noqa: E402
+
+KOREN = Path(__file__).resolve().parent.parent
+
+
+def _slika(pot, s=320, v=180):
+    a = np.zeros((v, s, 3), dtype=np.uint8)
+    a[:, :, 0] = np.linspace(0, 255, s, dtype=np.uint8)[None, :]
+    a[v // 3: 2 * v // 3, s // 3: 2 * s // 3] = (250, 250, 40)     # »predmet« spredaj
+    Image.fromarray(a).save(pot, "JPEG")
+    return pot
+
+
+def _oceni(slika):
+    """Lazni model: sredina slike je blizu (1), rob dalec (0)."""
+    g = np.zeros((slika.height, slika.width), dtype=np.float32)
+    g[slika.height // 3: 2 * slika.height // 3, slika.width // 3: 2 * slika.width // 3] = 1.0
+    return g
+
+
+def test_tri_plasti_iste_velikosti_sprednja_samo_pri_predmetu(tmp_path):
+    poti = globina.plasti(str(_slika(tmp_path / "a.jpg")), oceni=_oceni, mapa=tmp_path / "izhod")
+    assert poti and len(poti) == 3
+    slike = [Image.open(p) for p in poti]
+    assert {s.size for s in slike} == {(320, 180)}
+    alfa = np.asarray(slike[2].convert("RGBA"))[..., 3]
+    assert alfa[90, 160] > 240 and alfa[5, 5] < 10
+    # Ozadje: na mestu predmeta je barva okolice, ne rumen predmet (brez dvojnika ob premiku).
+    ozadje = np.asarray(slike[0].convert("RGB")).astype(int)
+    assert ozadje[90, 160, 1] < 100          # predmet ima zeleno 250, okolica 0
+
+
+def test_drugic_iz_predpomnilnika_brez_modela(tmp_path):
+    pot = str(_slika(tmp_path / "a.jpg"))
+    prvic = globina.plasti(pot, oceni=_oceni, mapa=tmp_path / "izhod")
+
+    def ne_klici(_slika):
+        raise AssertionError("model ne sme teci znova")
+    assert prvic and globina.plasti(pot, oceni=ne_klici, mapa=tmp_path / "izhod") == prvic
+
+
+def test_brez_modela_ni_ucinka(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "podatki"))
+    monkeypatch.setattr(globina, "_ocenjevalnik", None)
+    assert globina.ocenjevalnik() is None
+    assert globina.plasti(str(_slika(tmp_path / "a.jpg")), mapa=tmp_path / "izhod") is None
+
+
+class _LazniCv2:
+    """Namesto OpenCV: preizkus preverja samo, ali se model sploh nalozi (SHA-256), ne same mreze."""
+    nalozeni = []
+
+    class dnn:  # noqa: N801 - ime kot v OpenCV
+        @staticmethod
+        def readNetFromONNX(pot):  # noqa: N802
+            _LazniCv2.nalozeni.append(pot)
+            return object()
+
+    @staticmethod
+    def setNumThreads(_n):  # noqa: N802
+        pass
+
+
+@pytest.mark.parametrize("pravi", [True, False])
+def test_model_se_nalozi_samo_s_pravim_sha256(tmp_path, monkeypatch, pravi):
+    import hashlib
+    import sys
+    monkeypatch.setitem(sys.modules, "cv2", _LazniCv2)
+    _LazniCv2.nalozeni = []
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(globina, "_ocenjevalnik", None)
+    model = globina.pot_modela()
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"ni model")
+    monkeypatch.setattr(globina, "SHA256_MODELA", hashlib.sha256(b"ni model" if pravi else b"drug").hexdigest())
+    assert (globina.ocenjevalnik() is not None) is pravi
+    assert bool(_LazniCv2.nalozeni) is pravi
+
+
+def test_model_prenesen_pozneje_se_upostevan_brez_ponovnega_zagona(tmp_path, monkeypatch):
+    import hashlib
+    import sys
+    monkeypatch.setitem(sys.modules, "cv2", _LazniCv2)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(globina, "_ocenjevalnik", None)
+    assert globina.ocenjevalnik() is None
+    model = globina.pot_modela()
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"model")
+    monkeypatch.setattr(globina, "SHA256_MODELA", hashlib.sha256(b"model").hexdigest())
+    assert globina.ocenjevalnik() is not None
+
+
+def test_predpomnilnik_plasti_je_omejen(tmp_path, monkeypatch):
+    import os
+    import time
+    monkeypatch.setattr(globina, "NAJVEC_SLIK", 2)
+    koren = tmp_path / "izhod"
+    mape = []
+    for i in range(3):
+        pot = _slika(tmp_path / ("%d.jpg" % i), s=320 + i * 16)
+        mape.append(Path(globina.plasti(str(pot), oceni=_oceni, mapa=koren)[0]).parent)
+        t = time.time() - 100 + i
+        os.utime(mape[-1], (t, t))
+    globina._poscisti(koren)
+    assert sorted(p.name for p in koren.iterdir()) == sorted(m.name for m in mape[1:])
+
+
+def test_visoka_slika_pomanjsana_po_daljsi_stranici(tmp_path):
+    poti = globina.plasti(str(_slika(tmp_path / "visoka.jpg", s=200, v=3000)), oceni=_oceni, mapa=tmp_path / "izhod")
+    assert poti and max(Image.open(poti[0]).size) == globina.NAJVEC_STRANICA
+
+
+def test_zameglitev_ohrani_obliko_in_vrednost():
+    a = np.zeros((40, 30, 3))
+    a[20, 15] = 9.0
+    b = globina._zameglji(a, 3, np)
+    assert b.shape == a.shape
+    assert abs(b.sum() - a.sum()) < 1e-6 and b.max() < 9.0
+
+
+@pytest.mark.parametrize("vsebina", [b"\xff\xd8\xff pokvarjeno", b"%!PS-Adobe-3.0 EPSF"])
+def test_pokvarjena_ali_tuja_slika_brez_napake(tmp_path, vsebina):
+    pot = tmp_path / "slab.jpg"
+    pot.write_bytes(vsebina)
+    assert globina.plasti(str(pot), oceni=_oceni, mapa=tmp_path / "izhod") is None
+
+
+def test_prevelika_slika_se_ne_dekodira(tmp_path, monkeypatch):
+    monkeypatch.setattr(globina, "NAJVEC_PIK", 1000)
+    klici = []
+    assert globina.plasti(str(_slika(tmp_path / "a.jpg")), oceni=klici.append, mapa=tmp_path / "izhod") is None
+    assert klici == []
+
+
+def test_ravna_globina_ni_ucinka(tmp_path):
+    def ravna(s):
+        return np.ones((s.height, s.width), dtype=np.float32)
+    assert globina.plasti(str(_slika(tmp_path / "a.jpg")), oceni=ravna, mapa=tmp_path / "izhod") is None
+
+
+def test_most_ima_klic_globine():
+    assert os_katalog.Katalog.METODE["mediaGlobina"] == "_globina"
+    assert callable(getattr(os_katalog.Katalog, "_globina"))
+
+
+def test_gibanje_samo_brez_zmanjsanega_gibanja_in_ustavljeno_v_skritem_oknu():
+    css = (KOREN / "assets" / "os" / "os.css").read_text(encoding="utf-8")
+    blok = re.search(r"@media \(prefers-reduced-motion: no-preference\) \{\s*\.media-junak-ozadje\.globina.*?\n\}\n", css,
+                     re.DOTALL)
+    assert blok and "animation: globina-premik" in blok.group(0)
+    assert "animation-play-state: paused" in blok.group(0)
+    assert "animation: globina-premik" not in css.replace(blok.group(0), "")
+    js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
+    assert 'classList.toggle("okno-skrito"' in js and 'klic("mediaGlobina"' in js

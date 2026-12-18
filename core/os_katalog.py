@@ -700,6 +700,8 @@ class Katalog:
         "mediaNazadnje": "_nazadnje",
         # Skripte, ki jih uporabnik sam uvozi (core/uporabniske_skripte.py): JavaScript v strani Spotify, shell na ukaz.
         "mediaPlakat": "_plakat",
+        # Premik v globino ozadja junaka (core/globina.py); brez modela None in ozadje ostane mirno.
+        "mediaGlobina": "_globina",
         "mediaSkripte": "_skripte_seznam", "mediaSkriptaUvozi": "_skripta_uvozi", "mediaSkriptaPreberi": "_skripta_preberi", "mediaSkriptaVklop": "_skripta_vklop",
         "mediaSkriptaOdstrani": "_skripta_odstrani", "mediaSkriptaZazeni": "_skripta_zazeni",
         "mediaJellyfinVticniki": "_jf_vticniki", "mediaJellyfinVticnik": "_jf_vticnik",
@@ -1550,6 +1552,12 @@ class Katalog:
     def _plakat(self, a: list) -> Any:
         """Plakat z naslovom http:// prenese Safeer OS (stran dovoli slike samo prek https/file/data)."""
         return {"pot": plakati_predpomnilnik.predpomni(self._niz(a, 0))}
+
+    def _globina(self, a: list) -> Any:
+        """Plasti po globini za ozadje junaka: sliko prenese Safeer OS (iste meje kot plakat), oceni globino lokalno."""
+        from . import globina
+        pot = plakati_predpomnilnik.predpomni(self._niz(a, 0))
+        return {"plasti": globina.plasti(pot) if pot else None}
 
     def _skripte_seznam(self, _a: list) -> Any:
         return {"skripte": uporabniske_skripte.seznam(), "primer": uporabniske_skripte.primer_poti()}

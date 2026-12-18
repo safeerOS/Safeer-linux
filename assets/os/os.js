@@ -1763,6 +1763,29 @@
       });
     }
   }
+  // Premik v globino (core/globina.py): ozadje (backdrop, ne plakat z napisi) razdeljeno na plasti po globini, ki se
+  // pocasi premikajo z razlicno hitrostjo. Brez modela ali ob napaki ostane mirna slika. Gibanje samo ob
+  // prefers-reduced-motion: no-preference (os.css), ustavi se, ko okno ni vidno.
+  function globinaJunaka(junak, oz, url, podpis) {
+    klic("mediaGlobina", [url]).then(function (r) { return r; }, function () { return null; }).then(function (r) {
+      if (!r || !r.plasti || r.plasti.length < 2 || junak._podpis !== podpis || !oz.isConnected) return;
+      var nalozenih = 0, slike = r.plasti.map(function (pot, i) {
+        var img = document.createElement("img"); img.alt = ""; img.className = "plast";
+        img.style.setProperty("--g", String(i / (r.plasti.length - 1)));
+        img.onload = function () { if (++nalozenih === slike.length && junak._podpis === podpis) zamenjaj(); };
+        img.onerror = function () { nalozenih = -99; };
+        img.src = "file://" + encodeURI(pot);
+        return img;
+      });
+      function zamenjaj() {
+        oz.querySelectorAll("img").forEach(function (s) { s.remove(); });
+        slike.forEach(function (s) { oz.appendChild(s); });
+        oz.classList.add("globina");
+      }
+    });
+  }
+  function oknoSkrito() { document.documentElement.classList.toggle("okno-skrito", document.visibilityState === "hidden"); }
+  document.addEventListener("visibilitychange", oknoSkrito); oknoSkrito();
   function nastaviSliko(img, url) {
     if (typeof url === "string" && /^http:\/\//i.test(url)) { PLAKATI.vrsta.push({ img: img, url: url }); plakatNaprej(); }
     else img.src = url;
@@ -8688,6 +8711,7 @@
       var slikaOzadja = document.createElement("img"); slikaOzadja.alt = ""; slikaOzadja.src = d.ozadje || d.slika;
       slikaOzadja.onerror = function () { oz.remove(); junak.classList.remove("z-ozadjem"); };
       oz.appendChild(slikaOzadja); junak.appendChild(oz);
+      if (d.ozadje) globinaJunaka(junak, oz, d.ozadje, podpis);
     }
     var plakat = el("div", "media-junak-plakat" + (izbor.v.vrsta === "glasba" || izbor.v.album ? " kvadrat" : ""));
     plakat.setAttribute("aria-hidden", "true");
