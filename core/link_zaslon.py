@@ -2027,7 +2027,10 @@ def _meje_slik(ukaz: List[str], kodek: str) -> List[str]:
     ukaz = list(ukaz)
     if "-c" in ukaz and "-c:v" not in ukaz:
         # wf-recorder: VAAPI z aud=1 izpusti vse nekljucne slike (iHD 24.1.0, wf-recorder 0.4.1, 18. 12. 2026).
-        if not any(str(a).endswith("_vaapi") for a in ukaz):
+        # Ukaz brez -p je stari wf-recorder brez --codec-param: zastavice -p ne pozna.
+        i = ukaz.index("-c") + 1
+        kodirnik = str(ukaz[i]) if i < len(ukaz) else ""
+        if not kodirnik.endswith("_vaapi") and "-p" in ukaz:
             ukaz += ["-p", "aud=1"]
     elif "-bsf:v" not in ukaz:
         ukaz[-1:-1] = ["-bsf:v", "hevc_metadata=aud=insert" if kodek == "hevc" else "h264_metadata=aud=insert"]

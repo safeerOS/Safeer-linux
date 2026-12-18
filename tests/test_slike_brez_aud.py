@@ -9,7 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from core import link_zaslon  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from core import link_sway, link_zaslon  # noqa: E402
 
 Z = b"\x00\x00\x00\x01"
 HEVC_AUD = Z + b"\x46\x01\x50"
@@ -63,6 +65,11 @@ class BrezAudRobovi(unittest.TestCase):
             self.assertEqual([s for s, _ in _vse(tok, "h264", kos)],
                              [H264_AUD + H264_IDR, H264_AUD + p2, H264_AUD + H264_P], kos)
 
+    def test_hevc_slika_iz_dveh_rezin(self):
+        p2 = HEVC_P + b"\x00\x00\x01\x02\x01\x50\x11"     # nadaljnja rezina: first_slice_segment_in_pic_flag 0
+        self.assertEqual([s for s, _ in _vse(HEVC_IDR + p2 + HEVC_P, "hevc", 3)],
+                         [HEVC_AUD + HEVC_IDR, HEVC_AUD + p2, HEVC_AUD + HEVC_P])
+
     def test_prekinitev_zavrze_nedokoncano_sliko(self):
         class Bralnik(_Bralnik):
             prekinitev = 0
@@ -95,6 +102,30 @@ class UkazWfRecorder(unittest.TestCase):
 
     def test_procesor_z_aud(self):
         self.assertIn("aud=1", link_zaslon._meje_slik(["wf-recorder", "-c", "libx264", "-p", "g=600"], "h264"))
+
+    def test_kodirnik_samo_za_c(self):
+        # VAAPI se prepozna po kodirniku za -c, ne po kateremkoli argumentu (Grok, 18. 12. 2026).
+        self.assertIn("aud=1", link_zaslon._meje_slik(
+            ["wf-recorder", "-o", "IZHOD_vaapi", "-c", "libx264", "-p", "g=60"], "h264"))
+
+    def test_star_wf_recorder_brez_p(self):
+        # wf-recorder brez --codec-param (ukaz brez -p) zastavice -p ne pozna: zajem bi padel (ecc, 18. 12. 2026).
+        self.assertNotIn("-p", link_zaslon._meje_slik(["wf-recorder", "-c", "libx264"], "h264"))
+
+    def test_ukaz_drugega_zaslona(self):
+        # Pravi ukaz iz link_sway.DrugiZaslon.ukaz_zajema za VAAPI, procesor in zicni LAN (libx264rgb).
+        drugi = object.__new__(link_sway.DrugiZaslon)
+        zmoznosti = {"muxer": True, "no_damage": True, "codec_param": True, "framerate": True}
+        with mock.patch.object(link_sway, "wf_zmoznosti", return_value=zmoznosti):
+            for gpu, kodek, aud in (("/dev/dri/renderD128", "hevc", False), ("/dev/dri/renderD128", "h264", False),
+                                    (None, "h264", True), ("/dev/dri/renderD128", "h264rgb", True)):
+                with mock.patch.object(link_sway.DrugiZaslon, "graficna", return_value=gpu):
+                    ukaz = link_zaslon._meje_slik(drugi.ukaz_zajema(60, 24, "8M", kodek=kodek, gop=600), kodek)
+                self.assertEqual("aud=1" in ukaz, aud, (gpu, kodek, ukaz))
+
+    def test_ffmpeg_ze_ima_bsf(self):
+        u = ["ffmpeg", "-c:v", "h264_vaapi", "-bsf:v", "h264_metadata=aud=insert", "-f", "h264", "-"]
+        self.assertEqual(link_zaslon._meje_slik(u, "h264"), u)
 
     def test_ffmpeg_bsf(self):
         u = link_zaslon._meje_slik(["ffmpeg", "-c:v", "hevc_vaapi", "-f", "hevc", "-"], "hevc")
