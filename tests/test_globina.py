@@ -56,27 +56,27 @@ def test_brez_modela_ni_ucinka(tmp_path, monkeypatch):
     assert globina.plasti(str(_slika(tmp_path / "a.jpg")), mapa=tmp_path / "izhod") is None
 
 
-class _LazniCv2:
-    """Namesto OpenCV: preizkus preverja samo, ali se model sploh nalozi (SHA-256), ne same mreze."""
+class _LazniOrt:
+    """Namesto onnxruntime: preizkus preverja samo, ali se model sploh nalozi (SHA-256), ne same mreze."""
     nalozeni = []
 
-    class dnn:  # noqa: N801 - ime kot v OpenCV
-        @staticmethod
-        def readNetFromONNX(pot):  # noqa: N802
-            _LazniCv2.nalozeni.append(pot)
-            return object()
+    class SessionOptions:
+        intra_op_num_threads = 0
 
-    @staticmethod
-    def setNumThreads(_n):  # noqa: N802
-        pass
+    class InferenceSession:
+        def __init__(self, pot, *_a, **_k):
+            _LazniOrt.nalozeni.append(pot)
+
+        def get_inputs(self):
+            return [type("Vhod", (), {"name": "pixel_values"})()]
 
 
 @pytest.mark.parametrize("pravi", [True, False])
 def test_model_se_nalozi_samo_s_pravim_sha256(tmp_path, monkeypatch, pravi):
     import hashlib
     import sys
-    monkeypatch.setitem(sys.modules, "cv2", _LazniCv2)
-    _LazniCv2.nalozeni = []
+    monkeypatch.setitem(sys.modules, "onnxruntime", _LazniOrt)
+    _LazniOrt.nalozeni = []
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setattr(globina, "_ocenjevalnik", None)
     model = globina.pot_modela()
@@ -84,13 +84,13 @@ def test_model_se_nalozi_samo_s_pravim_sha256(tmp_path, monkeypatch, pravi):
     model.write_bytes(b"ni model")
     monkeypatch.setattr(globina, "SHA256_MODELA", hashlib.sha256(b"ni model" if pravi else b"drug").hexdigest())
     assert (globina.ocenjevalnik() is not None) is pravi
-    assert bool(_LazniCv2.nalozeni) is pravi
+    assert bool(_LazniOrt.nalozeni) is pravi
 
 
 def test_model_prenesen_pozneje_se_upostevan_brez_ponovnega_zagona(tmp_path, monkeypatch):
     import hashlib
     import sys
-    monkeypatch.setitem(sys.modules, "cv2", _LazniCv2)
+    monkeypatch.setitem(sys.modules, "onnxruntime", _LazniOrt)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setattr(globina, "_ocenjevalnik", None)
     assert globina.ocenjevalnik() is None

@@ -2,8 +2,9 @@
 
 Ideja iz AnyView (Toyota Research Institute, ECCV 2026: drug pogled istega prizora); njune kode in utezi ne
 uporabljamo (CC BY-NC). Lastna izvedba za nase naprave: iz ene slike ocenimo globino (Depth Anything V2 Small,
-Apache-2.0, ONNX prek OpenCV dnn na procesorju), sliko razdelimo na plasti po globini in stran jih premika z
-razlicno hitrostjo (CSS, brez WebGL - ta je v pogledih Safeer OS izklopljen). Brez modela, OpenCV ali NumPy
+Apache-2.0, ONNX prek onnxruntime na procesorju; OpenCV 4.6 iz Mintovih paketov
+modela ne nalozi - preizkuseno 18. 12. 2026), sliko razdelimo na plasti po globini in stran jih premika z
+razlicno hitrostjo (CSS, brez WebGL - ta je v pogledih Safeer OS izklopljen). Brez modela, onnxruntime ali NumPy
 ucinka ni: ozadje ostane mirno, nic ne pade (lastnik 18. 12. 2026).
 """
 
@@ -73,20 +74,22 @@ def ocenjevalnik() -> Optional[Ocena]:
         izid = None
         try:
             if _sha256(pot) == SHA256_MODELA:
-                import cv2
                 import numpy as np
-                cv2.setNumThreads(2)      # ne vseh jeder: Safeer OS mora med oceno ostati odziven
-                mreza = cv2.dnn.readNetFromONNX(str(pot))
+                import onnxruntime as ort
+                from PIL import Image
+                moznosti = ort.SessionOptions()
+                moznosti.intra_op_num_threads = 2   # ne vseh jeder: Safeer OS mora med oceno ostati odziven
+                seja = ort.InferenceSession(str(pot), moznosti, providers=["CPUExecutionProvider"])
+                vhod = seja.get_inputs()[0].name
 
                 def oceni(slika):
                     rgb = np.asarray(slika.convert("RGB").resize((VHOD, VHOD)), dtype=np.float32) / 255.0
                     rgb = (rgb - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
-                    mreza.setInput(rgb.transpose(2, 0, 1)[None].astype(np.float32))
-                    izhod = np.squeeze(mreza.forward()).astype(np.float32)
-                    return cv2.resize(izhod, slika.size, interpolation=cv2.INTER_LINEAR)
+                    izhod = np.squeeze(seja.run(None, {vhod: rgb.transpose(2, 0, 1)[None].astype(np.float32)})[0])
+                    return np.asarray(Image.fromarray(izhod.astype(np.float32), "F").resize(slika.size, Image.BILINEAR))
 
                 izid = oceni
-        except Exception:  # noqa: BLE001 - brez OpenCV ali z neberljivim modelom ucinka ni
+        except Exception:  # noqa: BLE001 - brez onnxruntime ali z neberljivim modelom ucinka ni
             izid = None
         _ocenjevalnik = [izid]
         return izid
