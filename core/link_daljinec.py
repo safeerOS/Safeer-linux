@@ -1126,7 +1126,8 @@ def _odpri(app, url: str, odpri_naslov: Callable[[str], None]) -> dict:
 
 
 def _pactl(*argumenti: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["pactl", *argumenti], capture_output=True, text=True, timeout=3)
+    # Pot iz which, ne ime: izbire programa ne prepustimo PATH-u (Suricode 18. 12. 2026). Brez pactl FileNotFoundError kot doslej.
+    return subprocess.run([shutil.which("pactl") or "pactl", *argumenti], capture_output=True, text=True, timeout=3)
 
 
 def _glasnost(parametri: dict) -> dict:

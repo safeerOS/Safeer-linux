@@ -1770,10 +1770,11 @@ def kms_monitorji() -> int:
 def seja_aktivna() -> Optional[bool]:
     """Ali je nasa seja logind ta trenutek na zaslonu; None, ce tega ne moremo izvedeti."""
     seja = os.environ.get("XDG_SESSION_ID", "")
-    if not seja or not shutil.which("loginctl"):
+    loginctl = shutil.which("loginctl") if seja else None
+    if not loginctl:
         return None
     try:
-        r = subprocess.run(["loginctl", "show-session", seja, "-p", "Active", "--value"],
+        r = subprocess.run([loginctl, "show-session", seja, "-p", "Active", "--value"],
                            text=True, capture_output=True, timeout=3)
     except Exception:
         return None
@@ -2058,9 +2059,10 @@ def privzeti_monitor() -> Optional[str]:
     tece v uporabnikovi seji), uporabimo `@DEFAULT_MONITOR@` - to ime razresi zvocni streznik sam.
     None vrnemo samo, kadar zvocnega streznika ocitno ni.
     """
-    if shutil.which("pactl"):
+    pactl = shutil.which("pactl")
+    if pactl:
         try:
-            r = subprocess.run(["pactl", "get-default-sink"], text=True, capture_output=True, timeout=3)
+            r = subprocess.run([pactl, "get-default-sink"], text=True, capture_output=True, timeout=3)
             ime = (r.stdout or "").strip()
             if ime:
                 return ime + ".monitor"
