@@ -1770,7 +1770,9 @@ def kms_monitorji() -> int:
 def seja_aktivna() -> Optional[bool]:
     """Ali je nasa seja logind ta trenutek na zaslonu; None, ce tega ne moremo izvedeti."""
     seja = os.environ.get("XDG_SESSION_ID", "")
-    loginctl = shutil.which("loginctl") if seja else None
+    if not re.fullmatch(r"[A-Za-z0-9]{1,32}", seja):
+        return None                 # logind: crke in stevke; drugo (tudi »--...«) ni ime seje (Suricode 18. 12. 2026)
+    loginctl = shutil.which("loginctl")
     if not loginctl:
         return None
     try:
