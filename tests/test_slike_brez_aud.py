@@ -54,6 +54,31 @@ class BrezAud(unittest.TestCase):
         self.assertEqual(next(it)[0], HEVC_AUD + HEVC_P)
 
 
+class BrezAudRobovi(unittest.TestCase):
+    def test_tok_brez_enega_aud(self):
+        # Surovi VAAPI brez aud=1: niti ene oznake; slika iz dveh rezin (druga z bitom prve rezine 0) ostane skupaj.
+        p2 = H264_P + b"\x00\x00\x01\x41\x1a\x02"          # trobajtna zacetna koda, nadaljnja rezina
+        tok = H264_IDR + p2 + H264_P
+        for kos in (4096, 1, 2):
+            self.assertEqual([s for s, _ in _vse(tok, "h264", kos)],
+                             [H264_AUD + H264_IDR, H264_AUD + p2, H264_AUD + H264_P], kos)
+
+    def test_prekinitev_zavrze_nedokoncano_sliko(self):
+        class Bralnik(_Bralnik):
+            prekinitev = 0
+
+            def read(self, kos):
+                podatki = super().read(kos)
+                if podatki == b"PREKINI":
+                    Bralnik.prekinitev += 1
+                    return HEVC_IDR
+                return podatki
+        # Stari proces konca sredi slike P: njen zacetek se zavrze, nov tok se razdeli od zacetka.
+        kosi = [HEVC_IDR + HEVC_P, HEVC_P[:5], b"PREKINI", HEVC_P]
+        slike = [s for s, _ in link_zaslon._slike(Bralnik(kosi), 4096, "hevc", None)]
+        self.assertEqual(slike, [HEVC_AUD + HEVC_IDR, HEVC_AUD + HEVC_IDR, HEVC_AUD + HEVC_P])
+
+
 class ZAud(unittest.TestCase):
     def test_enako_kot_prej(self):
         # Tok z AUD pred vsako sliko (pot ffmpeg + bsf) ostane bajtno enak.
