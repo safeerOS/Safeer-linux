@@ -1556,6 +1556,7 @@ class Katalog:
     def _globina(self, a: list) -> Any:
         """Plasti po globini za ozadje junaka: sliko prenese Safeer OS (iste meje kot plakat), oceni globino lokalno."""
         from . import globina
+        globina.zacni_prenos()        # model (99 MB) ob prvi rabi, v ozadju; do takrat mirna slika
         pot = plakati_predpomnilnik.predpomni(self._niz(a, 0))
         return {"plasti": globina.plasti(pot) if pot else None}
 

@@ -113,6 +113,31 @@ modules:
       - type: file
         url: https://files.pythonhosted.org/packages/84/21/a35af28dcc61f37ed850a2d64c65c701321dfbf25085e469d5559360cbbf/pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
         sha256: 78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91
+  - name: python3-numpy
+    # Premik v globino ozadja (core/globina.py): runtime GNOME NumPy nima. Kolo za Python 3.12 ali 3.13 runtime-a.
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --find-links . --prefix=/app numpy
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/19/49/4df9123aafa7b539317bf6d342cb6d227e49f7a35b99c287a6109b13dd93/numpy-2.2.6-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+        sha256: 1bc23a79bfabc5d056d106f9befb8d50c31ced2fbc70eedb8155aec74a45798f
+      - type: file
+        url: https://files.pythonhosted.org/packages/8c/3d/1e1db36cfd41f895d266b103df00ca5b3cbe965184df824dec5c08c6b803/numpy-2.2.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+        sha256: fd83c01228a688733f1ded5201c678f0c53ecc1006ffbc404db9f7a899ac6249
+  - name: python3-onnxruntime
+    # Ocena globine (core/globina.py; OpenCV 4.6 iz Minta modela ne nalozi, 18. 12. 2026). Ista kolesa prinese paket .deb
+    # (packaging/pyside6_vendor.py --modul python3-onnxruntime). Samo CPU; model se prenese ob prvi rabi z nase izdaje.
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --find-links . --prefix=/app onnxruntime
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/92/74/1f7c51522822e93aa91f633ebcd75688e2deebeca5901b2e6da8a8c5ad7c/onnxruntime-1.32.0-cp313-cp313-manylinux_2_28_x86_64.whl
+        sha256: 02ea12a28c069ea8510093d95a7f6ff8126bfd9fc5c0d3381c03b80fb2b424ba
+      - type: file
+        url: https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl
+        sha256: 99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8
   - name: poppler-pdftoppm
     # pdftoppm: slika prve strani PDF (slicica priponke v Sporocilih kot v Gmailu, predogled v Datotekah). Runtime GNOME
     # 50 nima popplerja (preverjeno v namescenem Flatpaku 0.4.84: brez pdftoppm in libpoppler). PDF se nikoli ne

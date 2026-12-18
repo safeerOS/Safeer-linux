@@ -93,6 +93,11 @@ install -D -m 644 "$DIR/packaging/si.safeer.os.scit.policy" "$BUILD_ROOT/usr/sha
 if [ "${SAFEER_DEB_BREZ_QT:-0}" != 1 ]; then
     python3 "$DIR/packaging/pyside6_vendor.py" "$BUILD_ROOT/usr/lib/safeer-os/vendor"
 fi
+# Premik v globino ozadja (core/globina.py): onnxruntime iz istih koles kot Flatpak; NumPy je sistemski (Recommends).
+# SAFEER_DEB_BREZ_ORT=1: preizkus paketa brez 28 MB prenosa (kot SAFEER_DEB_BREZ_QT).
+if [ "${SAFEER_DEB_BREZ_ORT:-${SAFEER_DEB_BREZ_QT:-0}}" != 1 ]; then
+    python3 "$DIR/packaging/pyside6_vendor.py" --modul python3-onnxruntime "$BUILD_ROOT/usr/lib/safeer-os/vendor"
+fi
 # Node.js 22 LTS (samo s SAFEER_DEB_Z_NODE=1) v zasebni predponi /usr/lib/safeer-os/node: pripeta razlicica, SHA-256 arhiva
 # preverjena pred uporabo (packaging/node_vendor.py). Ne v PATH in ne v /usr/bin - sistemski node ostane nedotaknjen;
 # programi Safeer OS ga najdejo prek core/node_izvajalnik.py. Licenca (z licencami V8, OpenSSL, ICU ...) gre v doc.

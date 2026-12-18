@@ -163,3 +163,90 @@ def test_gibanje_samo_brez_zmanjsanega_gibanja_in_ustavljeno_v_skritem_oknu():
     assert "animation: globina-premik" not in css.replace(blok.group(0), "")
     js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
     assert 'classList.toggle("okno-skrito"' in js and 'klic("mediaGlobina"' in js
+
+
+class _Odziv:
+    """Namesto odpri_varno: kontekstni upravitelj z read() kot urlopen."""
+    klici = []
+
+    def __init__(self, vsebina):
+        self._b = __import__("io").BytesIO(vsebina)
+
+    def __call__(self, url, **k):
+        _Odziv.klici.append((url, k))
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+    def read(self, n):
+        return self._b.read(n)
+
+
+@pytest.fixture
+def prenos(tmp_path, monkeypatch):
+    """Model iz »izdaje«: 1000 bajtov s pripetim SHA-256; vsak preizkus brez starega neuspeha."""
+    import hashlib
+    vsebina = b"m" * 1000
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "podatki"))
+    monkeypatch.setattr(globina, "SHA256_MODELA", hashlib.sha256(vsebina).hexdigest())
+    monkeypatch.setattr(globina, "VELIKOST_MODELA", len(vsebina))
+    monkeypatch.setattr(globina, "_zadnji_neuspeh", [0.0])
+    _Odziv.klici = []
+    return vsebina
+
+
+def test_prenos_modela_s_pravim_sha_in_samo_z_githuba(prenos, monkeypatch):
+    monkeypatch.setattr(globina, "odpri_varno", _Odziv(prenos))
+    assert globina.prenesi_model() is True
+    assert globina.pot_modela().read_bytes() == prenos
+    url, k = _Odziv.klici[0]
+    assert url.startswith("https://github.com/safeerOS/") and k["gostitelji"] == (".github.com", ".githubusercontent.com")
+
+
+@pytest.mark.parametrize("vsebina", [b"x" * 1000, b"m" * 999, b"m" * 5000])
+def test_tuj_ali_okrnjen_model_se_zavrze(prenos, monkeypatch, vsebina):
+    monkeypatch.setattr(globina, "odpri_varno", _Odziv(vsebina))
+    assert globina.prenesi_model() is False
+    assert not globina.pot_modela().exists() and not list(globina.pot_modela().parent.glob("*.part"))
+
+
+def test_po_neuspehu_ni_novega_prenosa_ob_vsakem_junaku(prenos, monkeypatch):
+    monkeypatch.setattr(globina, "odpri_varno", _Odziv(b"tuje"))
+    assert globina.prenesi_model() is False
+    monkeypatch.setattr(globina, "odpri_varno", _Odziv(prenos))
+    assert globina.prenesi_model() is False and len(_Odziv.klici) == 1
+    monkeypatch.setattr(globina, "_zadnji_neuspeh", [globina.time.monotonic() - globina.PONOVI_PRENOS_S - 1])
+    assert globina.prenesi_model() is True
+
+
+def test_paketa_prineseta_onnxruntime_iz_istih_koles():
+    import sys
+    sys.path.insert(0, str(KOREN / "packaging"))
+    import pyside6_vendor
+    tag = "cp%d%d" % sys.version_info[:2]
+    if tag not in ("cp312", "cp313"):
+        pytest.skip("kolesa so pripeta za Python 3.12 in 3.13")
+    ort = pyside6_vendor.kolesa("python3-onnxruntime")
+    assert ort and all(f"-{tag}-{tag}-" in u and u.startswith("https://files.pythonhosted.org/") for u, _ in ort)
+    assert pyside6_vendor.kolesa("python3-numpy")                       # Flatpak: runtime NumPy nima
+    deb = (KOREN / "build_os_deb.sh").read_text(encoding="utf-8")
+    assert "pyside6_vendor.py\" --modul python3-onnxruntime" in deb and "python3-numpy" in deb
+
+
+def test_prevelik_prenos_se_ustavi_pri_prvem_kosu(prenos, monkeypatch):
+    odziv = _Odziv(b"m" * (5 << 20))                                     # tuj streznik posilja brez konca
+    monkeypatch.setattr(globina, "odpri_varno", odziv)
+    assert globina.prenesi_model() is False
+    assert odziv._b.tell() <= 1 << 20 and not globina.pot_modela().exists()
+
+
+def test_brez_izvajalnika_ni_prenosa(prenos, monkeypatch):
+    import importlib.util
+    monkeypatch.setattr(importlib.util, "find_spec", lambda ime, *a: None if ime == "onnxruntime" else object())
+    monkeypatch.setattr(globina, "prenesi_model", lambda: (_ for _ in ()).throw(AssertionError("ne prenasaj")))
+    monkeypatch.setattr(globina.threading, "Thread", lambda **k: (_ for _ in ()).throw(AssertionError("brez niti")))
+    globina.zacni_prenos()

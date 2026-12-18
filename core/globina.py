@@ -12,15 +12,29 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import threading
+import time
 from pathlib import Path
 from typing import Callable, List, Optional
 
 from . import plakati_predpomnilnik
+from .varen_naslov import odpri_varno
 
 #: Model: onnx-community/depth-anything-v2-small, onnx/model.onnx (Apache-2.0), 99 060 839 B.
 IME_MODELA = "depth-anything-v2-small.onnx"
 SHA256_MODELA = "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"
+#: Model prenesemo z nase izdaje (ne s Hugging Face): racunalnik uporabnika ne govori s tretjimi; SHA-256 in velikost
+#: sta pripeta, gostitelji (tudi pri preusmeritvi na prenos priloge) samo GitHub.
+NASLOV_MODELA = "https://github.com/safeerOS/Safeer-linux/releases/download/modeli-globina-1/" + IME_MODELA
+VELIKOST_MODELA = 99_060_839
+_GOSTITELJI = (".github.com", ".githubusercontent.com")
+#: Po neuspelem prenosu (brez povezave, priloge se ni) ne poskusamo ob vsakem junaku znova.
+PONOVI_PRENOS_S = 3600.0
+_prenos = threading.Lock()
+_zadnji_neuspeh = [0.0]
+#: onnxruntime, ki ga prinese paket .deb (build_os_deb.sh -> packaging/pyside6_vendor.py --modul python3-onnxruntime).
+VENDOR = Path(__file__).resolve().parents[1] / "vendor"
 #: Vhod modela (veckratnik 14, kot pri ucenju).
 VHOD = 518
 #: Najvecja daljsa stranica plasti: ozadje junaka je sirine okna, vec pik bi le povecalo datoteke in pomnilnik
@@ -74,6 +88,7 @@ def ocenjevalnik() -> Optional[Ocena]:
         izid = None
         try:
             if _sha256(pot) == SHA256_MODELA:
+                _dodaj_vendor()
                 import numpy as np
                 import onnxruntime as ort
                 from PIL import Image
@@ -93,6 +108,55 @@ def ocenjevalnik() -> Optional[Ocena]:
             izid = None
         _ocenjevalnik = [izid]
         return izid
+
+
+def prenesi_model() -> bool:
+    """Prenese model z NASLOV_MODELA v pot_modela(); True, ce je model na mestu. Ena nit naenkrat."""
+    if not _prenos.acquire(blocking=False):
+        return False
+    pot = pot_modela()
+    zacasna = pot.with_suffix(".%d.part" % os.getpid())   # dva procesa Safeer OS ne pisetat v isto datoteko
+    try:
+        if pot.is_file():
+            return True
+        if time.monotonic() - _zadnji_neuspeh[0] < PONOVI_PRENOS_S and _zadnji_neuspeh[0]:
+            return False
+        pot.parent.mkdir(parents=True, exist_ok=True)
+        h, prejeto = hashlib.sha256(), 0
+        with odpri_varno(NASLOV_MODELA, glave={"User-Agent": "SafeerOS"}, timeout=60, gostitelji=_GOSTITELJI) as odziv, \
+                open(zacasna, "wb") as f:
+            for kos in iter(lambda: odziv.read(1 << 20), b""):
+                prejeto += len(kos)
+                if prejeto > VELIKOST_MODELA:
+                    raise ValueError("model je vecji od pricakovanega")
+                h.update(kos)
+                f.write(kos)
+        if prejeto != VELIKOST_MODELA or h.hexdigest() != SHA256_MODELA:
+            raise ValueError("model ni pravi")
+        os.replace(zacasna, pot)
+        return True
+    except Exception:  # noqa: BLE001 - brez povezave ali s tujo datoteko: brez ucinka, poskus cez uro
+        _zadnji_neuspeh[0] = time.monotonic()
+        zacasna.unlink(missing_ok=True)
+        return False
+    finally:
+        _prenos.release()
+
+
+def _dodaj_vendor() -> None:
+    """Mapa vendor paketa .deb (onnxruntime); os_lupina jo doda ze sama, ce tece lupina QML."""
+    if VENDOR.is_dir() and str(VENDOR) not in sys.path:
+        sys.path.append(str(VENDOR))
+
+
+def zacni_prenos() -> None:
+    """Prenos modela v ozadju, ce ga se ni (klic mostu ne caka na 99 MB)."""
+    _dodaj_vendor()
+    from importlib.util import find_spec
+    if find_spec("numpy") is None or find_spec("onnxruntime") is None:
+        return      # brez izvajalnika (AppImage, deb brez python3-numpy) 99 MB nima smisla prenasati
+    if not pot_modela().is_file() and not _prenos.locked():
+        threading.Thread(target=prenesi_model, name="safeer-globina-model", daemon=True).start()
 
 
 def _normiraj(globina, np):
