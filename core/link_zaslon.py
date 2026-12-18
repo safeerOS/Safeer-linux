@@ -565,7 +565,7 @@ def _geometrija_v_okolju(display: str, okolje: dict) -> Optional[tuple]:
             deli = subprocess.run(ukaz, text=True, capture_output=True, timeout=5, env=env).stdout.split()
             if len(deli) == 2 and int(deli[0]) > 0 and int(deli[1]) > 0:
                 return int(deli[0]), int(deli[1])
-        except Exception:  # noqa: BLE001 - poskusimo naslednjega
+        except Exception:  # noqa: BLE001, S110 - poskusimo naslednjega; brez meritve velikosti ne ugibamo
             pass
     return None
 
@@ -3756,7 +3756,7 @@ class Zaslon:
             threading.Thread(target=straza, name="safeer-zaslon-kazalec-straza", daemon=True).start()
         try:
             kazalec = link_kazalec.KazalecX11(display)
-        except Exception as e:          # tudi manjkajoc simbol knjiznice (AttributeError), ne le OSError
+        except Exception as e:  # noqa: BLE001 - tudi manjkajoc simbol knjiznice (AttributeError), ne le OSError
             print("[zaslon] kazalec:", e, flush=True)
             povrni("napaka ob zagonu")
             return
@@ -3789,7 +3789,7 @@ class Zaslon:
                         break
                     poslanih += 1
                     prvo.set()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - nit kazalca ne sme pasti; napako zapisemo in poskusimo povratek v sliko
             print("[zaslon] kazalec:", e, flush=True)
             povrni("napaka med sejo")
         finally:
