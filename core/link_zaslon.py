@@ -2022,40 +2022,61 @@ class _VrstaSlik:
             self.pogoj.notify_all()
 
 
+def _meje_slik(ukaz: List[str], kodek: str) -> List[str]:
+    """Ukaz zajema z mejo AUD pred vsako sliko, kjer jo kodirnik zanesljivo doda; _slike meje najde tudi brez nje."""
+    ukaz = list(ukaz)
+    if "-c" in ukaz and "-c:v" not in ukaz:
+        # wf-recorder: VAAPI z aud=1 izpusti vse nekljucne slike (iHD 24.1.0, wf-recorder 0.4.1, 18. 12. 2026).
+        if not any(str(a).endswith("_vaapi") for a in ukaz):
+            ukaz += ["-p", "aud=1"]
+    elif "-bsf:v" not in ukaz:
+        ukaz[-1:-1] = ["-bsf:v", "hevc_metadata=aud=insert" if kodek == "hevc" else "h264_metadata=aud=insert"]
+    return ukaz
+
+
 def _slike(izhod, kos, kodek, prebrano):
-    # AUD oznaci celo sliko tudi ob vec rezinah; rezanje po read() bi poskodovalo pretok.
+    # Meje slik iz enot NAL (ZigiSlike.zacetki), ne samo po AUD: wf-recorder z VAAPI AUD ne doda (z aud=1 izpusti
+    # nekljucne slike, 18. 12. 2026). Sliki brez AUD ga dodamo, da je tok enak poti ffmpeg + bsf aud=insert.
+    # Rezanje po read() bi poskodovalo pretok (slika iz vec rezin).
     if hasattr(izhod, "kodek"):
         izhod.kodek = kodek
-    aud = re.compile(b"\x00\x00(?:\x00)?\x01" + (b"\x46" if kodek == "hevc" else b"\x09"))
+    hevc = kodek == "hevc"
+    aud = re.compile(b"\x00\x00(?:\x00)?\x01" + (b"\x46" if hevc else b"\x09"))
+    nov_aud = b"\x00\x00\x00\x01\x46\x01\x50" if hevc else b"\x00\x00\x00\x01\x09\xf0"
     nal = re.compile(b"\x00\x00(?:\x00)?\x01(.)", re.DOTALL)
     zbrano = b""
+    meje = ZigiSlike(None, kodek)
+    zacetki: List[int] = []
 
     def kljuc(slika):
         vrste = [m[1][0] for m in nal.finditer(slika)]
-        return any(16 <= (v >> 1) & 63 <= 21 for v in vrste) if kodek == "hevc" else any(v & 31 == 5 for v in vrste)
+        return any(16 <= (v >> 1) & 63 <= 21 for v in vrste) if hevc else any(v & 31 == 5 for v in vrste)
+
+    def oddaj(slika):
+        return (slika if aud.match(slika) else nov_aud + slika), kljuc(slika)
 
     while True:
         prekinitev_prej = getattr(izhod, "prekinitev", 0)
         podatki = izhod.read(kos)
         if getattr(izhod, "prekinitev", 0) != prekinitev_prej:
             # Stari proces je koncal sredi slike in rep je bil zavrzen: zavrzemo tudi zacetek te slike.
-            zbrano = b""
+            zbrano, meje, zacetki = b"", ZigiSlike(None, kodek), []
         if not podatki:
             if zbrano:
-                yield zbrano, kljuc(zbrano)
+                yield oddaj(zbrano)
             return
         if prebrano is not None:
             prebrano[0] += len(podatki)
             prebrano[1] |= ZACETEK_NAL in zbrano[-3:] + podatki
+        zacetki += [len(zbrano) + z for z in meje.zacetki(podatki)]
         zbrano += podatki
-        meje = list(aud.finditer(zbrano))
-        while len(meje) > 1:
-            meja = meje[1].start()
+        while any(z > 0 for z in zacetki):
+            meja = next(z for z in zacetki if z > 0)
             slika, zbrano = zbrano[:meja], zbrano[meja:]
-            yield slika, kljuc(slika)
-            meje = list(aud.finditer(zbrano))
+            zacetki = [z - meja for z in zacetki if z >= meja]
+            yield oddaj(slika)
         if len(zbrano) > 32 * 1024 * 1024:
-            raise ValueError("Slika brez meje AUD presega omejitev")
+            raise ValueError("Slika brez meje presega omejitev")
 
 
 def privzeti_monitor() -> Optional[str]:
@@ -3004,12 +3025,7 @@ class Zaslon:
             if profil_spremenil:
                 self._zakasnitev_slike = None     # ukaz po profilu (velikost, kodek) ni izmerjen: brez ziga slike
             # Tudi zajem po profilu in wf-recorder potrebujeta meje za varno izpuscanje celih slik.
-            ukaz = list(ukaz)
-            if "-c" in ukaz and "-c:v" not in ukaz:
-                ukaz += ["-p", "aud=1"]
-            elif "-bsf:v" not in ukaz:
-                ukaz[-1:-1] = ["-bsf:v", "hevc_metadata=aud=insert" if kodek_seje == "hevc"
-                               else "h264_metadata=aud=insert"]
+            ukaz = _meje_slik(ukaz, kodek_seje)
             kodirnik = kodirnik_ukaza(ukaz, self._strojno)
             meritve = link_zaslon_meritve.Meritve(pot="hub" if prek else "neposredno", kodek=kodek_seje,
                                                   kakovost=raven_ime, kodirnik=vrsta_kodirnika(kodirnik))
