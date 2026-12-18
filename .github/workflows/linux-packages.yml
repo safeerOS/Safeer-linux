@@ -896,6 +896,8 @@ jobs:
           # Lupina QML: PySide6 iz paketa (Mint 22 ga nima) se nalozi in pozene Qt Quick brez zaslona.
           QT_QPA_PLATFORM=offscreen /usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/lib/safeer-os/vendor'); from PySide6.QtGui import QGuiApplication; from PySide6.QtQuick import QQuickView; a = QGuiApplication([]); v = QQuickView(); print('PySide6 OK')"
           bash packaging/preveri_qxcb.sh /usr/lib/safeer-os/vendor
+          # Premik v globino (core/globina.py): onnxruntime iz paketa s sistemskim NumPy; brez tega ostane slika mirna brez opozorila.
+          /usr/bin/python3 -I -c "import sys; sys.path.append('/usr/lib/safeer-os/vendor'); import numpy, onnxruntime; from PIL import Image; assert 'CPUExecutionProvider' in onnxruntime.get_available_providers(); assert Image.fromarray(numpy.zeros((2, 3), numpy.float32)).resize((6, 4)).mode == 'F'; print('onnxruntime', onnxruntime.__version__, 'numpy', numpy.__version__)"
           # Splet v Safeer OS in Safeer Control tece na nasem WebKitGTK in libsoup (sistemski WebKitGTK 6.0 je namescen),
           # stran se nalozi v peskovniku bubblewrap.
           xvfb-run -a dbus-run-session -- /usr/bin/python3 packaging/smoke_webkit_deb.py /usr/lib/safeer-os
@@ -1438,6 +1440,8 @@ jobs:
           grep -Eq '^ *[0-9]+ /run/build/webkitgtk6-safeer-pgo$' "$P" && ! grep '/run/build/' "$P" | grep -v '/run/build/webkitgtk6-safeer-pgo$' \
             || { echo "::error::Safeer OS: poti lokalnih funkcij v profilu niso poti gradnje WebKita"; exit 1; }
           flatpak run --command=sh io.github.memelandfaner.SafeerOS -c "test -x /app/libexec/webkitgtk-6.0/WebKitWebProcess"
+          # Premik v globino: onnxruntime, NumPy in Pillow iz /app skupaj (Pillow 12 in NumPy 2 nista preizkusena na prenosniku).
+          flatpak run --command=python3 io.github.memelandfaner.SafeerOS -c "import numpy, onnxruntime; from PIL import Image; assert onnxruntime.__file__.startswith('/app/') and numpy.__file__.startswith('/app/'); assert 'CPUExecutionProvider' in onnxruntime.get_available_providers(); assert Image.fromarray(numpy.zeros((2, 3), numpy.float32)).resize((6, 4)).mode == 'F'; print('onnxruntime', onnxruntime.__version__, 'numpy', numpy.__version__)"
           # Nas rqbit v /app (isti SHA-256 kot artefakt posla rqbit-deb); Safeer OS in Safeer Control ga uporabita namesto
           # prenosa uradnega programa z GitHuba.
           RQ="$(flatpak info --show-location io.github.memelandfaner.SafeerOS)/files/lib/safeer-os/rqbit/rqbit"

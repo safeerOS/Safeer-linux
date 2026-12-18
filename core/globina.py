@@ -101,7 +101,7 @@ def ocenjevalnik() -> Optional[Ocena]:
                     rgb = np.asarray(slika.convert("RGB").resize((VHOD, VHOD)), dtype=np.float32) / 255.0
                     rgb = (rgb - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
                     izhod = np.squeeze(seja.run(None, {vhod: rgb.transpose(2, 0, 1)[None].astype(np.float32)})[0])
-                    return np.asarray(Image.fromarray(izhod.astype(np.float32), "F").resize(slika.size, Image.BILINEAR))
+                    return np.asarray(Image.fromarray(izhod.astype(np.float32)).resize(slika.size, Image.BILINEAR))
 
                 izid = oceni
         except Exception:  # noqa: BLE001 - brez onnxruntime ali z neberljivim modelom ucinka ni
