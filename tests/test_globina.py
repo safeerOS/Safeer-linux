@@ -250,3 +250,27 @@ def test_brez_izvajalnika_ni_prenosa(prenos, monkeypatch):
     monkeypatch.setattr(globina, "prenesi_model", lambda: (_ for _ in ()).throw(AssertionError("ne prenasaj")))
     monkeypatch.setattr(globina.threading, "Thread", lambda **k: (_ for _ in ()).throw(AssertionError("brez niti")))
     globina.zacni_prenos()
+
+
+def test_pokvarjen_model_se_umakne_in_prenese_znova(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "podatki"))
+    monkeypatch.setattr(globina, "_ocenjevalnik", None)
+    pot = globina.pot_modela()
+    pot.parent.mkdir(parents=True)
+    pot.write_bytes(b"pokvarjen")
+    assert globina.ocenjevalnik() is None
+    assert not pot.exists() and pot.with_suffix(".napacen").read_bytes() == b"pokvarjen"
+    assert globina._ocenjevalnik is None                     # brez pomnjenja: nov prenos se uporabi brez ponovnega zagona
+
+
+@pytest.mark.parametrize("velikost,pricakovano", [((1280, 720), (518, 294)), ((720, 1280), (294, 518)),
+                                                 ((300, 300), (518, 518)), ((5000, 10), (518, 14))])
+def test_razmerje_stranic_ostane_in_deljivo_s_14(velikost, pricakovano):
+    assert globina.vhodna_velikost(*velikost) == pricakovano
+
+
+def test_plasti_imajo_zacasno_datoteko_procesa_in_varen_naslov():
+    vir = (KOREN / "core" / "globina.py").read_text(encoding="utf-8")
+    assert 'pot_plasti.with_suffix(".%d.part" % os.getpid())' in vir
+    js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
+    assert "img.src = datotekaUrl(pot);" in js and 'img.src = "file://" + encodeURI(pot);' not in js

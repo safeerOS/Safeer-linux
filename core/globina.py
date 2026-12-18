@@ -87,27 +87,36 @@ def ocenjevalnik() -> Optional[Ocena]:
             return None             # model se lahko prenese pozneje: brez pomnjenja, preverimo ob naslednji sliki
         izid = None
         try:
-            if _sha256(pot) == SHA256_MODELA:
-                _dodaj_vendor()
-                import numpy as np
-                import onnxruntime as ort
-                from PIL import Image
-                moznosti = ort.SessionOptions()
-                moznosti.intra_op_num_threads = 2   # ne vseh jeder: Safeer OS mora med oceno ostati odziven
-                seja = ort.InferenceSession(str(pot), moznosti, providers=["CPUExecutionProvider"])
-                vhod = seja.get_inputs()[0].name
+            if _sha256(pot) != SHA256_MODELA:
+                # Pokvarjen ali tuj model: umakni ga (ne brisi), da ga zacni_prenos prenese znova; brez pomnjenja.
+                os.replace(pot, pot.with_suffix(".napacen"))
+                return None
+            _dodaj_vendor()
+            import numpy as np
+            import onnxruntime as ort
+            from PIL import Image
+            moznosti = ort.SessionOptions()
+            moznosti.intra_op_num_threads = 2   # ne vseh jeder: Safeer OS mora med oceno ostati odziven
+            seja = ort.InferenceSession(str(pot), moznosti, providers=["CPUExecutionProvider"])
+            vhod = seja.get_inputs()[0].name
 
-                def oceni(slika):
-                    rgb = np.asarray(slika.convert("RGB").resize((VHOD, VHOD)), dtype=np.float32) / 255.0
-                    rgb = (rgb - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
-                    izhod = np.squeeze(seja.run(None, {vhod: rgb.transpose(2, 0, 1)[None].astype(np.float32)})[0])
-                    return np.asarray(Image.fromarray(izhod.astype(np.float32)).resize(slika.size, Image.BILINEAR))
+            def oceni(slika):
+                rgb = np.asarray(slika.convert("RGB").resize(vhodna_velikost(*slika.size)), dtype=np.float32) / 255.0
+                rgb = (rgb - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
+                izhod = np.squeeze(seja.run(None, {vhod: rgb.transpose(2, 0, 1)[None].astype(np.float32)})[0])
+                return np.asarray(Image.fromarray(izhod.astype(np.float32)).resize(slika.size, Image.BILINEAR))
 
-                izid = oceni
+            izid = oceni
         except Exception:  # noqa: BLE001 - brez onnxruntime ali z neberljivim modelom ucinka ni
             izid = None
         _ocenjevalnik = [izid]
         return izid
+
+
+def vhodna_velikost(sirina: int, visina: int) -> tuple:
+    """Razmerje stranic ostane (model je ucen tako), daljsa stranica VHOD, obe deljivi s 14 (velikost krpe ViT)."""
+    k = VHOD / max(sirina, visina)
+    return tuple(max(14, round(x * k / 14) * 14) for x in (sirina, visina))
 
 
 def prenesi_model() -> bool:
@@ -115,7 +124,7 @@ def prenesi_model() -> bool:
     if not _prenos.acquire(blocking=False):
         return False
     pot = pot_modela()
-    zacasna = pot.with_suffix(".%d.part" % os.getpid())   # dva procesa Safeer OS ne pisetat v isto datoteko
+    zacasna = pot.with_suffix(".%d.part" % os.getpid())   # dva procesa Safeer OS ne piseta v isto datoteko
     try:
         if pot.is_file():
             return True
@@ -245,7 +254,7 @@ def plasti(pot: str, oceni: Optional[Ocena] = None, mapa: Optional[Path] = None)
             datoteke.append(Image.fromarray(np.dstack([rgb, alfa * 255.0]).clip(0, 255).astype(np.uint8), "RGBA"))
         izhod.mkdir(parents=True, exist_ok=True)
         for slika_plasti, pot_plasti in zip(datoteke, imena):
-            zacasna = pot_plasti.with_suffix(".part")
+            zacasna = pot_plasti.with_suffix(".%d.part" % os.getpid())   # namizje in okno piseta v isto mapo
             slika_plasti.save(zacasna, "WEBP", quality=82)
             os.replace(zacasna, pot_plasti)
         _poscisti(koren)

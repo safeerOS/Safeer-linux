@@ -1774,7 +1774,7 @@
         img.style.setProperty("--g", String(i / (r.plasti.length - 1)));
         img.onload = function () { if (++nalozenih === slike.length && junak._podpis === podpis) zamenjaj(); };
         img.onerror = function () { nalozenih = -99; };
-        img.src = "file://" + encodeURI(pot);
+        img.src = datotekaUrl(pot);
         return img;
       });
       function zamenjaj() {
