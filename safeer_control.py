@@ -3050,8 +3050,9 @@ class SafeerControl(_OSNOVA):
         try:
             # Namizno okolje (safeer-os) ali aplikacija (safeer-os-app, od 20. 10. 2026): ista razlicica Safeer OS, paket za
             # posodobitev izbere os_posodobitve (aplikacija dobi "deb_app"). Namescen je kvecjemu eden.
-            izpis = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"],
-                                   capture_output=True, text=True, timeout=10).stdout
+            from core import root_ukaz
+            ukaz = root_ukaz.sistemski_ukaz(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"])
+            izpis = subprocess.run(ukaz, capture_output=True, text=True, timeout=10).stdout if ukaz else ""
             for vrstica in izpis.splitlines():
                 stanje, _, v = vrstica.partition(" ")
                 if stanje.startswith("ii") and v.strip():

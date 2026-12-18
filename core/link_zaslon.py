@@ -539,11 +539,13 @@ def _zaslon_geometrija(display: str, okolje: Optional[dict] = None) -> Optional[
                 return int(s), int(v)
         except Exception:  # noqa: BLE001 - brez X11 ali knjiznice poskusimo se xdotool
             pass
-    if not shutil.which("xdotool"):
+    from core import root_ukaz
+    xdotool = root_ukaz.sistemski_program("xdotool")  # sistemske mape, ne PATH (Suricode 18. 12. 2026)
+    if not xdotool:
         return None
     try:
         okolje = dict(os.environ, DISPLAY=display)
-        r = subprocess.run(["xdotool", "getdisplaygeometry"], text=True, capture_output=True,
+        r = subprocess.run([xdotool, "getdisplaygeometry"], text=True, capture_output=True,
                            timeout=5, env=okolje)
         deli = r.stdout.split()
         if len(deli) == 2:
@@ -557,7 +559,9 @@ def _geometrija_v_okolju(display: str, okolje: dict) -> Optional[tuple]:
     """Velikost drugega zaslona X (Linin, s svojim XAUTHORITY): v podprocesu, okolja tega procesa (niti) ne menjamo."""
     env = dict(os.environ, **okolje, DISPLAY=display)
     koren = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ukazi = ([["xdotool", "getdisplaygeometry"]] if shutil.which("xdotool") else []) + [
+    from core import root_ukaz
+    xdotool = root_ukaz.sistemski_program("xdotool")
+    ukazi = ([[xdotool, "getdisplaygeometry"]] if xdotool else []) + [
         [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from core import x11; "
          "p = x11.Povezava(); print(*p.velikost_korena())", koren]]
     for ukaz in ukazi:

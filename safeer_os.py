@@ -1287,9 +1287,10 @@ def videz_cinnamon_nastavi(kaj: str, vklop) -> dict:
     else:
         ukaz = {("kontrast", True): "--kontrast", ("kontrast", False): "--prosojno",
                 ("tekst", True): "--vecji-tekst", ("tekst", False): "--obicajen-tekst"}.get((kaj, bool(vklop)))
-    if ukaz and videz_cinnamon()["naVoljo"]:
+    program = _ukaz_safeer_cinnamon()
+    if ukaz and program and videz_cinnamon()["naVoljo"]:
         try:
-            subprocess.run(["safeer-cinnamon", ukaz, *dodatno], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            subprocess.run([*program, ukaz, *dodatno], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30)
         except Exception as e:  # noqa: BLE001
             print("[SafeerOS] videz:", e)
@@ -2739,9 +2740,11 @@ class SafeerOS(Gtk.Application):
         self._preveri_robove()
         # Dock Plank ne sledi spremembi locljivosti: safeer-cinnamon --dock ga postavi na novo (pocaka,
         # da se zaslon ustali). Robove delovne povrsine potem popravi _preveri_robove (vsake 3 s).
+        program = _ukaz_safeer_cinnamon()
         try:
-            subprocess.Popen(["safeer-cinnamon", "--dock"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True, env=zasebni_webkit.okolje_za_zunanje())
+            if program:
+                subprocess.Popen([*program, "--dock"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True, env=zasebni_webkit.okolje_za_zunanje())
         except OSError:
             pass
 
@@ -5072,7 +5075,7 @@ class SafeerOS(Gtk.Application):
             "odpriRazdelek": lambda: self._odpri_razdelek(str(a[0]) if a else ""),
             "odpriOknoRazdelka": lambda: self._odpri_okno_razdelka(str(a[0]) if a else ""),
             "odpriPredvajalnik": lambda: self._odpri_predvajalnik(str(a[0]) if a else ""),
-            "nastavitveDocka": lambda: self._zazeni_orodje(["safeer-cinnamon", "--nastavitve-docka"]),
+            "nastavitveDocka": lambda: bool(_ukaz_safeer_cinnamon()) and self._zazeni_orodje([*_ukaz_safeer_cinnamon(), "--nastavitve-docka"]),
             "nastavitveOzadja": lambda: sistemske_nastavitve("backgrounds"),
             "lupaUcenje": self.lupa.podatki,
             "lupaZapomni": lambda: self.lupa.zapomni(*(list(a or [])[:3])),
