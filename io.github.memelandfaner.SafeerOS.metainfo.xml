@@ -36,7 +36,7 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.4.106" date="2026-12-19"><description><p>The Media center backdrop moves in depth (depth estimated on the computer); a program on the separate screen shows on a phone or TV over Link instead of a black screen and no longer flickers on older Intel graphics; helper programs start only from system directories.</p></description></release>
+    <release version="0.4.106" date="2026-12-19"><description><p>The Media center backdrop moves in depth (depth estimated on the computer); a program on the separate screen shows on a phone or TV over Link instead of a black screen and no longer flickers on older Intel graphics; three helper calls start from system directories instead of PATH.</p></description></release>
     <release version="0.4.105" date="2026-12-18"><description><p>A phone or TV can be an extended screen over Safeer Link (deb with evdi); switching modes no longer stops the desktop; Lina's screen (view only); receiving a file of known size stops before the disk is full and resumes on slow connections; the update notice disappears after installing.</p></description></release>
     <release version="0.4.104" date="2026-12-16"><description><p>Global Link between hubs: devices of another hub are accepted over relay only with a signature of their hub, and a device that leaves is removed from the circle on every hub.</p></description></release>
     <release version="0.4.103" date="2026-12-16"><description><p>Remote screen over Safeer Hub shows the whole picture on phones and TVs (before: only the top band); the TMDB Remove button no longer reports removing a key set in the environment.</p></description></release>

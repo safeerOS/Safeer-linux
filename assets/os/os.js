@@ -1778,7 +1778,7 @@
         return img;
       });
       function zamenjaj() {
-        oz.querySelectorAll("img").forEach(function (s) { s.remove(); });
+        oz.querySelectorAll("img").forEach(function (s) { s.onerror = null; s.remove(); });  // odstranjena slika ne sme odstraniti ozadja (Grok 19. 12. 2026)
         slike.forEach(function (s) { oz.appendChild(s); });
         oz.classList.add("globina");
       }

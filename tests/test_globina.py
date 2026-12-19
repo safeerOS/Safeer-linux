@@ -274,6 +274,7 @@ def test_plasti_imajo_zacasno_datoteko_procesa_in_varen_naslov():
     assert 'pot_plasti.with_suffix(".%d.part" % os.getpid())' in vir
     js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
     assert "img.src = datotekaUrl(pot);" in js and 'img.src = "file://" + encodeURI(pot);' not in js
+    assert "s.onerror = null; s.remove();" in js        # zamenjava ozadja s plastmi ne sprozi onerror izvirne slike
 
 
 def test_deb_zahteva_numpy():
