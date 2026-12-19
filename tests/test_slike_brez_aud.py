@@ -4,6 +4,8 @@ wf-recorder s kodirnikom VAAPI ob `-p aud=1` izpusti vse nekljucne slike (izmerj
 wf-recorder 0.4.1): zato AUD tam ne dodajamo in _slike meje najde sam iz enot NAL. Prej je delil samo po AUD in
 telefon (razmik kljucnih slik 10 s) je pri programih na locenem zaslonu dobil eno sliko na 10 s - crn zaslon."""
 import os
+import shutil
+import tempfile
 import sys
 import threading
 import time
@@ -134,49 +136,79 @@ class UkazWfRecorder(unittest.TestCase):
                 mock.patch.object(link_sway.DrugiZaslon, "graficna", return_value="/dev/dri/renderD128"):
             for gonilnik, vaapi in (("i965", False), ("iHD", True), ("", True)):
                 with mock.patch.object(link_sway, "va_gonilnik", return_value=gonilnik):
-                    ukaz = drugi.ukaz_zajema(60, 24, "8M", kodek="hevc", gop=600)
+                    ukaz = link_zaslon._meje_slik(drugi.ukaz_zajema(60, 24, "8M", kodek="hevc", gop=600), "h264")
                     self.assertEqual(drugi.kodirna(), "/dev/dri/renderD128" if vaapi else None)
                 self.assertEqual(any(str(a).endswith("_vaapi") for a in ukaz), vaapi, (gonilnik, ukaz))
                 self.assertEqual("libx264" in ukaz, not vaapi, (gonilnik, ukaz))
+                self.assertEqual("aud=1" in ukaz, not vaapi, (gonilnik, ukaz))   # libx264: meje slik z AUD
 
-    def test_va_gonilnik(self):
-        izpisi = {"Intel i965 driver for Intel(R) Haswell Desktop - 2.4.1": "i965",
-                  "Intel iHD driver for Intel(R) Gen Graphics - 24.1.0 ()": "iHD", "Mesa Gallium driver 24.0.9": "",
-                  None: ""}
-        for vrstica, pricakovano in izpisi.items():
-            link_sway._VA_GONILNIK.clear()
-            izid = mock.Mock(stdout="libva info: x\nvainfo: Driver version: %s\n" % vrstica if vrstica else "")
-            with mock.patch.dict(os.environ, {}, clear=False), \
-                    mock.patch.object(link_sway.shutil, "which", return_value="/usr/bin/vainfo"), \
-                    mock.patch.object(link_sway.subprocess, "run", return_value=izid):
-                os.environ.pop("LIBVA_DRIVER_NAME", None)
-                self.assertEqual(link_sway.va_gonilnik("/dev/dri/renderD128"), pricakovano, vrstica)
+    def _sysfs(self, proizvajalec, oznaka):
+        mapa = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, mapa)
+        os.makedirs(os.path.join(mapa, "renderD128", "device"))
+        for ime, vrednost in (("vendor", proizvajalec), ("device", oznaka)):
+            with open(os.path.join(mapa, "renderD128", "device", ime), "w") as f:
+                f.write(vrednost + "\n")
+        return mapa
+
+    def _gonilnik(self, sysfs, which="/usr/bin/vainfo", **run):
         link_sway._VA_GONILNIK.clear()
+        self.addCleanup(link_sway._VA_GONILNIK.clear)
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(link_sway, "_SYS_DRM", sysfs), \
+                mock.patch.object(link_sway.shutil, "which", return_value=which), \
+                mock.patch.object(link_sway.subprocess, "run", **run) as klic:
+            os.environ.pop("LIBVA_DRIVER_NAME", None)
+            return link_sway.va_gonilnik("/dev/dri/renderD128"), klic
+
+    def test_va_gonilnik_iz_vainfo(self):
+        nov = self._sysfs("0x8086", "0x9a49")      # Tiger Lake: po PCI ni i965
+        for vrstica, pricakovano in (("Intel i965 driver for Intel(R) Haswell Desktop - 2.4.1", "i965"),
+                                     ("Intel iHD driver for Intel(R) Gen Graphics - 24.1.0 ()", "iHD"),
+                                     ("Mesa Gallium driver 24.0.9", "")):
+            izid, klic = self._gonilnik(nov, return_value=mock.Mock(
+                returncode=0, stdout="libva info: x\nvainfo: Driver version: %s\n" % vrstica))
+            self.assertEqual(izid, pricakovano, vrstica)
+            self.assertEqual(klic.call_args[0][0], ["/usr/bin/vainfo", "--display", "drm", "--device",
+                                                     "/dev/dri/renderD128"])
         with mock.patch.dict(os.environ, {"LIBVA_DRIVER_NAME": "i965"}):
             self.assertEqual(link_sway.va_gonilnik("/dev/dri/renderD128"), "i965")
-        with mock.patch.object(link_sway.shutil, "which", return_value="/usr/bin/vainfo"), \
-                mock.patch.object(link_sway.subprocess, "run", side_effect=link_sway.subprocess.TimeoutExpired("vainfo", 10)), \
+
+    def test_va_gonilnik_brez_odgovora_po_pci(self):
+        # vainfo manjka, konca z 1 (izpis je takrat nezanesljiv) ali poteče: odloci oznaka PCI (Grok, 19. 12. 2026).
+        haswell, nov, amd = self._sysfs("0x8086", "0x0412"), self._sysfs("0x8086", "0x9a49"), self._sysfs("0x1002", "0x0412")
+        i965 = mock.Mock(returncode=1, stdout="vainfo: Driver version: Intel iHD driver\n")
+        for nacin in ({"which": None, "return_value": i965}, {"return_value": i965},
+                      {"side_effect": link_sway.subprocess.TimeoutExpired("vainfo", 10)}):
+            for sysfs, pricakovano in ((haswell, "i965"), (nov, ""), (amd, ""), ("/ni/take/mape", "")):
+                izid, _ = self._gonilnik(sysfs, **nacin)
+                self.assertEqual(izid, pricakovano, (nacin, sysfs))
+        # Meje razponov: Haswell ULT 0x0a2e da, Apollo Lake 0x0a84 (iHD) in Broadwell 0x1616 ne.
+        for oznaka, pricakovano in (("0x0a2e", "i965"), ("0x0a84", ""), ("0x0166", "i965"), ("0x0d26", "i965"),
+                                    ("0x0f31", "i965"), ("0x1616", ""), ("0x0433", ""),
+                                    ("0x22b0", "i965"), ("0x22b4", "")):
+            izid, _ = self._gonilnik(self._sysfs("0x8086", oznaka), which=None)
+            self.assertEqual(izid, pricakovano, oznaka)
+        # Izid velja za ves proces: drugi klic ne pozene vainfo znova (zajem in izbira kodeka dobita isto).
+        izid, klic = self._gonilnik(haswell, side_effect=link_sway.subprocess.TimeoutExpired("vainfo", 10))
+        with mock.patch.object(link_sway.subprocess, "run", side_effect=AssertionError("vainfo znova")), \
                 mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("LIBVA_DRIVER_NAME", None)
-            self.assertEqual(link_sway.va_gonilnik("/dev/dri/renderD128"), "")
-            self.assertNotIn("/dev/dri/renderD128", link_sway._VA_GONILNIK)   # iztek casa se ne zapomni
-        with mock.patch.object(link_sway.shutil, "which", return_value=None), mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("LIBVA_DRIVER_NAME", None)
-            self.assertEqual(link_sway.va_gonilnik("/dev/dri/renderD129"), "")
-        link_sway._VA_GONILNIK.clear()
+            self.assertEqual(link_sway.va_gonilnik("/dev/dri/renderD128"), izid)
 
     def test_va_gonilnik_socasno(self):
-        # Druga nit med tekom vainfo ne sme dobiti praznega izida (in z njim VAAPI s crnimi slikami na i965).
+        # Druga nit med tekom vainfo ne sme dobiti drugega izida in vainfo ne tece dvakrat.
         link_sway._VA_GONILNIK.clear()
+        self.addCleanup(link_sway._VA_GONILNIK.clear)
         tece, izidi = threading.Event(), []
 
         def pocasi(*a, **k):
             tece.set()
             time.sleep(0.3)
-            return mock.Mock(stdout="vainfo: Driver version: Intel i965 driver for Intel(R) Haswell Desktop - 2.4.1")
+            return mock.Mock(returncode=0,
+                             stdout="vainfo: Driver version: Intel i965 driver for Intel(R) Haswell Desktop - 2.4.1")
 
         with mock.patch.object(link_sway.shutil, "which", return_value="/usr/bin/vainfo"), \
-                mock.patch.object(link_sway.subprocess, "run", side_effect=pocasi), \
+                mock.patch.object(link_sway.subprocess, "run", side_effect=pocasi) as klic, \
                 mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("LIBVA_DRIVER_NAME", None)
             prva = threading.Thread(target=lambda: izidi.append(link_sway.va_gonilnik("/dev/dri/renderD128")))
@@ -184,8 +216,8 @@ class UkazWfRecorder(unittest.TestCase):
             tece.wait(2)
             izidi.append(link_sway.va_gonilnik("/dev/dri/renderD128"))
             prva.join(2)
-        link_sway._VA_GONILNIK.clear()
         self.assertEqual(izidi, ["i965", "i965"])
+        self.assertEqual(klic.call_count, 1)
 
     def test_ffmpeg_ze_ima_bsf(self):
         u = ["ffmpeg", "-c:v", "h264_vaapi", "-bsf:v", "h264_metadata=aud=insert", "-f", "h264", "-"]
