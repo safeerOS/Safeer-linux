@@ -273,6 +273,10 @@ class DiagnozaKodirnika(unittest.TestCase):
 class Ukazi(unittest.TestCase):
     def setUp(self):
         link_sway._WF = dict(VSE)
+        # Gonilnik VAAPI ne sme priti z racunalnika, na katerem tece preizkus (i965 kodira procesor).
+        gonilnik = mock.patch.object(link_sway, "va_gonilnik", return_value="iHD")
+        gonilnik.start()
+        self.addCleanup(gonilnik.stop)
 
     def tearDown(self):
         link_sway._WF = None

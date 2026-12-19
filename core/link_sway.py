@@ -859,6 +859,32 @@ def merilo_platna(sirina: int, visina: int, w: int, h: int) -> float:
     return max(1.0, round(m * 120) / 120)
 
 
+_VA_GONILNIK: Dict[str, str] = {}
+_VA_KLJUC = threading.Lock()
+
+
+def va_gonilnik(naprava: str) -> str:
+    """Ime gonilnika VAAPI za napravo ("iHD", "i965" ...) ali "", ce se ne ve. Zapomnimo si samo izid vainfo, ki je
+    stekel (tudi brez zadetka); iztek casa ali napaka se ne zapomnita, da prehodna odpoved ne velja do konca."""
+    ime = os.environ.get("LIBVA_DRIVER_NAME", "").strip()
+    if ime:
+        return ime
+    with _VA_KLJUC:     # socasni klic pocaka na isti vainfo, ne vidi vmesnega praznega izida
+        if naprava in _VA_GONILNIK:
+            return _VA_GONILNIK[naprava]
+        vainfo = shutil.which("vainfo")
+        if not vainfo:
+            return ""
+        try:
+            r = subprocess.run([vainfo, "--display", "drm", "--device", naprava], capture_output=True, text=True,
+                               timeout=10, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        m = re.search(r"Driver version: Intel (iHD|i965)", r.stdout or "")
+        _VA_GONILNIK[naprava] = m.group(1) if m else ""
+        return _VA_GONILNIK[naprava]
+
+
 class DrugiZaslon:
     """Brezglavi sway kot drugi zaslon racunalnika, samo za televizor."""
 
@@ -900,6 +926,13 @@ class DrugiZaslon:
             if os.path.exists(pot) and os.access(pot, os.R_OK | os.W_OK):
                 return pot
         return None
+
+    def kodirna(self) -> Optional[str]:
+        """Graficna za kodiranje zajema ali None (procesor). Intel i965 (Haswell, 19. 12. 2026): h264_vaapi prek
+        wf-recorderja odda vsako drugo sliko crno (172 slik, 85 crnih; libx264 0 crnih), zato tam kodira procesor.
+        shortcut: brez programa vainfo gonilnika ne poznamo in ostane VAAPI; ce se pokaze, dodaj prepoznavo po PCI."""
+        gpu = self.graficna()
+        return None if gpu and va_gonilnik(gpu) == "i965" else gpu
 
     @classmethod
     def wf_recorder_zna(cls) -> bool:
@@ -1266,7 +1299,7 @@ class DrugiZaslon:
         `kodek`: "hevc" samo strojno (VAAPI); brez graficne kartice vedno H.264. `gop`: razmik kljucnih slik v
         slikah; 0 = vsako sekundo (starejsi gledalec)."""
         z = wf_zmoznosti()
-        gpu = self.graficna()
+        gpu = self.kodirna()
         hevc = kodek == "hevc" and bool(gpu)
         skupina = gop if gop > 0 else max(1, fps)
         u = ["wf-recorder", "-o", IZHOD] + (["-D"] if z["no_damage"] else []) + \

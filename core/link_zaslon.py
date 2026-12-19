@@ -2708,7 +2708,7 @@ class Zaslon:
                 self._zvok_vir = self.drugi.zvok_vir()
                 self._vnos = self.drugi.vnos
                 self._okolje_zajema = self.drugi.okolje()
-                graficna = self.drugi.graficna() if hasattr(self.drugi, "graficna") else None
+                graficna = self.drugi.kodirna() if hasattr(self.drugi, "kodirna") else None
                 self._kodek = izberi_kodek(kodeki, lambda: hevc_mozen(self.ffmpeg, graficna))
                 if self._kodek != "h264":
                     dodatki["kodek"] = self._kodek
