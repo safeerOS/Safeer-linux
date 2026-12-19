@@ -48,6 +48,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.146" date="2026-12-19"><description><p>Maintenance release together with Safeer OS 0.4.106.</p></description></release>
     <release version="1.0.145" date="2026-12-18"><description><p>Voice search with the microphone in the address bar (recognised on the computer); selected text in the address bar is readable on the light theme; released together with Safeer OS 0.4.105.</p></description></release>
     <release version="1.0.144" date="2026-12-16"><description><p>Maintenance release together with Safeer OS 0.4.104.</p></description></release>
     <release version="1.0.143" date="2026-12-16"><description><p>Maintenance release together with Safeer OS 0.4.103.</p></description></release>

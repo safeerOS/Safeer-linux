@@ -255,8 +255,12 @@ def plasti(pot: str, oceni: Optional[Ocena] = None, mapa: Optional[Path] = None)
         izhod.mkdir(parents=True, exist_ok=True)
         for slika_plasti, pot_plasti in zip(datoteke, imena):
             zacasna = pot_plasti.with_suffix(".%d.part" % os.getpid())   # namizje in okno piseta v isto mapo
-            slika_plasti.save(zacasna, "WEBP", quality=82)
-            os.replace(zacasna, pot_plasti)
+            try:
+                slika_plasti.save(zacasna, "WEBP", quality=82)
+                os.replace(zacasna, pot_plasti)
+            except Exception:
+                zacasna.unlink(missing_ok=True)     # poln disk ali prekinjen zapis: brez ostanka (Grok 19. 12. 2026)
+                raise
         _poscisti(koren)
         return [str(p) for p in imena]
     except Exception:  # noqa: BLE001 - slika z interneta je lahko pokvarjena: brez ucinka, brez napake

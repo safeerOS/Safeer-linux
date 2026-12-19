@@ -274,3 +274,25 @@ def test_plasti_imajo_zacasno_datoteko_procesa_in_varen_naslov():
     assert 'pot_plasti.with_suffix(".%d.part" % os.getpid())' in vir
     js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
     assert "img.src = datotekaUrl(pot);" in js and 'img.src = "file://" + encodeURI(pot);' not in js
+
+
+def test_deb_zahteva_numpy():
+    """GDebi Recommends ne namesti; brez NumPy premika v globino ni (Grok 19. 12. 2026), zato je v Depends."""
+    deb = (KOREN / "build_os_deb.sh").read_text(encoding="utf-8")
+    depends = next(v for v in deb.splitlines() if v.startswith("Depends:"))
+    recommends = next(v for v in deb.splitlines() if v.startswith("Recommends:"))
+    assert "python3-numpy" in depends and "python3-numpy" not in recommends
+
+
+def test_neuspel_zapis_plasti_ne_pusti_zacasne_datoteke(tmp_path, monkeypatch):
+    from PIL import Image
+    vir = str(_slika(tmp_path / "a.jpg"))
+    shrani = Image.Image.save
+
+    def poln_disk(self, pot, *a, **k):
+        shrani(self, pot, *a, **k)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Image.Image, "save", poln_disk)
+    assert globina.plasti(vir, oceni=_oceni, mapa=tmp_path / "izhod") is None
+    assert not list((tmp_path / "izhod").rglob("*.part"))

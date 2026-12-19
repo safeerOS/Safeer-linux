@@ -93,7 +93,7 @@ install -D -m 644 "$DIR/packaging/si.safeer.os.scit.policy" "$BUILD_ROOT/usr/sha
 if [ "${SAFEER_DEB_BREZ_QT:-0}" != 1 ]; then
     python3 "$DIR/packaging/pyside6_vendor.py" "$BUILD_ROOT/usr/lib/safeer-os/vendor"
 fi
-# Premik v globino ozadja (core/globina.py): onnxruntime iz istih koles kot Flatpak; NumPy je sistemski (Recommends).
+# Premik v globino ozadja (core/globina.py): onnxruntime iz istih koles kot Flatpak; NumPy je sistemski (Depends: GDebi Recommends ne namesti, brez NumPy ucinka ni - Grok 19. 12. 2026).
 # SAFEER_DEB_BREZ_ORT=1: preizkus paketa brez 28 MB prenosa (kot SAFEER_DEB_BREZ_QT).
 if [ "${SAFEER_DEB_BREZ_ORT:-${SAFEER_DEB_BREZ_QT:-0}}" != 1 ]; then
     python3 "$DIR/packaging/pyside6_vendor.py" --modul python3-onnxruntime "$BUILD_ROOT/usr/lib/safeer-os/vendor"
@@ -191,8 +191,8 @@ Version: ${DEB_VERSION}
 Section: x11
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3 (>= 3.10), python3-cryptography, python3-gi (>= 3.42), python3-gi-cairo, python3-qrcode, python3-zeroconf, gir1.2-gtk-4.0, ${SPLET_ODVISNOSTI}, gir1.2-glib-2.0, gir1.2-secret-1, gir1.2-atspi-2.0, gir1.2-gstreamer-1.0, gstreamer1.0-libav, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-gl, ffmpeg, xdotool, libxcb-cursor0, libxkbcommon-x11-0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-image0, libxcb-randr0, libxcb-render-util0, libxcb-render0, libxcb-shm0, libxcb-sync1, libxcb-util1, libxcb-xfixes0, libxcb-xkb1, libxcb1, libx11-xcb1, libxkbcommon0, libgl1, libegl1, libfontconfig1, libwayland-client0, libwayland-cursor0, libwayland-egl1, gstreamer1.0-pipewire, sway, wf-recorder, wtype, wmctrl, libglib2.0-bin, plank, dconf-cli, poppler-utils${DRM_ODVISNOSTI}${NODE_ODVISNOSTI}
-Recommends: ${PRIPOROCA}xdg-desktop-portal, network-manager, pulseaudio-utils, policykit-1, xdg-utils, x11-utils, imagemagick, python3-pil, python3-numpy, papirus-icon-theme
+Depends: python3 (>= 3.10), python3-cryptography, python3-numpy, python3-gi (>= 3.42), python3-gi-cairo, python3-qrcode, python3-zeroconf, gir1.2-gtk-4.0, ${SPLET_ODVISNOSTI}, gir1.2-glib-2.0, gir1.2-secret-1, gir1.2-atspi-2.0, gir1.2-gstreamer-1.0, gstreamer1.0-libav, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-gl, ffmpeg, xdotool, libxcb-cursor0, libxkbcommon-x11-0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-image0, libxcb-randr0, libxcb-render-util0, libxcb-render0, libxcb-shm0, libxcb-sync1, libxcb-util1, libxcb-xfixes0, libxcb-xkb1, libxcb1, libx11-xcb1, libxkbcommon0, libgl1, libegl1, libfontconfig1, libwayland-client0, libwayland-cursor0, libwayland-egl1, gstreamer1.0-pipewire, sway, wf-recorder, wtype, wmctrl, libglib2.0-bin, plank, dconf-cli, poppler-utils${DRM_ODVISNOSTI}${NODE_ODVISNOSTI}
+Recommends: ${PRIPOROCA}xdg-desktop-portal, network-manager, pulseaudio-utils, policykit-1, xdg-utils, x11-utils, imagemagick, python3-pil, papirus-icon-theme
 Suggests: libreoffice-writer, libreoffice-calc, libreoffice-impress, plymouth, slick-greeter
 ${POLJA}
 Maintainer: Safeer <info@safeer.si>
