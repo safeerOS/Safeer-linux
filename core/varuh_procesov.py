@@ -201,6 +201,10 @@ USTAVI_SCIT_S = 10
 OBUP_SCIT_PREMOR_S = 300
 #: Po SIGABRT (sled) toliko sekund do SIGKILL.
 ABORT_DO_KILL_S = 5
+# Sesutje (SIGSEGV) z zapisom jedra: varuh pocaka, da jedro ostane celo (19. 12. 2026 ga je ubil med zapisom in sklad
+# ni bil berljiv). Zastavica niti, ki pise jedro (include/linux/sched.h), in najdaljse cakanje.
+PF_DUMPCORE = 0x200
+JEDRO_NAJVEC_S = 180
 #: Ustavljanje (SIGTERM): Safeer OS vrne DNS Scita, pospravi Splet (do 5 s za WebKit) - nato SIGKILL.
 USTAVI_OS_S = 15
 USTAVI_LUPINA_S = 5
@@ -347,6 +351,22 @@ def ustavljen(pid: int) -> bool:
         return False
 
 
+def pise_jedro(pid: int, koren: str = "/proc") -> bool:
+    """Ali katera nit procesa ravno zapisuje jedro (PF_DUMPCORE v 9. polju /proc/<pid>/task/<tid>/stat)."""
+    try:
+        niti = os.listdir(os.path.join(koren, str(pid), "task"))
+    except OSError:
+        return False
+    for tid in niti:
+        try:
+            with open(os.path.join(koren, str(pid), "task", tid, "stat"), encoding="ascii", errors="replace") as d:
+                if int(d.read().rsplit(")", 1)[1].split()[6]) & PF_DUMPCORE:
+                    return True
+        except (OSError, IndexError, ValueError):
+            continue
+    return False
+
+
 def zaslon_na_voljo(okolje=None) -> bool:
     """Ali seja se ima zaslon. Po odjavi (Ubuntu: KillUserProcesses=no) bi varuh sicer zaganjal programe brez zaslona."""
     okolje = os.environ if okolje is None else okolje
@@ -444,6 +464,7 @@ class Proces:
         self.izkljucen = False
         self.zahteva = ""            # zakaj ga varuh ustavlja: "zamrznitev", "pomnilnik", "konec"
         self.kill_ob = 0.0
+        self.jedro_od = 0.0     # cas, ko je varuh opazil zapis jedra (0 = ne pise)
         self.caka_pomnilnik = False
         self.trajanje_prej = 0.0
         self.pid_prej = 0
@@ -772,6 +793,16 @@ class Varuh:
         self._napaka(p, razlog)
         return None
 
+    def _caka_jedro(self, p, zdaj: float) -> bool:
+        """Tik pred ukrepom ob zamrznitvi: ali proces pise jedro in varuh se caka (ne ob redni ustavitvi)."""
+        if p.zahteva not in ("", "zamrznitev") or not pise_jedro(p.pid):
+            p.jedro_od = 0.0
+            return False
+        if not p.jedro_od:
+            p.jedro_od = zdaj
+            self.dnevnik("%s se je sesul in zapisuje jedro: varuh caka do %d s" % (p.ime, JEDRO_NAJVEC_S))
+        return zdaj - p.jedro_od < JEDRO_NAJVEC_S
+
     def korak(self) -> int | None:
         """En obhod: obvestila, izhodi, zamrznitve, pomnilnik, zagoni. Vrne izhodno kodo, ko se mora varuh koncati."""
         self._beri_obvestila()
@@ -803,12 +834,16 @@ class Varuh:
             if not p.tece():
                 continue
             if p.kill_ob and zdaj >= p.kill_ob:
+                if self._caka_jedro(p, zdaj):
+                    continue
                 self._poslji(p, signal.SIGKILL)
                 p.kill_ob = 0.0
                 continue
             if p.zahteva:
                 continue
             if zdaj - p.zadnji_utrip > self._meja(p, zdaj):
+                if self._caka_jedro(p, zdaj):
+                    continue
                 stoji = ustavljen(p.pid)
                 self.dnevnik("%s se ne odziva %.0f s (%s, stiska %.0f %%): %s" % (
                     p.ime, zdaj - p.zadnji_utrip, "zamrznitev" if p.pripravljen else "zagon", self._stiska(zdaj),

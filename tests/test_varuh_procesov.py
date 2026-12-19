@@ -5,6 +5,7 @@ majhnimi pravimi otroki (Python, protokol sd_notify) in kratkimi roki preverimo 
 lupino in Safeer OS ima tests/test_lupina_locena.py."""
 import json
 import os
+import shutil
 import signal
 import socket
 import struct
@@ -221,6 +222,51 @@ class Pravila(_Osnova):
         self.nastavi_tlak(12.5)
         self.assertEqual(vp.stiska((self.tlak, "/nic/ni")), 12.5)
         self.assertEqual(vp.stiska(("/nic/ni",)), 0.0)
+
+    def test_pise_jedro_iz_zastavic_niti(self):
+        """Sesutje 19. 12. 2026 (prenosnik, 0.4.99): varuh je proces ubil med zapisom jedra, jedro je bilo okrnjeno in
+        knjiznice ni bilo mogoce dolociti. PF_DUMPCORE (0x200) je v zastavicah niti, ki pise jedro (ni nujno glavna)."""
+        koren = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, koren, True)
+        def nit(pid, tid, zastavice):
+            os.makedirs(os.path.join(koren, str(pid), "task", str(tid)), exist_ok=True)
+            with open(os.path.join(koren, str(pid), "task", str(tid), "stat"), "w") as d:
+                d.write("%d (python3 (x) y) S 1 2 3 0 -1 %d 0 0\n" % (tid, zastavice))
+        nit(10, 10, 0x400000)
+        nit(10, 11, 0x400000 | vp.PF_DUMPCORE)
+        nit(20, 20, 0x400000)
+        self.assertTrue(vp.pise_jedro(10, koren))
+        self.assertFalse(vp.pise_jedro(20, koren))
+        self.assertFalse(vp.pise_jedro(30, koren))
+
+    def test_med_zapisom_jedra_ne_ubije(self):
+        os_ = self.proces("os", "zamrzni:0.3", glavni=True)
+        self.zazeni(os_)
+        self.teci(lambda: os_.pripravljen)
+        stari = os_.pid
+        izvirnik = vp.pise_jedro
+        vp.pise_jedro = lambda pid, koren="/proc": pid == stari
+        self.addCleanup(setattr, vp, "pise_jedro", izvirnik)
+        ok, _ = self.teci(lambda: os_.zagonov >= 2, 4)
+        self.assertFalse(ok, self.dnevnik)
+        self.assertEqual(os_.pid, stari)
+        self.assertFalse(any("SIGABRT" in v or "SIGKILL" in v for v in self.dnevnik), self.dnevnik)
+        self.assertTrue(any("zapisuje jedro" in v for v in self.dnevnik), self.dnevnik)
+        vp.pise_jedro = izvirnik
+        ok, _ = self.teci(lambda: os_.zagonov >= 2, 10)
+        self.assertTrue(ok, self.dnevnik)
+
+    def test_zapis_jedra_ima_mejo(self):
+        """Jedro, ki se nikoli ne konca (obvisel pomocnik), ne sme za vedno ustaviti varuha."""
+        os_ = self.proces("os", "zamrzni:0.3", glavni=True)
+        self.zazeni(os_)
+        self.teci(lambda: os_.pripravljen)
+        self.addCleanup(setattr, vp, "pise_jedro", vp.pise_jedro)
+        self.addCleanup(setattr, vp, "JEDRO_NAJVEC_S", vp.JEDRO_NAJVEC_S)
+        vp.pise_jedro, vp.JEDRO_NAJVEC_S = (lambda pid, koren="/proc": True), 1
+        ok, _ = self.teci(lambda: os_.zagonov >= 2, 15)
+        self.assertTrue(ok, self.dnevnik)
+        self.assertTrue(any("zapisuje jedro" in v for v in self.dnevnik), self.dnevnik)
 
     def test_ustavljen_proces_takoj_sigkill(self):
         os_ = self.proces("os", glavni=True)
