@@ -334,10 +334,11 @@ class NamizjeQmlZivo(unittest.TestCase):
     def test_sprememba_zaslona_postavi_dock(self):
         from core import os_lupina
         n = self._namizje("sl")
-        with mock.patch("shutil.which", return_value="/usr/bin/safeer-cinnamon"), \
+        with mock.patch("core.root_ukaz.sistemski_program", return_value="/usr/bin/safeer-cinnamon") as sistemski, \
                 mock.patch("subprocess.Popen") as popen:
             os_lupina.Namizje._postavi_dock(n)
-        self.assertEqual(popen.call_args[0][0], ["safeer-cinnamon", "--dock"])
+        sistemski.assert_called_with("safeer-cinnamon")       # sistemske mape, ne PATH (Grok 19. 12. 2026)
+        self.assertEqual(popen.call_args[0][0], ["/usr/bin/safeer-cinnamon", "--dock"])
         vir = _beri("core", "os_lupina.py")
         # Sprememba geometrije trenutnega zaslona in zamenjava primarnega zaslona (HDMI na TV) postavita dock na novo.
         self.assertIn("zaslon.geometryChanged.connect(lambda *_: self._zaslon_spremenjen()", vir)

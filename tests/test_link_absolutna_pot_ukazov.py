@@ -63,7 +63,7 @@ class SistemskiProgrami(unittest.TestCase):
     def test_brez_golih_imen_v_klicih(self):
         """Seznam ukaza se ne zacne z golim imenom teh programov (izjemi: sistemski_ukaz, ki ime razresi v sistemskih mapah, in _gostitelj, ki v Flatpaku tece na gostitelju)."""
         koren = pathlib.Path(__file__).resolve().parent.parent
-        for datoteka in ("core/link_zaslon.py", "safeer_os.py", "safeer_control.py"):
+        for datoteka in ("core/link_zaslon.py", "safeer_os.py", "safeer_control.py", "core/os_lupina.py"):
             for st, vrstica in enumerate((koren / datoteka).read_text(encoding="utf-8").splitlines(), 1):
                 if re.search(r'\[\s*"(xdotool|safeer-cinnamon|dpkg-query)"\s*,', vrstica) and not re.search(r"_gostitelj\(|sistemski_ukaz\(", vrstica):
                     self.fail(f"{datoteka}:{st}: {vrstica.strip()}")

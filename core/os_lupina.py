@@ -828,14 +828,15 @@ class Namizje:
         self._casovnik_docka.start()
 
     def _postavi_dock(self) -> None:
-        import shutil
         self.postavi()          # ko se zaslon umiri, geometrijo preberemo se enkrat (RandR posle vec sprememb zapored)
         import subprocess
         from PySide6.QtCore import QTimer
-        if shutil.which("safeer-cinnamon"):
+        from core import root_ukaz
+        program = root_ukaz.sistemski_program("safeer-cinnamon")    # sistemske mape, ne PATH (Grok 19. 12. 2026)
+        if program:
             try:
                 from core import zasebni_webkit     # Plank in Cinnamon brez nasih zasebnih poti v okolju
-                subprocess.Popen(["safeer-cinnamon", "--dock"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                subprocess.Popen([program, "--dock"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, env=zasebni_webkit.okolje_za_zunanje())
             except OSError as e:
                 print("[SafeerOS lupina] dock:", e, flush=True)
