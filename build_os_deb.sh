@@ -93,7 +93,7 @@ install -D -m 644 "$DIR/packaging/si.safeer.os.scit.policy" "$BUILD_ROOT/usr/sha
 if [ "${SAFEER_DEB_BREZ_QT:-0}" != 1 ]; then
     python3 "$DIR/packaging/pyside6_vendor.py" "$BUILD_ROOT/usr/lib/safeer-os/vendor"
 fi
-# Premik v globino ozadja (core/globina.py): onnxruntime iz istih koles kot Flatpak; NumPy je sistemski (Depends: GDebi Recommends ne namesti, brez NumPy ucinka ni - Grok 19. 12. 2026).
+# Premik v globino ozadja (core/globina.py): onnxruntime iz istih koles kot Flatpak; NumPy je sistemski (v odvisnostih paketa, ker GDebi priporocenih ne namesti; brez NumPy ucinka ni - Grok 19. 12. 2026).
 # SAFEER_DEB_BREZ_ORT=1: preizkus paketa brez 28 MB prenosa (kot SAFEER_DEB_BREZ_QT).
 if [ "${SAFEER_DEB_BREZ_ORT:-${SAFEER_DEB_BREZ_QT:-0}}" != 1 ]; then
     python3 "$DIR/packaging/pyside6_vendor.py" --modul python3-onnxruntime "$BUILD_ROOT/usr/lib/safeer-os/vendor"
