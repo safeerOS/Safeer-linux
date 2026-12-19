@@ -859,6 +859,52 @@ def merilo_platna(sirina: int, visina: int, w: int, h: int) -> float:
     return max(1.0, round(m * 120) / 120)
 
 
+_VA_GONILNIK: Dict[str, str] = {}
+_VA_KLJUC = threading.Lock()
+_SYS_DRM = "/sys/class/drm"
+#: Intel do Haswella (Gen 7.5) zna samo gonilnik i965 (iHD je od Broadwella naprej): Sandy/Ivy Bridge 0x0102-0x016A,
+#: Haswell 0x0402-0x042E, 0x0A02-0x0A2E, 0x0C02-0x0C2E, 0x0D02-0x0D2E, Bay Trail 0x0F31-0x0F33, Braswell/Cherryview
+#: 0x22B0-0x22B3 (Gen8, a brez iHD). Ozko, ker je v istih
+#: stotinah tudi novejsa grafika z iHD (Apollo Lake 0x0A84).
+_I965_PCI = ((0x0100, 0x016F), (0x0400, 0x042F), (0x0A00, 0x0A2F), (0x0C00, 0x0C2F), (0x0D00, 0x0D2F), (0x0F30, 0x0F3F),
+             (0x22B0, 0x22B3))
+
+
+def _gonilnik_po_pci(naprava: str) -> str:
+    """"i965" za Intel do Haswella po oznaki PCI naprave, sicer "" (gonilnika iz oznake ne vemo)."""
+    mapa = os.path.join(_SYS_DRM, os.path.basename(naprava), "device")
+    try:
+        with open(os.path.join(mapa, "vendor"), encoding="ascii") as f:
+            proizvajalec = int(f.read().strip(), 16)
+        with open(os.path.join(mapa, "device"), encoding="ascii") as f:
+            oznaka = int(f.read().strip(), 16)
+    except (OSError, ValueError):
+        return ""
+    return "i965" if proizvajalec == 0x8086 and any(od <= oznaka <= do for od, do in _I965_PCI) else ""
+
+
+def va_gonilnik(naprava: str) -> str:
+    """Ime gonilnika VAAPI za napravo ("iHD", "i965") ali "", ce se ne ve. Najprej vainfo; ce manjka, odpove ali ne
+    pove (izhod ni 0, iztek casa), oznaka PCI. Izid velja za ves proces, da zajem in izbira kodeka vedno dobita isto."""
+    ime = os.environ.get("LIBVA_DRIVER_NAME", "").strip()
+    if ime:
+        return ime
+    with _VA_KLJUC:     # socasni klic pocaka na isti vainfo
+        if naprava not in _VA_GONILNIK:
+            gonilnik = ""
+            vainfo = shutil.which("vainfo")
+            if vainfo:
+                try:
+                    r = subprocess.run([vainfo, "--display", "drm", "--device", naprava], capture_output=True,
+                                       text=True, timeout=10, stdin=subprocess.DEVNULL)
+                    m = re.search(r"Driver version: Intel (iHD|i965)", r.stdout or "") if r.returncode == 0 else None
+                    gonilnik = m.group(1) if m else ""
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            _VA_GONILNIK[naprava] = gonilnik or _gonilnik_po_pci(naprava)
+        return _VA_GONILNIK[naprava]
+
+
 class DrugiZaslon:
     """Brezglavi sway kot drugi zaslon racunalnika, samo za televizor."""
 
@@ -900,6 +946,13 @@ class DrugiZaslon:
             if os.path.exists(pot) and os.access(pot, os.R_OK | os.W_OK):
                 return pot
         return None
+
+    def kodirna(self) -> Optional[str]:
+        """Graficna za kodiranje zajema ali None (procesor). Intel i965 (Haswell, 19. 12. 2026): h264_vaapi prek
+        wf-recorderja odda vsako drugo sliko crno (172 slik, 85 crnih; libx264 0 crnih), zato tam kodira procesor.
+        Brez odgovora vainfo se i965 prepozna po oznaki PCI (do Haswella); novejsi Intel z i965 brez vainfo ostane VAAPI."""
+        gpu = self.graficna()
+        return None if gpu and va_gonilnik(gpu) == "i965" else gpu
 
     @classmethod
     def wf_recorder_zna(cls) -> bool:
@@ -1266,7 +1319,7 @@ class DrugiZaslon:
         `kodek`: "hevc" samo strojno (VAAPI); brez graficne kartice vedno H.264. `gop`: razmik kljucnih slik v
         slikah; 0 = vsako sekundo (starejsi gledalec)."""
         z = wf_zmoznosti()
-        gpu = self.graficna()
+        gpu = self.kodirna()
         hevc = kodek == "hevc" and bool(gpu)
         skupina = gop if gop > 0 else max(1, fps)
         u = ["wf-recorder", "-o", IZHOD] + (["-D"] if z["no_damage"] else []) + \
