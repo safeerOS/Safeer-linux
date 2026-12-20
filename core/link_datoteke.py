@@ -2291,8 +2291,10 @@ class Datoteke:
                     izid.append(vnos)
             except Exception:  # noqa: BLE001 - polica Controla ne sme pasti zaradi zapisov Safeer OS
                 pass
-        # Opisi prenosov, ki jih ni vec (odstranjeni rocno ali s ciscenjem), ne ostajajo.
-        odvec = [h for h in opisi if h not in zivi]
+        # Opisi prenosov, ki jih ni vec (odstranjeni rocno ali s ciscenjem), ne ostajajo. Kar je se v seji motorja,
+        # ostane: takoj po zagonu motor torrentov se ne nasteje, opis pa nosi »obdrzi«, zasebnost in narocnike
+        # (kot pocisti_neuporabljene; pregled 20. 12. 2026).
+        odvec = [h for h in opisi if h not in zivi and not v_seji_motorja(torrenti, h)]
         if odvec and pot_opisov:
             with _RABA_ZAKLEP:
                 sveze = _beri_opise(pot_opisov)

@@ -231,8 +231,11 @@ def besedilo_obvestila(izid: str, ime: str, jezik: str = "sl") -> str:
 
 
 def _vsebina(rezultat) -> str:
-    """Besedilo sporocila skripte (JSC.Value, WebKitGTK 6.0)."""
+    """Besedilo sporocila skripte: JSC.Value (WebKitGTK 6.0) ali WebKitJavascriptResult (WebKit2GTK 4.1, vrednost da
+    get_js_value). "" = sporocila ni mogoce prebrati."""
     try:
+        if hasattr(rezultat, "get_js_value"):
+            rezultat = rezultat.get_js_value()
         return str(rezultat.to_string() or "")
     except Exception:  # noqa: BLE001
         return ""
@@ -276,7 +279,10 @@ def prikljuci(WebKit2, pogled, preusmeritev: Preusmeritev, jezik: Callable[[], s
         if pogled is None:
             return
         url = pogled.get_uri() or ""
-        sum_ = je_sum(_vsebina(_r))
+        vsebina = _vsebina(_r)
+        if not vsebina:
+            return      # neberljivo sporocilo ni potrjena zahteva za DRM (prej je veljalo za zahtevo; 20. 12. 2026)
+        sum_ = je_sum(vsebina)
         if dovoljeno is not None:
             try:
                 if dovoljeno(url) == "zavrni":

@@ -541,12 +541,17 @@ class DoHResolver:
 
         def osvezi() -> None:
             try:
-                ip, ttl = self._query_doh(h, timeout)
+                odgovor = self._query_doh(h, timeout)
+                ip, ttl = odgovor
                 with self._lock:
-                    # Neuspela osvezitev ne izbrise delujocega starega naslova.
+                    # Neuspela osvezitev (napaka, rok) ne izbrise delujocega starega naslova. Izrecen odgovor »blokirano«
+                    # ali »ni imena« ga zamenja z negativnim zapisom (kot resolve, 15 s): star naslov bi sicer se do
+                    # STARO_S obsel blokado Scita ali ponudnika (pregled 20. 12. 2026).
                     if ip and generation == self._generacija():
                         self._cache[h] = (ip, time.time() + max(1, min(ttl, 3600)))
                         self._pocisti_predpomnilnik()
+                    elif getattr(odgovor, "stanje", "") in (BLOKIRANO, NI_IMENA) and generation == self._generacija():
+                        self._cache[h] = (None, time.time() + 15)
             except Exception:  # noqa: BLE001
                 pass
             finally:

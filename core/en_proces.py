@@ -71,9 +71,13 @@ def _je_glavna(GLib) -> bool:
         return False
 
 
-def na_glavni(fn: Callable[[], Any], cas: float = 10.0, privzeto: Any = None, prednost: Optional[int] = None) -> Any:
+def na_glavni(fn: Callable[[], Any], cas: float = 10.0, privzeto: Any = None, prednost: Optional[int] = None,
+              preklici_ob_roku: bool = False) -> Any:
     """Izvede `fn` na glavni niti (GTK) in vrne izid. Z glavne niti takoj; iz druge niti prek GLib.idle_add in caka
     najvec `cas` sekund (potem vrne `privzeto`). Izjema v `fn` gre klicatelju.
+
+    `preklici_ob_roku`: klicatelj po roku naredi isto po drugi poti (rezerva) - `fn`, ki do roka se ni zacel, se
+    potem ne izvede vec (sicer bi se dejanje zgodilo dvakrat; pregled 20. 12. 2026). Kar ze tece, tece do konca.
 
     Edini pomocnik za glavno nit (naloga 42): link_teamwork.na_glavni_niti ga klice s prednostjo dogodkov
     (GLib.PRIORITY_DEFAULT), da zasedena zanka Safeer OS klica ne zadrzuje."""
@@ -84,8 +88,13 @@ def na_glavni(fn: Callable[[], Any], cas: float = 10.0, privzeto: Any = None, pr
         return fn()
     izid: dict = {}
     konec = threading.Event()
+    zaklep = threading.Lock()
 
     def tek() -> bool:
+        with zaklep:
+            if izid.get("preklicano"):
+                return False
+            izid["zacet"] = True
         try:
             izid["v"] = fn()
         except Exception as e:  # noqa: BLE001 - napako vrnemo klicatelju
@@ -98,6 +107,9 @@ def na_glavni(fn: Callable[[], Any], cas: float = 10.0, privzeto: Any = None, pr
     else:
         GLib.idle_add(tek, priority=prednost)
     if not konec.wait(cas):
+        with zaklep:
+            if preklici_ob_roku and not izid.get("zacet"):
+                izid["preklicano"] = True
         return privzeto
     if "e" in izid:
         raise izid["e"]

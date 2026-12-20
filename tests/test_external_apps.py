@@ -41,7 +41,8 @@ class ExternalSchemeTests(unittest.TestCase):
 class SiteAndPermissionTests(unittest.TestCase):
     def test_site_is_the_asking_web_page(self):
         self.assertEqual(site_of("https://Claude.AI./login?x=1"), "claude.ai")
-        self.assertEqual(site_of("http://127.0.0.1:8080/"), "127.0.0.1")
+        # Pregled 20. 12. 2026: prej "127.0.0.1" - stran HTTP je delila dovoljenje s stranjo HTTPS istega imena.
+        self.assertEqual(site_of("http://127.0.0.1:8080/"), "")
         self.assertEqual(site_of("safeer://home"), "")
         self.assertEqual(site_of("file:///opt/safeer/ui/home.html"), "")
         self.assertEqual(site_of(None), "")

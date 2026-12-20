@@ -266,9 +266,10 @@ def s_poverilnicami(url: str, seznam: bool = False) -> bool:
         kljuci = {k.lower() for k, _v in urllib.parse.parse_qsl(deli.query, keep_blank_values=True)}
     except ValueError:
         return True
-    pot = (deli.path or "").lower()
-    if _XTREAM_POT.search(pot) or _XTREAM_KRATKA.match(pot) or pot.endswith(_XTREAM_DATOTEKE):
-        return True
+    # Surova in odkodirana pot: »/%6cive/u/g/1.ts« je za ponudnika ista pot kot »/live/u/g/1.ts« (pregled 20. 12. 2026).
+    for pot in dict.fromkeys(((deli.path or "").lower(), urllib.parse.unquote(deli.path or "").lower())):
+        if _XTREAM_POT.search(pot) or _XTREAM_KRATKA.match(pot) or pot.endswith(_XTREAM_DATOTEKE):
+            return True
     return bool(kljuci & (_RACUN_PARAMETRI | (_ZETON_PARAMETRI if seznam else frozenset())))
 
 
@@ -538,13 +539,16 @@ _NIT = threading.local()
 
 
 def _zahteva(url: str, glave: dict, konec: float, domace: bool, najvec: int, obseg: str = "",
-             razresi=socket.getaddrinfo) -> tuple:
+             razresi=socket.getaddrinfo, *, stanje: Optional[dict] = None) -> tuple:
     """GET z rokom `konec` (time.monotonic) in rocnimi preusmeritvami: VSAK skok preverimo (shema, dovoljen IP).
     Vrne (status, koncni naslov, vrsta vsebine, prvih `najvec` bajtov).
 
     Glave seznama kot brskalnik (pregled 30, J8): Cookie samo izvornemu gostitelju, po preusmeritvi s https na http
-    nobene (Referer, Origin, Cookie)."""
-    izvor, znizano, prej_https = None, False, False
+    nobene (Referer, Origin, Cookie). `stanje` (slovar ene preverbe, preveri_tok) nosi izvornega gostitelja in znizanje
+    cez vse zahteve preverbe: razlicica, kljuc in kos na drugem gostitelju ne dobijo piskotka kanala (pregled
+    20. 12. 2026: prej je vsaka zahteva zacela znova)."""
+    stanje = {} if stanje is None else stanje
+    izvor, znizano, prej_https = stanje.get("izvor"), bool(stanje.get("znizano")), bool(stanje.get("https"))
     for _ in range(NAJVEC_PREUSMERITEV + 1):
         deli = urllib.parse.urlsplit(url)
         if deli.scheme not in ("http", "https") or not deli.hostname or deli.username or deli.password:
@@ -553,6 +557,7 @@ def _zahteva(url: str, glave: dict, konec: float, domace: bool, najvec: int, obs
         izvor = gostitelj if izvor is None else izvor
         znizano = znizano or (prej_https and deli.scheme == "http")
         prej_https = deli.scheme == "https"
+        stanje.update(izvor=izvor, znizano=znizano, https=prej_https)
         try:
             vrata = deli.port or (443 if deli.scheme == "https" else 80)
         except ValueError:
@@ -662,7 +667,8 @@ def _vrstice(vsebina: bytes) -> list:
     return [v.strip() for v in vrstice if v.strip()]
 
 
-def _preveri_hls(url: str, vsebina: bytes, glave: dict, konec: float, domace: bool, razresi) -> str:
+def _preveri_hls(url: str, vsebina: bytes, glave: dict, konec: float, domace: bool, razresi,
+                 stanje: Optional[dict] = None) -> str:
     vrstice = _vrstice(vsebina)
     if any(v.startswith("#EXT-X-STREAM-INF") for v in vrstice):
         razlicice = []
@@ -676,20 +682,22 @@ def _preveri_hls(url: str, vsebina: bytes, glave: dict, konec: float, domace: bo
         zadnja: Optional[_Napaka] = None
         for naslov in razlicice[:2]:              # mrtvo razlicico predvajalnik preskoci; dve sta dovolj za dokaz
             try:
-                status, koncni, vrsta, telo = _zahteva(naslov, glave, konec, domace, NAJVEC_SEZNAM, razresi=razresi)
+                status, koncni, vrsta, telo = _zahteva(naslov, glave, konec, domace, NAJVEC_SEZNAM, razresi=razresi,
+                                                       stanje=stanje)
                 _izid_statusa(status)
                 if not _je_hls(telo, vrsta):
                     raise _Napaka(MRTEV, "vsebina")
-                return _preveri_kos(koncni, _vrstice(telo), glave, konec, domace, razresi)
+                return _preveri_kos(koncni, _vrstice(telo), glave, konec, domace, razresi, stanje)
             except _Napaka as napaka:
                 zadnja = napaka
                 if napaka.koda == "rok":
                     break
         raise zadnja or _Napaka(MRTEV, "vsebina")
-    return _preveri_kos(url, vrstice, glave, konec, domace, razresi)
+    return _preveri_kos(url, vrstice, glave, konec, domace, razresi, stanje)
 
 
-def _preveri_kos(url: str, vrstice: list, glave: dict, konec: float, domace: bool, razresi) -> str:
+def _preveri_kos(url: str, vrstice: list, glave: dict, konec: float, domace: bool, razresi,
+                 stanje: Optional[dict] = None) -> str:
     """Seznam kosov mora imeti vsaj en kos; zadnji kos (v zivo je najverjetneje se na strezniku) mora odgovoriti z
     zacetkom toka (TS, fMP4, ID3/AAC). Sifriran kos (EXT-X-KEY) mora imeti dosegljiv kljuc - bajtov ne beremo."""
     kosi = [x for i, x in enumerate(vrstice) if not x.startswith("#") and i > 0
@@ -704,10 +712,10 @@ def _preveri_kos(url: str, vrstice: list, glave: dict, konec: float, domace: boo
     if sifrirano and sifrirano != "brez-uri" and not sifrirano.startswith(("http://", "https://")):
         sifrirano = "brez-uri"                    # skd:// ipd. (DRM): kljuca ne preverjamo
     if sifrirano and sifrirano != "brez-uri":
-        status, _koncni, _vrsta, _telo = _zahteva(sifrirano, glave, konec, domace, 64, razresi=razresi)
+        status, _koncni, _vrsta, _telo = _zahteva(sifrirano, glave, konec, domace, 64, razresi=razresi, stanje=stanje)
         _izid_statusa(status)
     status, _koncni, _vrsta, telo = _zahteva(urllib.parse.urljoin(url, kosi[-1]), glave, konec, domace, BAJTOV_KOSA,
-                                             obseg="bytes=0-%d" % (BAJTOV_KOSA - 1), razresi=razresi)
+                                             obseg="bytes=0-%d" % (BAJTOV_KOSA - 1), razresi=razresi, stanje=stanje)
     _izid_statusa(status)
     if sifrirano:
         return "hls"
@@ -725,10 +733,11 @@ def preveri_tok(url: str, glave: Optional[dict] = None, rok: float = ROK_S, doma
     konec = time.monotonic() + max(0.5, float(rok))
     glave = {str(k): str(v) for k, v in (glave or {}).items() if k and v}
     try:
-        status, koncni, vrsta, telo = _zahteva(url, glave, konec, domace, NAJVEC_SEZNAM, razresi=razresi)
+        stanje: dict = {}       # izvorni gostitelj in znizanje za vse zahteve te preverbe (_zahteva)
+        status, koncni, vrsta, telo = _zahteva(url, glave, konec, domace, NAJVEC_SEZNAM, razresi=razresi, stanje=stanje)
         _izid_statusa(status)
         if _je_hls(telo, vrsta):
-            return DELUJE, _preveri_hls(koncni, telo, glave, konec, domace, razresi)
+            return DELUJE, _preveri_hls(koncni, telo, glave, konec, domace, razresi, stanje)
         oblika = vrsta_bajtov(telo)
         if oblika in ("ts", "mp4", "mkv", "flv"):
             return DELUJE, oblika

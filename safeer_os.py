@@ -578,7 +578,8 @@ def _zagotovi_control(vodilo) -> bool:
         if _control_na_vodilu(vodilo):      # medtem ga je zagnala druga nit
             return True
         aplikacija = en_proces.os_app()
-        if aplikacija is not None and en_proces.na_glavni(aplikacija._vgradi_control, cas=20.0, privzeto=False):
+        if aplikacija is not None and en_proces.na_glavni(aplikacija._vgradi_control, cas=20.0, privzeto=False,
+                                                     preklici_ob_roku=True):
             return True
         ukaz = _ukaz_locenega_controla()
         if not ukaz:
@@ -8846,7 +8847,7 @@ class SafeerOS(Gtk.Application):
             c.pokazi_okno()
             return True
         try:
-            if en_proces.na_glavni(v_procesu, cas=20.0, privzeto=False):
+            if en_proces.na_glavni(v_procesu, cas=20.0, privzeto=False, preklici_ob_roku=True):
                 return True
         except Exception as e:  # noqa: BLE001 - locen proces kot prej
             print("[SafeerOS] Control v procesu:", e, flush=True)

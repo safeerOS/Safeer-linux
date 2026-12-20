@@ -314,7 +314,12 @@ class IzvirniJeziki:
             with self._odpri(zahteva, timeout=self.CAKAJ) as odgovor:
                 if getattr(odgovor, "status", 200) != 200:
                     return None
-                return odgovor.read(4 * 1024 * 1024 + 1).decode("utf-8", "replace")
+                telo = odgovor.read(4 * 1024 * 1024 + 1)
+                # Brez glave TSV (stran z napako vmesnega streznika z 200) ali odrezano pri meji branja ni odgovor
+                # Wikidate: kot izpad (premor), sicer bi bili naslovi 7 dni zapisani kot neznani (pregled 20. 12. 2026).
+                if len(telo) > 4 * 1024 * 1024 or telo.split(b"\n", 1)[0].split(b"\t")[0].strip() != b"?imdb":
+                    raise ValueError("odgovor ni TSV")
+                return telo.decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 try:

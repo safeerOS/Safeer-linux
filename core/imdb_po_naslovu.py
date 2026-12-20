@@ -24,10 +24,18 @@ _IMDB = re.compile(r"^tt\d{5,10}$")
 
 
 def normaliziraj(naslov: str) -> str:
-    """Primerjava naslovov: brez naglasov, locil in velikih crk; »&« = »and«."""
-    t = unicodedata.normalize("NFKD", str(naslov or "")).encode("ascii", "ignore").decode("ascii").lower()
-    t = t.replace("&", " and ")
-    return " ".join(re.findall(r"[a-z0-9]+", t))
+    """Primerjava naslovov: brez naglasov, locil in velikih crk; »&« = »and«. Latinica kot prej (naglas odpade);
+    crke, stevke in znamenja drugih pisav ostanejo, kot so zapisana - »й« ni »и« (prej je kodiranje ASCII iz
+    »英雄 2« in »速度 2« naredilo isti »2«; pregled 20. 12. 2026)."""
+    deli: list = []
+    for z in unicodedata.normalize("NFC", str(naslov or "")):
+        latinica = unicodedata.normalize("NFKD", z).encode("ascii", "ignore").decode("ascii")
+        if latinica or z.isascii():
+            deli.append(latinica)
+        elif z.isalnum() or (unicodedata.category(z)[0] == "M" and deli and not deli[-1].isascii()):
+            deli.append(z)                 # druga pisava; znamenje (samoglasnik, naglas) samo ob njeni crki
+    t = "".join(deli).lower().replace("&", " and ")
+    return " ".join("".join(z if z.isalnum() or unicodedata.category(z)[0] == "M" else " " for z in t).split())
 
 
 def leto_vnosa(item: dict) -> Optional[int]:

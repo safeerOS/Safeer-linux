@@ -53,14 +53,21 @@ def external_scheme(uri):
 
 
 def site_of(page_uri):
-    """Host of the web page that asked; empty for Safeer's own pages."""
+    """Site of the web page that asked, the key of a remembered "always allow"; empty for Safeer's own pages.
+
+    Only an HTTPS page has a site: a page loaded over plain HTTP can be rewritten on the network, so it must not
+    reuse (or create) a permission given to the HTTPS site of the same name - it is asked every time. Another port
+    is another site (host:port); the default port keeps the bare host, so permissions stored before still apply
+    (review 20 Dec 2026)."""
     try:
         parsed = urllib.parse.urlsplit(page_uri or "")
+        port = parsed.port
     except ValueError:
         return ""
-    if parsed.scheme not in ("http", "https"):
+    if parsed.scheme != "https":
         return ""
-    return (parsed.hostname or "").rstrip(".").lower()
+    host = (parsed.hostname or "").rstrip(".").lower()
+    return host if not host or port in (None, 443) else "%s:%d" % (host, port)
 
 
 def is_allowed(permissions, site, scheme):

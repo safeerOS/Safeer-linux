@@ -3322,7 +3322,7 @@ class SafeerControl(_OSNOVA):
             # druge povezave na namizju (pregled celovitosti 15. 10. 2026). Brez peskovnika WebKit Splet sam preda
             # stran privzetemu brskalniku.
             try:
-                if en_proces.na_glavni(lambda: aplikacija._splet(cist, True), privzeto=False):
+                if en_proces.na_glavni(lambda: aplikacija._splet(cist, True), privzeto=False, preklici_ob_roku=True):
                     return
             except Exception as e:  # noqa: BLE001 - privzeti brskalnik kot prej
                 print(f"[SafeerControl] Splet: {e}")
