@@ -308,15 +308,25 @@ class Tok:
         try:
             while True:
                 with self._pogoj:
-                    while self.okna and self._poslano - self._potrjeno >= OKNO_TOKA and not self._ustavljen_gor():
+                    while (self.okna and self._poslano - self._potrjeno >= OKNO_TOKA and not self._ustavljen_gor()
+                           and not self._nedejaven()):
                         self._pogoj.wait(0.5)
                     if self._ustavljen_gor():
                         return
+                    # Kos najvec do konca okna (prej cel kos cez mejo: 5 x 24 KiB + 24 KiB = 144 KiB namesto 128 KiB).
+                    # Prostor se do posiljanja lahko samo poveca: _poslano spreminja le ta nit.
+                    prostor = OKNO_TOKA - (self._poslano - self._potrjeno) if self.okna else NAJVEC_KOS
+                if prostor <= 0:
+                    # Okno je polno in NEDEJAVNOST_S ni bilo ne potrditve ne prometa (nit »dol« je po koncu ponudnikove
+                    # smeri ze odsla in nedejavnosti ne preverja vec): tok koncamo, sicer bi ostal za vedno.
+                    self.prekini("idle")
+                    return
+                najvec = min(NAJVEC_KOS, prostor)
                 if cakajoci:
-                    kos, cakajoci = cakajoci[:NAJVEC_KOS], cakajoci[NAJVEC_KOS:]
+                    kos, cakajoci = cakajoci[:najvec], cakajoci[najvec:]
                 else:
                     try:
-                        kos = self.vticnik.recv(NAJVEC_KOS)
+                        kos = self.vticnik.recv(najvec)
                     except socket.timeout:
                         if self._nedejaven():
                             self.prekini("idle")
@@ -327,7 +337,10 @@ class Tok:
                         return
                     if not kos:
                         break
-                if self.okna and not self.u._proracun(self.naprava).zakupi(len(kos), self._ustavljen_gor):
+                if self.okna and not self.u._proracun(self.naprava).zakupi(
+                        len(kos), lambda: self._ustavljen_gor() or self._nedejaven()):
+                    if not self._ustavljen_gor():
+                        self.prekini("idle")        # NEDEJAVNOST_S brez prostora v proracunu naprave in brez prometa
                     return
                 with self._pogoj:
                     odmik = self._poslano
@@ -445,7 +458,9 @@ class Tok:
 
     def _morda_koncaj(self) -> None:
         with self._pogoj:
-            oboje = self._konec_gor and self._konec_dol and not self._vhod
+            # _dol_koncal, ne samo prazna vrsta: nit »dol« zadnji kos vzame iz vrste, preden ga zapise programu -
+            # zaprtje vticnice med pisanjem bi ga odrezalo.
+            oboje = self._konec_gor and self._konec_dol and not self._vhod and self._dol_koncal
         if oboje:
             self.prekini("done")
 

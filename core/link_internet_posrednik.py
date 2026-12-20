@@ -285,25 +285,49 @@ def preberi_zahtevo(c: socket.socket) -> Zahteva:
     return _http(c)
 
 
-def uid_odjemalca(naslov: Tuple[str, int], nasa_vrata: int, pot: str = "/proc/net/tcp") -> Optional[int]:
-    """Uporabnik (uid), ki mu pripada krajevna povezava z izvornimi vrati `naslov[1]`. None, ce se ne da ugotoviti."""
-    try:
-        with open(pot, "r", encoding="ascii", errors="replace") as f:
-            vrstice = f.read().splitlines()[1:]
-    except OSError:
-        return None
-    for v in vrstice:
-        polja = v.split()
-        if len(polja) < 8:
-            continue
+#: Tabela povezav je berljiva, vrstice te povezave pa v njej ni: lastnik ni dokazan (ni uid nobenega uporabnika).
+UID_NEZNAN = -1
+
+
+def _konec_v_proc(naslov: str, vrata: int, v6: bool) -> str:
+    """»naslov:vrata«, kot ju izpise /proc/net/tcp (besede naslova v vrstnem redu procesorja). `v6`: zapis v
+    /proc/net/tcp6 za naslov IPv4 v IPv6 (::ffff:a.b.c.d) - tam je povezava programa, ki uporablja vticnico IPv6."""
+    b = socket.inet_aton(naslov)
+    if v6:
+        b = b"\x00" * 10 + b"\xff\xff" + b
+    return "".join("%08X" % x for x in struct.unpack("=%dI" % (len(b) // 4), b)) + ":%04X" % vrata
+
+
+def uid_odjemalca(naslov: Tuple[str, int], nasa_vrata: int, pot: str = "") -> Optional[int]:
+    """Uporabnik (uid), ki mu pripada krajevna povezava z naslova `naslov` (naslov, vrata) na nasa vrata na 127.0.0.1.
+    Ujemati se morata naslova in vrata obeh koncev: samo vrata niso dovolj (127.0.0.2:p drugega uporabnika ima ista
+    vrata kot 127.0.0.1:p). UID_NEZNAN, ce tabela je, vrstice pa ni; None samo, ce nobene tabele ni ali je ne smemo
+    brati (prehodna napaka branja, npr. prevec odprtih datotek, ni »tabele ni«: lastnik ostane nedokazan).
+    `pot`: ena tabela v zapisu /proc/net/tcp (preizkusi); privzeto /proc/net/tcp in /proc/net/tcp6."""
+    prebrano = False
+    for datoteka, v6 in (((pot, False),) if pot else (("/proc/net/tcp", False), ("/proc/net/tcp6", True))):
         try:
-            krajevna = int(polja[1].rsplit(":", 1)[1], 16)
-            oddaljena = int(polja[2].rsplit(":", 1)[1], 16)
-            if krajevna == naslov[1] and oddaljena == nasa_vrata:
-                return int(polja[7])
-        except (ValueError, IndexError):
+            with open(datoteka, "r", encoding="ascii", errors="replace") as f:
+                vrstice = f.read().splitlines()[1:]
+        except (FileNotFoundError, PermissionError):
             continue
-    return None
+        except OSError:
+            vrstice = []
+        prebrano = True
+        try:
+            krajevna = _konec_v_proc(str(naslov[0]), int(naslov[1]), v6)
+            oddaljena = _konec_v_proc("127.0.0.1", int(nasa_vrata), v6)
+        except (OSError, ValueError, struct.error):
+            continue
+        for v in vrstice:
+            polja = v.split()
+            if len(polja) < 8 or polja[1].upper() != krajevna or polja[2].upper() != oddaljena:
+                continue
+            try:
+                return int(polja[7])
+            except ValueError:
+                continue
+    return UID_NEZNAN if prebrano else None
 
 
 # ---------------------------------------------------------------------- sonda domacega interneta
@@ -331,6 +355,8 @@ class Sonda:
         self.preverjeno = 0.0
         self._drugacnih = 0
         self._tece = False
+        #: Stevec zagonov: zanka prejsnjega zagona se konca, tudi ce je zazeni() prisel pred koncem njenega kroga.
+        self._tek = 0
         self._budilka = threading.Event()
         self._zaklep = threading.Lock()
 
@@ -380,7 +406,9 @@ class Sonda:
             if self._tece:
                 return
             self._tece = True
-        threading.Thread(target=self._zanka, name="safeer-internet-sonda", daemon=True).start()
+            self._tek += 1
+            tek = self._tek
+        threading.Thread(target=self._zanka, args=(tek,), name="safeer-internet-sonda", daemon=True).start()
 
     def ustavi(self) -> None:
         with self._zaklep:
@@ -398,8 +426,8 @@ class Sonda:
         except Exception:  # noqa: BLE001 - raje merimo kot da ob izpadu ne preklopimo
             return True
 
-    def _zanka(self) -> None:
-        while self._tece:
+    def _zanka(self, tek: Optional[int] = None) -> None:
+        while self._tece and (tek is None or tek == self._tek):
             if self._potrebna():
                 self.preveri()
             else:
@@ -432,7 +460,8 @@ class Posrednik:
         """Zacne poslusati. Vrne vrata (0, ce ni slo). Zasedena vrata -> naslednja."""
         if self._tece:
             return self.vrata
-        for poskus in list(range(vrata, vrata + POSKUSOV_VRAT)) + [0]:
+        # Do 65535: bind na 65536 sprozi OverflowError (ni OSError) in do zadnjega poskusa (0) sploh ne bi prislo.
+        for poskus in list(range(vrata, min(vrata + POSKUSOV_VRAT, 65536))) + [0]:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -480,6 +509,12 @@ class Posrednik:
     def _obravnavaj(self, c: socket.socket, naslov) -> None:
         try:
             uid = uid_odjemalca(naslov, self.vrata)
+            if uid == UID_NEZNAN:
+                # Branje tabele ni atomarno (vrstica se ob hkratnih spremembah lahko izpusti): se en poskus, nato zavrnemo.
+                time.sleep(0.05)
+                uid = uid_odjemalca(naslov, self.vrata)
+            # None (tabel ni ali jih ne smemo brati - tega odjemalec ne more povzrociti) ostane dovoljen kot prej: sicer
+            # bi posrednik na sistemu brez /proc/net/tcp zavrnil vse. Povezava brez vrstice v tabeli ne gre.
             if uid is not None and uid != os.getuid():
                 c.close()
                 return
@@ -793,11 +828,15 @@ class InternetUpravitelj:
     def nastavi(self, nacin: Optional[str] = None, naprava: Optional[str] = None, sistemski: Optional[bool] = None,
                 pot: Optional[str] = None, gneca: Optional[str] = None) -> dict:
         with self._zaklep:
+            # Vse preverbe pred prvo spremembo: zavrnjena zahteva ne sme pustiti pol nastavitev (nacin brez uveljavi()).
             if gneca is not None and gneca not in GNECA:
                 return {"ok": False, "koda": "napacna_zahteva"}
+            if nacin is not None and nacin not in NACINI:
+                return {"ok": False, "koda": "napacna_zahteva"}
+            if pot is not None and pot not in (link_internet.POT_MOBILNA, link_internet.POT_KATERAKOLI,
+                                               link_internet.POT_WIFI):
+                return {"ok": False, "koda": "napacna_zahteva"}
             if nacin is not None:
-                if nacin not in NACINI:
-                    return {"ok": False, "koda": "napacna_zahteva"}
                 self.nacin = nacin
                 self.izbrano = True
             if gneca is not None:
@@ -806,8 +845,6 @@ class InternetUpravitelj:
             if naprava is not None:
                 self.naprava = str(naprava)
             if pot is not None:
-                if pot not in (link_internet.POT_MOBILNA, link_internet.POT_KATERAKOLI, link_internet.POT_WIFI):
-                    return {"ok": False, "koda": "napacna_zahteva"}
                 self.pot = pot
             if sistemski is not None:
                 self.sistemski_vklopljen = bool(sistemski)

@@ -944,7 +944,8 @@ class Zahteve(unittest.TestCase):
         try:
             self.assertEqual(lp.uid_odjemalca(("127.0.0.1", 0xD5F2), 0xBB12, f.name), 1001)
             self.assertEqual(lp.uid_odjemalca(("127.0.0.1", 0xBB12), 0xD5F2, f.name), 1000)
-            self.assertIsNone(lp.uid_odjemalca(("127.0.0.1", 1), 2, f.name))
+            # Berljiva tabela brez vrstice: lastnik ni dokazan in povezava ne gre (prej None = dovoljeno; CodeRabbit kos 07).
+            self.assertEqual(lp.uid_odjemalca(("127.0.0.1", 1), 2, f.name), lp.UID_NEZNAN)
             self.assertIsNone(lp.uid_odjemalca(("127.0.0.1", 1), 2, "/ni/te/datoteke"))
         finally:
             os.unlink(f.name)
