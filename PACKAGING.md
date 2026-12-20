@@ -85,7 +85,7 @@ Safeer OS is the Safeer desktop on top of Linux Mint: a workspace (search, progr
 bash build_os_deb.sh
 SAFEER_WEBKIT_DEB=safeer-webkit_1.0.149_amd64.deb bash build_os_deb.sh   # desktop environment safeer-os, our WebKitGTK built in
 SAFEER_OS_PAKET=safeer-os-app SAFEER_WEBKIT_DEB=safeer-webkit_1.0.149_amd64.deb bash build_os_deb.sh   # app in a window safeer-os-app (no Safeer Cinnamon)
-sudo apt install ./safeer-os_0.4.109_amd64.deb    # nothing on the desktop changes until "Safeer Cinnamon" is opened in the menu; safeer-os-app replaces it and back
+sudo apt install ./safeer-os_0.4.110_amd64.deb    # nothing on the desktop changes until "Safeer Cinnamon" is opened in the menu; safeer-os-app replaces it and back
 LINUXDEPLOY="$PWD/build/tools/linuxdeploy.AppImage" bash packaging/build_os_appimage.sh   # Safeer-OS-<version>-x86_64.AppImage (Safeer OS + Control; `--control` starts Control)
 bash packaging/build_os_flatpak.sh                                                        # Safeer-OS-<version>-x86_64.flatpak (io.github.memelandfaner.SafeerOS)
 ```

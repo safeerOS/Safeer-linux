@@ -1,4 +1,4 @@
-# Safeer Browser 1.0.149 · Safeer OS 0.4.109 · Safeer Control 2.1.103
+# Safeer Browser 1.0.149 · Safeer OS 0.4.110 · Safeer Control 2.1.103
 
 ## Slovenščina
 - **Datoteke, drugi disk:** disk, ki ga Linux ni priklopil sam, se pokaže v stranski vrstici med napravami; klik ga priklopi in odpre. Če je Windows disk pustil v stanju »hitrega zagona«, Safeer to pove in svetuje popoln izklop Windows.
