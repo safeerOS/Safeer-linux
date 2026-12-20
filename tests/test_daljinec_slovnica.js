@@ -302,6 +302,69 @@ for (const jezik of Object.keys(PAVZA)) {
   if (napaka) console.log("   " + napaka);
 }
 
+// ---- pregled CodeRabbit 20. 12. 2026 ----
+{
+  const d = nalozi("en", []);
+  let u = r(d, "search for how to restart a router");
+  preveri("iskanje z besedo restart ni ponovni zagon", u && u.dejanje === "open_url" && /google\.com\/search/.test(u.parametri.url));
+  u = r(d, "find clear cache instructions"); preveri("iskanje z »clear cache« ni brisanje", u && u.dejanje !== "clear_cache");
+  u = r(d, "restart"); preveri("samostojni restart ostane", u && u.dejanje === "restart");
+  u = r(d, "https://example.com/Docs/Guide");
+  preveri("naslov ohrani velikost crk poti", u && u.dejanje === "open_url" && u.parametri.url === "https://example.com/Docs/Guide");
+  u = r(d, "open example.com/Docs/Guide."); preveri("»open« + naslov ohrani pot", u && u.parametri.url === "https://example.com/Docs/Guide");
+  u = r(d, "open Safeer.si"); preveri("naslov brez poti kot prej", u && u.parametri.url === "https://safeer.si");
+}
+{
+  // Seja daljinca: po zaprtju ali menjavi naprave stari odgovori in preostale stevke kanala ne veljajo vec.
+  const koda = fs.readFileSync(path.join(__dirname, "..", "assets", "link", "daljinec.js"), "utf8");
+  const klici = [], casovniki = [];
+  const element = () => ({ textContent: "", hidden: false, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, removeAttribute() {}, addEventListener() {}, appendChild() {}, focus() {}, querySelector: () => null, querySelectorAll: () => [] });
+  const elementi = {};
+  const okno = {
+    SafeerLink: { jezik: () => "sl", ukaz: (id, dejanje, parametri, ref) => klici.push({ id, dejanje, parametri: JSON.parse(parametri || "{}"), ref }), znaGovor: () => false },
+    SafeerLinkStran: { jezik: "sl", prijaznoIme: (n) => n.ime },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    addEventListener: () => {},
+  };
+  const dokument = { getElementById: (id) => (elementi[id] = elementi[id] || element()), querySelectorAll: () => [], addEventListener: () => {},
+    visibilityState: "visible", body: element(), createElement: () => element() };
+  const ctx = { window: okno, document: dokument, navigator: { language: "sl" }, setTimeout: (f) => { casovniki.push(f); return casovniki.length; },
+    clearTimeout: (i) => { if (i) casovniki[i - 1] = null; }, Date, JSON, Math, encodeURIComponent, String, Number, parseInt, RegExp, Object, Array };
+  ctx.window.window = ctx.window;
+  vm.createContext(ctx);
+  vm.runInContext(koda, ctx);
+  const d = ctx.window.SafeerDaljinec;
+  const A = { id: "tv-a", ime: "A", zmoznosti: ["remote"] }, B = { id: "tv-b", ime: "B", zmoznosti: ["remote"] };
+  d.odpri(A);
+  d.govor({ stanje: "koncno", besedilo: "program 25" });
+  const prva = klici.find((k) => k.dejanje === "key" && k.parametri.key === "2");
+  preveri("kanal 25: prva stevka gre napravi A", !!prva && prva.id === "tv-a");
+  const pred = casovniki.length;
+  d.odziv({ ref: prva.ref, ok: true });
+  d.zapri();
+  d.odpri(B);
+  casovniki.slice(pred).forEach((f) => { if (f) f(); });     // zakasnelo nadaljevanje stevk
+  preveri("kanal 25: druga stevka po menjavi naprave NE gre napravi B", !klici.some((k) => k.dejanje === "key" && k.parametri.key === "5"));
+  // Zmoznost iskanja na racunalniku ne ostane od prejsnje naprave.
+  d.zapri(); d.odpri(RACUNALNIK);
+  const st = klici.filter((k) => k.dejanje === "status" && k.id === RACUNALNIK.id).pop();
+  d.odziv({ ref: st.ref, ok: true, data: { actions: ["search.query"] } });
+  d.zapri(); d.odpri(B);
+  const prej = klici.length;
+  d.govor({ stanje: "koncno", besedilo: "odpri safeer.si" });
+  preveri("TV po racunalniku: ukaz ne gre v search.query", !klici.slice(prej).some((k) => k.dejanje === "search.query"));
+  // Odgovor stare naprave po zaprtju ne klice povratnega klica (ne rise v nov daljinec).
+  d.zapri(); d.odpri(A);
+  const star = klici.filter((k) => k.id === "tv-a").pop();
+  d.zapri(); d.odpri(B);
+  let izjema = null;
+  try { d.odziv({ ref: star.ref, ok: true, data: { actions: ["search.query"] } }); } catch (e) { izjema = e; }
+  const prej2 = klici.length;
+  d.govor({ stanje: "koncno", besedilo: "odpri safeer.si" });
+  preveri("pozen odgovor naprave A ne spremeni daljinca B", !izjema && !klici.slice(prej2).some((k) => k.dejanje === "search.query"));
+}
+
 console.log();
 if (napak) { console.log("Napak: " + napak); process.exit(1); }
 console.log("Vse v redu.");

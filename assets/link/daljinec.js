@@ -307,6 +307,19 @@
     return ref;
   }
 
+  /** Konec seje daljinca (zaprt ali druga naprava): cakajoci odgovori in nadaljevanja stare naprave ne veljajo vec -
+   *  sicer bi odgovor naprave A risal v daljinec naprave B, preostale stevke kanala pa bi sle napravi B. */
+  function koncajSejo() {
+    stanje.seja = (stanje.seja || 0) + 1;
+    for (var ref in stanje.cakajoci) {
+      if (!Object.prototype.hasOwnProperty.call(stanje.cakajoci, ref)) continue;
+      clearTimeout(stanje.cakajoci[ref].timer);
+      delete stanje.cakajoci[ref];
+    }
+    stanje.isceNaRacunalniku = false;     // zmoznost prejsnje naprave; novo pove njen odgovor na »status«
+    besedilo("daljinecAplikacijeOpomba", "");   // zavrzen odgovor »apps« napisa »Nalagam aplikacije« ne bi vec pobrisal
+  }
+
   /** Odgovor naprave (control.result) ali zavrnitev sredisca (control.ack). */
   function odziv(podatki) {
     if (!podatki) return;
@@ -1023,10 +1036,13 @@
       return { dejanje: "volume", parametri: { level: stevilka }, opis: t("glasnostNa", { n: stevilka }) };
     }
 
-    // Posnetek, vzdrzevanje
+    // Posnetek, vzdrzevanje. Izrecno iskanje (»poisci kako znova zagnati usmerjevalnik«) ni ukaz vzdrzevanja: ponovni
+    // zagon in brisanje predpomnilnika sta posega v napravo. Posnetek ostane (»kaj je na zaslonu« se zacne kot iskanje).
     if (vsebuje(s, g.posnetek)) return { dejanje: "screenshot", parametri: {}, opis: t("pokaziZaslon") };
-    if (vsebuje(s, g.znovaZazeni)) return { dejanje: "restart", parametri: {}, opis: t("znovaZazeni") };
-    if (vsebuje(s, g.pocisti)) return { dejanje: "clear_cache", parametri: {}, opis: t("pocistiPredpomnilnik") };
+    if (odrezi(s, g.poisci || []) === null) {
+      if (vsebuje(s, g.znovaZazeni)) return { dejanje: "restart", parametri: {}, opis: t("znovaZazeni") };
+      if (vsebuje(s, g.pocisti)) return { dejanje: "clear_cache", parametri: {}, opis: t("pocistiPredpomnilnik") };
+    }
 
     // Tipke (samo kratki ukazi: "nazaj", "domov", "gor", "ustavi glasbo" ...)
     var tipke = [["domov", "home"], ["nazaj", "back"], ["meni", "menu"], ["gor", "up"], ["dol", "down"], ["levo", "left"], ["desno", "right"],
@@ -1058,7 +1074,7 @@
       var app = najdiAplikacijo(ostanek);
       if (app) return { dejanje: "launch_app", parametri: { package: app.package }, opis: t("odpiram", { ime: app.label }) };
       var naslov = najdiNaslov(ostanek, false);
-      if (naslov) return stran(naslov);
+      if (naslov) return stran(izvirniNaslov(surovo, naslov));
       // "odpri stran o vremenu": brez naslova je to iskanje (prej https://ovremenu).
       var stranOst = odrezi(ostanek, g.polnilaNaslova || g.stran);
       if (stranOst) return iskanje(stranOst);
@@ -1089,12 +1105,24 @@
 
     // Naslov strani (cel ukaz je naslov)
     var naslov2 = najdiNaslov(s, true);
-    if (naslov2) return stran(naslov2);
+    if (naslov2) return stran(izvirniNaslov(surovo, naslov2));
 
     // Iskanje
     var iskOst = odrezi(s, g.poisci);
     if (iskOst !== null) return iskanje(iskOst || surovo);
     return { dejanje: "iskanje", parametri: { q: surovo }, opis: t("nisemRazumel", { kaj: surovo }), neznano: true };
+  }
+
+  /** Naslov, kot ga je uporabnik vpisal: slovnica dela z malimi crkami, pot naslova pa
+   *  razlikuje velikost crk (»/Docs/Guide« ni »/docs/guide«). Samo za naslov iz ene besede; sicer ostane ociscen. */
+  function izvirniNaslov(surovo, naslov) {
+    var besede = String(surovo || "").split(/\s+/);
+    for (var i = 0; i < besede.length; i++) {
+      var b = besede[i].replace(/[.,!?;:]+$/, "");
+      if (b.indexOf("/") < 0 || !/^(?:https?:\/\/)?[^\s\/]+\.[a-z]{2,24}(?::\d{1,5})?\//i.test(b)) continue;
+      if (normaliziraj(b) === naslov) return b;
+    }
+    return naslov;
   }
 
   function stran(s) {
@@ -1126,7 +1154,9 @@
     if (u.dejanje === "digits") {
       var stevke = String(u.parametri.digits).split("");
       var i = 0;
+      var sejaStevk = stanje.seja;
       var naslednja = function () {
+        if (sejaStevk !== stanje.seja) return;      // daljinec zaprt ali druga naprava: preostale stevke niso zanjo
         if (i >= stevke.length) { pokaziOdgovor({ ok: true }, u.opis); return; }
         ukaz("key", { key: stevke[i++] }, function (izid) {
           if (!izid || !izid.ok) { pokaziOdgovor(izid); return; }
@@ -1144,8 +1174,10 @@
       });
       return;
     }
+    var zahtevaPosnetka = u.dejanje === "screenshot" ? (stanje.posnetekZahteva = (stanje.posnetekZahteva || 0) + 1) : 0;
     ukaz(u.dejanje, u.parametri, function (izid) {
       if (u.dejanje === "volume" && izid && izid.ok && izid.data) narisiGlasnost(izid.data);
+      if (u.dejanje === "screenshot" && zahtevaPosnetka !== stanje.posnetekZahteva) return;   // plosca medtem skrita
       if (u.dejanje === "screenshot" && izid && izid.ok) { pokaziPosnetek(izid.data); return; }
       pokaziOdgovor(izid, u.opis);
     });
@@ -1243,7 +1275,9 @@
     var g = el("daljinecPosnetekGumb");
     pokazi("daljinecPosnetek", true);
     if (g) g.classList.add("vklopljen");
+    var zahteva = stanje.posnetekZahteva = (stanje.posnetekZahteva || 0) + 1;
     ukaz("screenshot", {}, function (izid) {
+      if (zahteva !== stanje.posnetekZahteva) return;   // plosca je medtem skrita: pozen posnetek je ne odpre znova
       if (izid && izid.ok) pokaziPosnetek(izid.data);
       else {
         besedilo("daljinecPosnetekOpomba", (izid && izid.message) || t("posnetekNiUspel"));
@@ -1277,6 +1311,7 @@
   function preklopiPosnetek() {
     var vidno = !el("daljinecPosnetek").hidden;
     if (vidno) {
+      stanje.posnetekZahteva = (stanje.posnetekZahteva || 0) + 1;
       pokazi("daljinecPosnetek", false);
       var g = el("daljinecPosnetekGumb");
       if (g) g.classList.remove("vklopljen");
@@ -1344,6 +1379,7 @@
 
   function odpri(naprava) {
     if (!naprava) return;
+    if (!stanje.naprava || stanje.naprava.id !== naprava.id) koncajSejo();
     stanje.naprava = naprava;
     stanje.odprt = true;
     if (!prevedeno) { prevedi(); prevedeno = true; }
@@ -1380,6 +1416,8 @@
   }
 
   function zapri() {
+    koncajSejo();
+    stanje.posnetekZahteva = (stanje.posnetekZahteva || 0) + 1;
     stanje.odprt = false;
     stanje.naprava = null;
     stanje.samodejno = false;

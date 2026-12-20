@@ -44,7 +44,7 @@ DELOVNI_TOK = ".github/workflows/linux-packages.yml"
 POSLI_IZDAJE = ("hitra-vrata", "preizkusi-webkit", "brskalnik", "safeer-os", "qt-xcb", "flatpak", "flatpak-brskalnik",
                 "scit-lab", "mint", "debian", "paketi-izdaje")
 #: Artefakti izvornega teka, ki jih izdaja prenese (paketi in seznam SHA-256).
-ARTEFAKTI = ("brskalnik", "safeer-os", "flatpak", "flatpak-brskalnik", "paketi-izdaje")
+ARTEFAKTI = ("brskalnik", "safeer-os", "safeer-player", "flatpak", "flatpak-brskalnik", "paketi-izdaje")
 PISANJE = ("push", "workflow_dispatch")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 IME_PAKETA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]*\.(deb|flatpak)$")

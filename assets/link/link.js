@@ -2067,6 +2067,7 @@
     if (obKliku) {
       li.className = "klikljiv";
       li.tabIndex = 0;
+      li.setAttribute("role", "button");      // bralnik zaslona: vrstica je gumb (Enter/presledek), ne le postavka
     }
 
     var ikona = ikonaZnak(ikonaKljuc);
@@ -3383,6 +3384,7 @@
   // ----------------------------------------------------------------
 
   var znaDeliti = !!(most && most.posljiBesedilo);
+  var poslanoBesedilo = null;    // osnutek ob posiljanju: po potrditvi pobrisemo samo njega
   // Katere vrste deljenja zna ta naprava: televizor poslje besedilo, ne pa datoteke ali zaslona.
   var znaVrsto = {
     besedilo: znaDeliti,
@@ -3610,6 +3612,7 @@
       var vsebina = v ? String(v.value || "").trim() : "";
       if (!vsebina) { try { v.focus(); } catch (e) {} return; }
       besedilo("opombaDeljenje", t("posiljam"));
+      poslanoBesedilo = v ? v.value : vsebina;
       most.posljiBesedilo(n.id, vsebina);
     } else if (deljenje.vrsta === "datoteka") {
       besedilo("opombaDeljenje", "");
@@ -3682,8 +3685,10 @@
     } else if (p.stanje === "poslano") {
       napis(t("poslanoNapravi", { ime: imeCilja }));
       if (p.vrsta === "besedilo") {
+        // Samo osnutek, ki je bil poslan: medtem napisano (tej ali drugi napravi) ostane.
         var v = el("deljenjeBesedilo");
-        if (v) v.value = "";
+        if (v && poslanoBesedilo !== null && v.value === poslanoBesedilo) v.value = "";
+        poslanoBesedilo = null;
       }
     } else if (p.stanje === "napaka") {
       napis(napakaDeljenja(p));
@@ -3966,7 +3971,9 @@
       most.pozabiNapravo();
     });
 
-    var tipke = document.querySelectorAll(".tipke button");
+    // Samo tipke predvajalnika: tudi daljinec ima ».tipke« (znova zazeni, pocisti) - te niso ukazi predvajanja in ne
+    // smejo k prejsnjemu prejemniku predvajanja.
+    var tipke = document.querySelectorAll("#predvajalnik .tipke button");
     for (var j = 0; j < tipke.length; j++) {
       (function (tipka) {
         tipka.addEventListener("click", function () {

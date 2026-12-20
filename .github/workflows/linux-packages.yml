@@ -502,7 +502,8 @@ jobs:
           if dpkg-deb -c "$DEB" | grep -E 'libxml2\.so|libxslt\.so|libexslt\.so'; then echo "::error::paket nosi dinamicni libxml2/libxslt"; exit 1; fi
           # Vgrajene knjiznice (patchelf) tudi z neizvrsljivim skladom (AGENTS.md: GNU_STACK RW, nikoli RWE; Gemini 1.0.131).
           X="$(mktemp -d)"; dpkg-deb -x "$DEB" "$X"
-          for so in "$X"/usr/lib/safeer-webkit/lib/lib{icu,jxl,hwy,jpeg}*.so*; do
+          # Brez {a,b}: korak tece v vsebniku s sh (dash), ki zavitih oklepajev ne razsiri - zanka je bila prazna.
+          for so in "$X"/usr/lib/safeer-webkit/lib/libicu*.so* "$X"/usr/lib/safeer-webkit/lib/libjxl*.so* "$X"/usr/lib/safeer-webkit/lib/libhwy*.so* "$X"/usr/lib/safeer-webkit/lib/libjpeg*.so*; do
             [ -f "$so" ] || continue
             readelf -lW "$so" | grep GNU_STACK | grep -q ' RW ' || { echo "::error::$so nima GNU_STACK RW"; exit 1; }
             readelf -d "$so" | grep -qE 'R(UN)?PATH.*\$ORIGIN' || { echo "::error::$so nima RUNPATH \$ORIGIN"; exit 1; }
@@ -1769,6 +1770,10 @@ jobs:
           path: artifacts/safeer-os
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: safeer-player
+          path: artifacts/safeer-player
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: flatpak
           path: artifacts/flatpak
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1783,6 +1788,8 @@ jobs:
         run: |
           ls -l artifacts/flatpak/Safeer-OS-*-x86_64.flatpak artifacts/flatpak-brskalnik/Safeer-Browser-*-x86_64.flatpak
           ls -l artifacts/brskalnik/safeer-browser_*_amd64.deb artifacts/safeer-os/safeer-os_*_amd64.deb artifacts/safeer-os/safeer-os-app_*_amd64.deb
+          # Safeer Player (samo Medijski center) je del izdaje od 20. 12. 2026 (lastnik): prej zgrajen in preizkusen, a ne izdan.
+          ls -l artifacts/safeer-player/safeer-player_*_amd64.deb
           mkdir -p release paketi-izdaje
           # AppImage s tujim WebKitom ne sme v izdajo (od 1.0.132; CI ga ne gradi, glej zacetek datoteke).
           if find artifacts -type f -name '*.AppImage' | grep .; then echo "::error::AppImage med artefakti izdaje"; exit 1; fi
@@ -1975,6 +1982,12 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: safeer-player
+          path: artifacts/safeer-player
+          run-id: ${{ steps.tek.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: flatpak
           path: artifacts/flatpak
           run-id: ${{ steps.tek.outputs.run_id }}
@@ -2000,7 +2013,7 @@ jobs:
       - name: Every Linux .deb is present (WebKit built in)
         # Od 20. 10. 2026 je WebKit vgrajen v safeer-browser, safeer-os (namizno okolje) in safeer-os-app (aplikacija);
         # paketa safeer-webkit (artefakt posla webkit-deb) uporabniki ne prenesejo vec, zato ne gre v izdajo.
-        run: ls -l artifacts/brskalnik/safeer-browser_*_amd64.deb artifacts/safeer-os/safeer-os_*_amd64.deb artifacts/safeer-os/safeer-os-app_*_amd64.deb
+        run: ls -l artifacts/brskalnik/safeer-browser_*_amd64.deb artifacts/safeer-os/safeer-os_*_amd64.deb artifacts/safeer-os/safeer-os-app_*_amd64.deb artifacts/safeer-player/safeer-player_*_amd64.deb
       - name: Attach packages to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2076,6 +2089,12 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: safeer-player
+          path: artifacts/safeer-player
+          run-id: ${{ steps.tek.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: flatpak
           path: artifacts/flatpak
           run-id: ${{ steps.tek.outputs.run_id }}
@@ -2097,7 +2116,7 @@ jobs:
       - name: Both Flatpaks (WebKitGTK with PGO) are present
         run: ls -l artifacts/flatpak/Safeer-OS-*-x86_64.flatpak artifacts/flatpak-brskalnik/Safeer-Browser-*-x86_64.flatpak
       - name: Every Linux .deb is present (WebKit built in)
-        run: ls -l artifacts/brskalnik/safeer-browser_*_amd64.deb artifacts/safeer-os/safeer-os_*_amd64.deb artifacts/safeer-os/safeer-os-app_*_amd64.deb
+        run: ls -l artifacts/brskalnik/safeer-browser_*_amd64.deb artifacts/safeer-os/safeer-os_*_amd64.deb artifacts/safeer-os/safeer-os-app_*_amd64.deb artifacts/safeer-player/safeer-player_*_amd64.deb
       - name: Attach packages to the beta pre-release draft
         env:
           GH_TOKEN: ${{ github.token }}
