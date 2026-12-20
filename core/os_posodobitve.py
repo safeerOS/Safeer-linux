@@ -312,6 +312,11 @@ def nacin_namestitve() -> str:
     return "neznano"
 
 
+#: Stanja dpkg (${db:Status-Abbrev}, prva dva znaka), v katerih paket stejemo za namescen: tudi napol namescen
+#: (iU razpakiran, iF postinst padel). Ne: rc/ic (odstranjen), iH (napol razpakiran), un/in.
+NAMESCENA_STANJA = ("ii", "iU", "iF")
+
+
 def namescen_deb(paket: str) -> bool:
     """Paket je namescen (dpkg »ii«). Datoteka /var/lib/dpkg/info/<paket>.list ostane tudi po odstranitvi (stanje rc/ic,
     pomocnik 20. 10. 2026: po menjavi aplikacija -> namizje je safeer-os-app.list ostal, 0 B) - zato ne steje.
@@ -325,7 +330,7 @@ def namescen_deb(paket: str) -> bool:
                            timeout=10)
     except Exception:  # noqa: BLE001
         return False
-    return r.returncode == 0 and r.stdout[:2] in ("ii", "iU", "iF")
+    return r.returncode == 0 and r.stdout[:2] in NAMESCENA_STANJA
 
 
 def je_aplikacija_deb() -> bool:
@@ -339,9 +344,10 @@ def gostitelj_ima_deb() -> bool:
     if not os.environ.get("FLATPAK_ID") or not shutil.which("flatpak-spawn"):
         return False
     try:
-        r = subprocess.run(["flatpak-spawn", "--host", "dpkg-query", "-W", "-f", "${Status}", "safeer-os"],
+        # Isto pravilo kot namescen_deb: »${Status}«.endswith("installed") je stel tudi half-installed in not-installed.
+        r = subprocess.run(["flatpak-spawn", "--host", "dpkg-query", "-W", "-f", "${db:Status-Abbrev}", "safeer-os"],
                            capture_output=True, text=True, timeout=10)
-        return r.returncode == 0 and r.stdout.strip().endswith("installed")
+        return r.returncode == 0 and r.stdout[:2] in NAMESCENA_STANJA
     except Exception:
         return False
 

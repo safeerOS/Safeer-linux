@@ -196,6 +196,22 @@ class Razlicice(unittest.TestCase):
                 self.assertEqual(op.namescen_deb("safeer-os"), pricakovano)
                 self.assertEqual(op.nacin_namestitve(), "deb" if pricakovano else "neznano")
 
+    def test_flatpak_gostitelj_ima_deb_po_istem_pravilu(self):
+        """Prej »${Status}«.endswith("installed"): stel je half-installed in not-installed, ne pa unpacked/half-configured."""
+        for stanje, pricakovano in (("ii ", True), ("iU ", True), ("iF ", True), ("iH ", False), ("un ", False),
+                                    ("rc ", False), ("", False)):
+            with self.subTest(stanje), mock.patch.dict(op.os.environ, {"FLATPAK_ID": "x"}), \
+                    mock.patch.object(op.shutil, "which", return_value="/usr/bin/flatpak-spawn"), \
+                    mock.patch.object(op.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=stanje)) as tek:
+                self.assertEqual(op.gostitelj_ima_deb(), pricakovano)
+                self.assertIn("${db:Status-Abbrev}", tek.call_args[0][0])
+
+    def test_control_steje_napol_namescen_safeer_os(self):
+        vir = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "safeer_control.py"),
+                   encoding="utf-8").read()
+        self.assertIn("stanje[:2] in os_posodobitve.NAMESCENA_STANJA", vir)
+        self.assertNotIn('stanje.startswith("ii")', vir)
+
     def test_skupni_webkit_v_istem_apt_get(self):
         """safeer-os in safeer-browser (.deb) zahtevata safeer-webkit iz iste izdaje (od 19. 10. 2026): program ga prenese
         in namesti v istem apt-get, sicer posodobitev pade (apt-get odvisnosti ne razresi). Seznam za razlicice do 1.0.126
