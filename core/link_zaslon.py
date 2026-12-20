@@ -2580,13 +2580,14 @@ class Zaslon:
                   flush=True)
             raise ZajemPada(razlog)
         k = KAKOVOSTI.get(kakovost) or KAKOVOSTI[PRIVZETA_KAKOVOST]
-        self._seja_st += 1
-        seja_st = self._seja_st
         if cilj == "apps" and self.drugi is not None and not self.drugi.tece():
             # Televizor hoce program, locenega zaslona pa ni vec (Control je bil znova zagnan,
             # programi so zaprti). Prej je dobil namizje racunalnika - tega ni zahteval in tam
             # je lahko karkoli zasebnega. Zdaj pove, da programa ni vec.
+            # Pred stevcem sej: zavrnjena zahteva ne sme tekoci seji vzeti straz in pospravljanja (najdba CR, kos 09).
             raise ProgramaNi("Program na racunalniku ni vec odprt")
+        self._seja_st += 1
+        seja_st = self._seja_st
         # Gledalec druge naprave naj izve, da je ogled prevzet (in ne poskusa sam znova - dva bi si sejo jemala).
         with self._kljucavnica:
             prevzem = bool(self._povezan and self._kljuc_seje and self._kljuc_seje != kljuc_naprave)

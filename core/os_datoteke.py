@@ -543,6 +543,10 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
             continue
         je_mapa = os.path.isdir(vir) and not os.path.islink(vir)
         prava_vir, prava_cilj = os.path.realpath(vir), os.path.realpath(cilj)
+        if je_mapa and prava_vir in ("/", os.path.realpath(dom)):
+            # Ista mapa po drugi poti (povezava v nadrejeni mapi): domaca mapa in koren ostaneta (najdba CR, kos 09).
+            napake.append({"pot": vir, "napaka": "ni_dovoljeno"})
+            continue
         if je_mapa and (prava_cilj == prava_vir or prava_cilj.startswith(prava_vir + os.sep)):
             napake.append({"pot": vir, "napaka": "vase"})
             continue
@@ -564,7 +568,8 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
             pari.append([vir, nova])
         except (OSError, shutil.Error) as e:
             # Napol narejene kopije ne pustimo za sabo (izvirnik je pri kopiranju nedotaknjen).
-            if not premakni and os.path.lexists(nova):
+            # Cilj, ki ga je med tem ustvaril kdo drug (FileExistsError), ni nas: ne brisemo ga (najdba CR, kos 09).
+            if not premakni and not isinstance(e, FileExistsError) and os.path.lexists(nova):
                 try:
                     shutil.rmtree(nova) if os.path.isdir(nova) and not os.path.islink(nova) else os.remove(nova)
                 except OSError:
@@ -900,6 +905,9 @@ def izprazni_smeti() -> dict:
             continue
         for ime in imena:
             pot = os.path.join(mapa, ime)
+            if (podmapa == "info" and ime.endswith(".trashinfo")
+                    and os.path.lexists(os.path.join(koren, "files", ime[:-len(".trashinfo")]))):
+                continue        # predmeta ni bilo mogoce izbrisati: opis (izvirna pot) ostane, da se da obnoviti
             try:
                 if os.path.isdir(pot) and not os.path.islink(pot):
                     shutil.rmtree(pot)

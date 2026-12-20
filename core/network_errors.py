@@ -203,6 +203,8 @@ class NetworkErrorHandler:
         self.requests = {}
         self.retried = {}           # naslov -> stevilo samodejnih ponovitev
         self.error_document = False
+        #: Stran se je zacela nalagati (COMMITTED) in od takrat ni javila napake: stevec ponovitev pobrisemo ob FINISHED.
+        self._uspeh_caka = False
         self.pending = None
         self.generation = 0
         view._safeer_load_failed = False
@@ -245,12 +247,18 @@ class NetworkErrorHandler:
     def load_changed(self, view, event):
         if event == WebKit2.LoadEvent.STARTED:
             self.generation += 1
+            self._uspeh_caka = False
         if event == WebKit2.LoadEvent.COMMITTED:
             if self.error_document:
                 self.error_document = False
             else:
                 view._safeer_load_failed = False
-                self.retried.clear()
+                # Stevca ponovitev tu se ne pobrisemo: tudi ze zacet odgovor lahko se pade (load-failed po COMMITTED)
+                # in ponovitve bi tekle brez meje (najdba CR, kos 09). Pobrise ga FINISHED brez napake.
+                self._uspeh_caka = True
+        if event == WebKit2.LoadEvent.FINISHED and self._uspeh_caka:
+            self._uspeh_caka = False
+            self.retried.clear()
 
     def destroyed(self, *args):
         self.cancel_pending()
@@ -293,6 +301,7 @@ class NetworkErrorHandler:
         return True
 
     def load_failed(self, view, event, uri, error):
+        self._uspeh_caka = False
         if getattr(view, "_safeer_crashed", False):
             return True
         if error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED):

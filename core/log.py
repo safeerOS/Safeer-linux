@@ -18,6 +18,9 @@ import threading
 LOG_NAME = "safeer.log"
 _LOGGER_NAME = "safeer"
 _installed = False
+#: Nit, ki je ze v _Tee.write (obeh tokov): ponovni vstop (logging.Handler.handleError pise na sys.stderr, izpis iz
+#: signalnega obdelovalnika) gre samo v izvirni tok - sicer bi nit obvisela na svojem zaklepu (najdba CR, kos 09).
+_nit = threading.local()
 
 
 class _Tee:
@@ -35,12 +38,18 @@ class _Tee:
                 self._original.write(text)
         except Exception:  # noqa: BLE001 - a closed terminal must not break logging
             pass
-        with self._lock:
-            self._buffer += text
-            while "\n" in self._buffer:
-                line, self._buffer = self._buffer.split("\n", 1)
-                if line.strip():
-                    logging.getLogger(_LOGGER_NAME).log(self._level, line.rstrip())
+        if getattr(_nit, "v_zapisu", False):
+            return len(text)
+        _nit.v_zapisu = True
+        try:
+            with self._lock:
+                self._buffer += text
+                while "\n" in self._buffer:
+                    line, self._buffer = self._buffer.split("\n", 1)
+                    if line.strip():
+                        logging.getLogger(_LOGGER_NAME).log(self._level, line.rstrip())
+        finally:
+            _nit.v_zapisu = False
         return len(text)
 
     def flush(self):

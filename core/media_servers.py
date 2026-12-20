@@ -77,6 +77,13 @@ def _url(base: str, path: str, params: dict | None = None) -> str:
     return url
 
 
+def _url_s_skrivnostjo(base: str, path: str, params: dict) -> str:
+    """Kot `_url`, a parametre s skrivnostjo (zeton) doda samo naslovu na izvoru streznika: streznik sme vrniti tudi
+    absoluten naslov drugam (slika, tok) in ta nasega zetona ne sme dobiti (najdba CR, kos 09)."""
+    url = _url(base, path)
+    return _url(base, path, params) if _izvor(url) == _izvor(base) else url
+
+
 def je_domace_omrezje(host: str) -> bool:
     """Naslov v zasebnem omrezju (192.168.x, 10.x, fd00::, .local, .lan) - tam je HTTP sprejemljiv."""
     host = (host or "").strip("[]").lower()
@@ -354,7 +361,9 @@ def _tvheadend_items(base: str, server: dict, geslo: str) -> list[dict]:
         rezultat.append({"id": "tvh:%s:%s" % (server["id"], uuid), "naslov": k.get("name", ""),
                          "vrsta": "tv-v-zivo",
                          "url": _z_uporabnikom(_url(base, "/stream/channel/" + uuid, {"profile": "pass"}), uporabnik, geslo),
-                         "slika": _z_uporabnikom(_url(base, ikona), uporabnik, geslo) if ikona else "",
+                         # Prijava samo sliki na tem strezniku; absoluten naslov drugam ostane brez nje.
+                         "slika": (_z_uporabnikom(_url(base, ikona), uporabnik, geslo)
+                                   if _izvor(_url(base, ikona)) == _izvor(base) else _url(base, ikona)) if ikona else "",
                          "opis": "Kanal %s · %s" % (k.get("number") or "", server["ime"]), "vir": server["ime"],
                          "skupina": "Moj sprejemnik"})
     return rezultat
@@ -394,7 +403,7 @@ def _funkwhale_items(base: str, server: dict, zeton: str, query: str) -> list[di
         poslusaj = str(t.get("listen_url") or "")
         if not poslusaj:
             continue
-        url = _url(base, poslusaj, {"token": zeton} if zeton else None)
+        url = _url_s_skrivnostjo(base, poslusaj, {"token": zeton}) if zeton else _url(base, poslusaj)
         album = t.get("album") or {}
         naslovnica = (((album.get("cover") or t.get("cover") or {}).get("urls") or {}).get("medium_square_crop") or "")
         rezultat.append({"id": "funkwhale:%s:%s" % (server["id"], t.get("id")), "naslov": t.get("title", ""),
@@ -682,8 +691,9 @@ def _plex_items(base: str, server: dict, token: str) -> list[dict]:
             if not part: continue
             result.append({"id": "plex:%s:%s" % (server["id"], ident), "naslov": row.get("title", ""),
                            "vrsta": media_kind,
-                           "url": _url(base, part, {"X-Plex-Token": token}),
-                           "slika": _url(base, row.get("thumb", ""), {"X-Plex-Token": token}) if row.get("thumb") else "",
+                           "url": _url_s_skrivnostjo(base, part, {"X-Plex-Token": token}),
+                           "slika": (_url_s_skrivnostjo(base, row.get("thumb", ""), {"X-Plex-Token": token})
+                                     if row.get("thumb") else ""),
                            "izvajalec": row.get("grandparentTitle") or row.get("parentTitle") or "",
                            "album": row.get("parentTitle") or "", "leto": int(row.get("year") or 0),
                            "vir": server["ime"], "skupina": row.get("parentTitle") or row.get("grandparentTitle") or ""})

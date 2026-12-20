@@ -214,7 +214,9 @@ def zahteva(url: str, telo: Optional[dict] = None, zeton: Optional[str] = None,
     pot = u.path or "/"
     if u.query:
         pot += "?" + u.query
-    if zeton and not varno:
+    if zeton and (not varno or pripeti is None):
+        # Zeton samo po https IN samo Hubu s pripetim odtisom: brez odtisa bi ga dobil kdorkoli s svojim potrdilom
+        # (najdba CR, kos 09). Prazen odtis ("") zavrne ze `ovij`.
         return 0, {}, ""
     podatki = None if telo is None else json.dumps(telo).encode("utf-8")
     glave = {"Content-Type": "application/json", "Content-Length": str(len(podatki or b""))}

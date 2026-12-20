@@ -176,6 +176,10 @@ class Odjemalec:
         self._pisanje.setEnabled(False)
         self._pisanje.activated.connect(lambda *_a: self._pisi())
         self._poslji(lupina_most.zdravo(self.lupina.zdravo()))
+        if self.sock is not s:
+            # Povezava je padla ze ob pozdravu (Safeer OS jo je zaprl takoj po sprejemu): _prekinjeno je ze pognal
+            # casovnik - tu ne javimo »povezano« in casovnika ne ustavimo (najdba CR, kos 09).
+            return
         ponovno = self._bila_povezava
         self._bila_povezava = True
         zdaj = time.monotonic()
@@ -183,8 +187,12 @@ class Odjemalec:
         for klic_id, metoda, a, cas in vrsta:
             if zdaj - cas > CAKANJE_KLICA_S:
                 self._odgovori(klic_id, False, NAPAKA_OS)
+            elif self.sock is None:
+                self._vrsta.append((klic_id, metoda, a, cas))     # padla med posiljanjem vrste: klic pocaka naslednjo
             else:
                 self._poslji_klic(klic_id, metoda, a, cas)
+        if self.sock is None:
+            return                     # stanje in casovnik je ze nastavil _prekinjeno
         self._nastavi_stanje("", ponovno)
         if self._casovnik is not None:
             self._casovnik.stop()
