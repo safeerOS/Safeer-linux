@@ -232,7 +232,18 @@ def naslov_ali_iskanje(besedilo: str, iskalnik_url: str) -> str:
             naslov = ("http://" if _lokalni_gostitelj(s) else "https://") + s
         if naslov:
             return naslov
+    if not s.startswith("?") and _ima_geslo(s):
+        return ""                                      # neveljaven naslov z geslom: geslo ne sme k iskalniku (CodeRabbit kos 16)
     return iskalnik_url + urllib.parse.quote_plus(s[1:].strip() if s.startswith("?") else s)
+
+
+def _ima_geslo(s: str) -> bool:
+    """»upor:geslo@« pred gostiteljem (kot ui/splet.js imaPoverilnice); brez sheme ne za ne-spletne sheme (»sip:a:b@c«)."""
+    m = re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", s)
+    gost = re.split(r"[/?#\s]", s[m.end():] if m else s, maxsplit=1)[0]
+    at = gost.rfind("@")
+    upor = gost[:at] if 0 < at < len(gost) - 1 else ""          # brez gostitelja za @ (»ime:@/«) ni naslov
+    return not re.search(r"\s", s) and ":" in upor and (bool(m) or upor.split(":", 1)[0].lower() not in _NE_SPLETNE_SHEME)
 
 
 def naslov_za_lupo(besedilo: str) -> str:

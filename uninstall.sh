@@ -60,19 +60,22 @@ rm -f "$ICON_BASE/scalable/apps/safeer-browser.svg" 2>/dev/null || true
 # 6. Počisti začasne predpomnilnike in zastarele sockete
 echo "6. Čiščenje predpomnilnika in začasnih socketov..."
 rm -rf "${CACHE_DIRS[@]}"
-rm -f "$CONFIG_DIR/safeer.sock" "$CONFIG_DIR/safeer.lock" 2>/dev/null || true
-
-# Če je podana zastavica --purge, odstrani tudi uporabniške nastavitve, zaznamke in podatke strani.
 # Profil ~/.config/safeer-mint in seznami v ~/.local/share/safeer-mint so skupni s paketom safeer-browser, Safeer OS
 # in Flatpakom: ce je kateri od njih namescen, jih ne brisemo (bili bi izgubljeni tudi tam).
+DRUGI=""
+for paket in safeer-browser safeer-os; do
+    dpkg -s "$paket" >/dev/null 2>&1 && DRUGI="$DRUGI $paket"
+done
+if command -v flatpak >/dev/null 2>&1 && flatpak info io.github.memelandfaner.SafeerBrowser >/dev/null 2>&1; then
+    DRUGI="$DRUGI Flatpak"
+fi
+# Vticnico in zaklep ene instance (starejse razlicice) lahko drzi zivi paketni brskalnik, ki ga korak 1 pusti.
+if [[ -z "$DRUGI" ]]; then
+    rm -f "$CONFIG_DIR/safeer.sock" "$CONFIG_DIR/safeer.lock" 2>/dev/null || true
+fi
+
+# Če je podana zastavica --purge, odstrani tudi uporabniške nastavitve, zaznamke in podatke strani.
 if [[ "$1" == "--purge" ]]; then
-    DRUGI=""
-    for paket in safeer-browser safeer-os; do
-        dpkg -s "$paket" >/dev/null 2>&1 && DRUGI="$DRUGI $paket"
-    done
-    if command -v flatpak >/dev/null 2>&1 && flatpak info io.github.memelandfaner.SafeerBrowser >/dev/null 2>&1; then
-        DRUGI="$DRUGI Flatpak"
-    fi
     if [[ -n "$DRUGI" ]]; then
         echo "⚠️ --purge: profil ($CONFIG_DIR) uporablja tudi:$DRUGI - ostane nespremenjen."
         echo "   Ce ga zelite vseeno odstraniti, najprej odstranite te namestitve."

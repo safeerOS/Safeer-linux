@@ -18,14 +18,18 @@ Tece v okolju, v katerem je bil WebKit preveden (npr. flatpak run org.gnome.Sdk/
 import argparse
 import json
 import os
+import signal
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from pathlib import Path
 
 SIRINA, VISINA = 1280, 720
 USTALITEV = 2.0   # s od zacetka nalaganja, ki jih ustaljeni del meritve izpusti
+ROK_OTROKA = 60.0   # s nad 2 x sekunde: otrok, ki toliko ne konca (obtical), je ubit in branje dobi EOF
 
 # ---- testne strani --------------------------------------------------------------------------------------------------
 
@@ -186,8 +190,10 @@ def proces_meri(url, sekunde):
     """Otrok: nalozi stran in vrti okno meritve; starsev proces meri spletni proces. Na koncu izpise okvirje."""
     Gtk, pogled = _pogled()
     print('ZACETEK', flush=True)
+    zacetek = time.monotonic()
     _nalozi(Gtk, pogled, url, rok=sekunde)
-    _vrti(Gtk, max(0.0, sekunde))
+    # Okno strani se konca hkrati z oknom CPU starsa (sekunde od ZACETEK), ne sele sekunde po nalaganju.
+    _vrti(Gtk, max(0.0, sekunde - (time.monotonic() - zacetek)))
     okvirji = _js(Gtk, pogled, 'JSON.stringify(window.__okvirji || [])', rok=5.0)
     print('OKVIRJI ' + (okvirji or 'null'), flush=True)
 
@@ -206,7 +212,7 @@ def proces_posnetki(mapa_strani, izhod):
         povrsina.write_to_png(os.path.join(izhod, ime + '.png'))
 
     for ime in POSNETKI:
-        _nalozi(Gtk, pogled, 'file://' + os.path.join(mapa_strani, ime + '.html'))
+        _nalozi(Gtk, pogled, Path(mapa_strani, ime + '.html').resolve().as_uri())
         _vrti(Gtk, 1.0)
         posnemi(ime)
         if ime == 'p0-spremembe':
@@ -260,52 +266,72 @@ def meri(lib, url, sekunde, poskusov=3):
 def _meri(lib, url, sekunde):
     okolje = dict(os.environ, LD_LIBRARY_PATH=os.path.join(lib, 'lib'))
     otrok = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), '_otrok-meri', url, str(sekunde)],
-                             stdout=subprocess.PIPE, text=True, env=okolje)
-    assert otrok.stdout.readline().strip() == 'ZACETEK'
-    zacetek = time.monotonic()
-    rss_max, cpu, cpu_ustaljeno = 0, {}, None
-    while otrok.poll() is None and time.monotonic() - zacetek < sekunde + 0.5:
-        for p, ime in _otroci(otrok.pid).items():
-            if ime.startswith('WebKitWebProces'):
-                try:
-                    rss, c = _rss_cpu(p)
-                except (OSError, StopIteration):
-                    continue
-                rss_max, cpu[p] = max(rss_max, rss), c
-        if cpu_ustaljeno is None and time.monotonic() - zacetek >= USTALITEV:
-            cpu_ustaljeno, cas_ustaljeno = sum(cpu.values()), time.monotonic()
-        if time.monotonic() - zacetek < sekunde:
-            konec_meritve = time.monotonic()
-        time.sleep(0.2)
-    vrstica = otrok.stdout.readline()
-    while vrstica and not vrstica.startswith('OKVIRJI '):
-        vrstica = otrok.stdout.readline()
-    otrok.wait(timeout=30) if otrok.poll() is None else None
-    # Spletni proces, ki obtici v okvirju (brez popravka), ne konca sam takoj in bi obremenil naslednjo meritev.
-    for p in cpu:
+                             stdout=subprocess.PIPE, text=True, env=okolje, start_new_session=True)
+
+    def ubij_skupino():
+        # Cela skupina: potomec (spletni proces), ki je podedoval cev stdout, bi sicer branju zadrzal EOF.
         try:
-            with open('/proc/%d/comm' % p) as f:
-                if f.read().startswith('WebKitWebProces'):
-                    os.kill(p, 9)
+            os.killpg(otrok.pid, signal.SIGKILL)
         except OSError:
             pass
-    time.sleep(1)
-    casi = json.loads(vrstica[8:]) if vrstica.startswith('OKVIRJI ') else None
-    izid = {'rss_mb': round(rss_max / 2**20), 'cpu_s': round(sum(cpu.values()), 2)}
-    # Ustaljeni del: zadnjih (sekunde - USTALITEV) s casovnice strani, ki se konca hkrati z meritvijo.
-    okno_ms = 1000 * (sekunde - USTALITEV)
-    casi = [t for t in (casi or []) if t >= casi[-1] - okno_ms] if casi else []
-    intervali = [b - a for a, b in zip(casi, casi[1:])]
-    izid['okvirjev'] = len(intervali)
-    izid['interval_mediana_ms'] = round(statistics.median(intervali), 1) if intervali else None
-    # Ce v ustaljenem delu ni dveh okvirjev, je interval vsaj okno meritve (okvir se ni koncal).
-    izid['interval_max_ms'] = round(max(intervali), 1) if intervali else '>%d' % okno_ms
-    if cpu_ustaljeno is not None:
-        cpu_okno = sum(cpu.values()) - cpu_ustaljeno
-        izid['cpu_ustaljeno_pct'] = round(100 * cpu_okno / max(0.001, konec_meritve - cas_ustaljeno))
-        if intervali:
-            izid['cpu_ms_na_okvir'] = round(1000 * cpu_okno / len(intervali), 2)
-    return izid, otrok.returncode
+
+    straza = threading.Timer(2 * sekunde + ROK_OTROKA, ubij_skupino)   # branje spodaj nima roka
+    straza.daemon = True
+    straza.start()
+    try:
+        if otrok.stdout.readline().strip() != 'ZACETEK':
+            ubij_skupino()
+            otrok.wait()
+            straza.cancel()
+            return {'napaka': 'otrok ni zacel meritve'}, otrok.returncode or -1
+        zacetek = time.monotonic()
+        rss_max, cpu, cpu_ustaljeno = 0, {}, None
+        while otrok.poll() is None and time.monotonic() - zacetek < sekunde + 0.5:
+            for p, ime in _otroci(otrok.pid).items():
+                if ime.startswith('WebKitWebProces'):
+                    try:
+                        rss, c = _rss_cpu(p)
+                    except (OSError, StopIteration):
+                        continue
+                    rss_max, cpu[p] = max(rss_max, rss), c
+            if cpu_ustaljeno is None and time.monotonic() - zacetek >= USTALITEV:
+                cpu_ustaljeno, cas_ustaljeno = sum(cpu.values()), time.monotonic()
+            if time.monotonic() - zacetek < sekunde:
+                konec_meritve, cpu_konec = time.monotonic(), sum(cpu.values())
+            time.sleep(0.2)
+        vrstica = otrok.stdout.readline()
+        while vrstica and not vrstica.startswith('OKVIRJI '):
+            vrstica = otrok.stdout.readline()
+        otrok.wait()   # omejeno s strazo
+        straza.cancel()
+        # Spletni proces, ki obtici v okvirju (brez popravka), ne konca sam takoj in bi obremenil naslednjo meritev.
+        for p in cpu:
+            try:
+                with open('/proc/%d/comm' % p) as f:
+                    if f.read().startswith('WebKitWebProces'):
+                        os.kill(p, 9)
+            except OSError:
+                pass
+        time.sleep(1)
+        casi = json.loads(vrstica[8:]) if vrstica.startswith('OKVIRJI ') else None
+        izid = {'rss_mb': round(rss_max / 2**20), 'cpu_s': round(sum(cpu.values()), 2)}
+        # Ustaljeni del: zadnjih (sekunde - USTALITEV) s casovnice strani, ki se konca hkrati z meritvijo.
+        okno_ms = 1000 * (sekunde - USTALITEV)
+        casi = [t for t in (casi or []) if t >= casi[-1] - okno_ms] if casi else []
+        intervali = [b - a for a, b in zip(casi, casi[1:])]
+        izid['okvirjev'] = len(intervali)
+        izid['interval_mediana_ms'] = round(statistics.median(intervali), 1) if intervali else None
+        # Ce v ustaljenem delu ni dveh okvirjev, je interval vsaj okno meritve (okvir se ni koncal).
+        izid['interval_max_ms'] = round(max(intervali), 1) if intervali else '>%d' % okno_ms
+        if cpu_ustaljeno is not None:
+            cpu_okno = cpu_konec - cpu_ustaljeno
+            izid['cpu_ustaljeno_pct'] = round(100 * cpu_okno / max(0.001, konec_meritve - cas_ustaljeno))
+            if intervali:
+                izid['cpu_ms_na_okvir'] = round(1000 * cpu_okno / len(intervali), 2)
+        return izid, otrok.returncode
+    except KeyboardInterrupt:
+        ubij_skupino()   # otrok v svoji seji Ctrl+C ne dobi: brez tega osiroti
+        raise
 
 
 def primerjaj(a, b):
@@ -353,7 +379,7 @@ def main():
     a = ap.parse_args()
 
     def url_strani(ime, mapa):
-        return ZUNANJE[ime] if ime in ZUNANJE else 'file://' + os.path.join(mapa, ime + '.html')
+        return ZUNANJE[ime] if ime in ZUNANJE else Path(mapa, ime + '.html').resolve().as_uri()
 
     if a.ukaz == 'strani':
         zapisi_strani(a.mapa)

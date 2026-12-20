@@ -259,6 +259,13 @@
     }
     return false;
   }
+  // Geslo pred gostiteljem (»https://alice:geslo@x:65536/«, »admin:geslo@x:0«): tak vnos ni iskanje (isto core/config._ima_geslo).
+  function imaPoverilnice(q) {
+    var m = /^[a-z][a-z0-9+.-]*:\/\//i.exec(q), gost = (m ? q.slice(m[0].length) : q).split(/[\/?#\s]/)[0];
+    var at = gost.lastIndexOf("@"), upor = gost.slice(0, at);
+    // Samo z geslom (»upor:geslo@«) in brez presledka: »ssh://git@github.com«, »ime@posta.si« in stavki gredo k iskalniku kot prej.
+    return !/\s/.test(q) && at > 0 && at < gost.length - 1 && upor.indexOf(":") >= 0 && (!!m || NE_SPLETNE_SHEME[upor.split(":")[0].toLowerCase()] !== 1);
+  }
   function vNaslov(vnos) {
     var q = (vnos || "").trim();
     if (!q) return "";
@@ -268,6 +275,7 @@
       return (lokalniGostitelj(q) ? "http://" : "https://") + q;   // privzeto https; http samo dokazljivo lokalno
     }
     if (q.charAt(0) === "?") q = q.slice(1).trim();
+    else if (imaPoverilnice(q)) return "";               // neveljaven naslov z geslom: geslo ne sme k iskalniku
     return (ISKALNIKI[S.iskalnik] || ISKALNIKI.duckduckgo) + encodeURIComponent(q);
   }
 
