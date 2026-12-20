@@ -18,8 +18,8 @@ English: [README.md](README.md) · Spletna stran: [safeer.si](https://safeer.si)
 
 | | |
 |---|---|
-| **Safeer Browser za Linux** | **1.0.148** — oznaka [`v1.0.148`](../../releases/tag/v1.0.148) |
-| **Safeer OS za Linux** (s Safeer Control 2.1.103) | **0.4.108** — ista izdaja |
+| **Safeer Browser za Linux** | **1.0.149** — oznaka [`v1.0.149`](../../releases/tag/v1.0.149) |
+| **Safeer OS za Linux** (s Safeer Control 2.1.103) | **0.4.109** — ista izdaja |
 | Različice v kodi | `packaging/VERSION`, `packaging/VERSION_OS`, `packaging/VERSION_CONTROL` (preveri jih `packaging/check_version.py`) |
 | Kaj je novega | [CHANGELOG.md](CHANGELOG.md) · vse različice: [docs/releases/](docs/releases/) |
 | Prenos | [safeer.si](https://safeer.si/#prenosi) · [GitHub Releases](../../releases/latest) |
@@ -108,13 +108,13 @@ storitev debrid, ki jo nastaviš sam - takrat gresta datoteka NZB in predvajanje
 
 ## Namestitev
 
-[![Izdaja](https://img.shields.io/badge/Release-v1.0.148-2dd4bf?style=flat-square)](../../releases/tag/v1.0.148)
+[![Izdaja](https://img.shields.io/badge/Release-v1.0.149-2dd4bf?style=flat-square)](../../releases/tag/v1.0.149)
 
-Zadnja izdaja: **v1.0.148** — [opombe izdaje in prenosi](../../releases/tag/v1.0.148)
+Zadnja izdaja: **v1.0.149** — [opombe izdaje in prenosi](../../releases/tag/v1.0.149)
 
 ```bash
 # Debian, Ubuntu, Linux Mint
-sudo apt install ./safeer-browser_1.0.148_amd64.deb
+sudo apt install ./safeer-browser_1.0.149_amd64.deb
 ```
 
 
