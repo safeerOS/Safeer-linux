@@ -2792,19 +2792,34 @@ class SafeerOS(Gtk.Application):
             # Datoteka tega racunalnika (Control jo je prepoznal): z diska, pri isti sekundi.
             return self._predvajaj_neposredno(GLib.filename_to_uri(lokalna, None), vrsta="video" if video else "medij",
                                              prikazi=video, ime=naslov or os_knjiznica.naslov_datoteke(Path(lokalna)), zacetek=zacetek)
+        vnos = {"id": oznaka, "name": naslov or oznaka, "type": "video" if video else "audio", "mime": str(item.get("mime") or "")}
+
+        def spletni_tok() -> bool:
+            zvok = str(item.get("zvok") or "")
+            if zvok.startswith(("http://", "https://")):
+                vrsta = "tv" if item.get("kanal") else "radio" if item.get("radio") else "video" if video else "medij"
+                return self._predvajaj_neposredno(zvok, vrsta=vrsta, prikazi=video, ime=naslov or zvok, zacetek=zacetek)
+            return False
         if naprava and streznik is None:
             # Datoteka tretje naprave (telefon, drug racunalnik): svoj zeton dobimo kot pri Datotekah (files.list z mapo).
-            r = _control_naprave("Datoteke", naprava, link_predvajanje.mapa_datoteke(oznaka))
-            streznik = r.get("server") if r.get("ok") and isinstance(r.get("server"), dict) else None
-            kljuc = str(r.get("kljuc") or kljuc)
+            # Klic caka na napravo (do 15 s, prek D-Bus do 60 s): v niti, sicer namizje in okna ta cas ne odgovarjajo.
+            def poisci() -> None:
+                try:
+                    r = _control_naprave("Datoteke", naprava, link_predvajanje.mapa_datoteke(oznaka))
+                except Exception as e:  # noqa: BLE001 - nit ne sme umreti tiho, ostane spletni tok
+                    print("[SafeerOS] ponudba:", e)
+                    r = {}
+                s = r.get("server") if r.get("ok") and isinstance(r.get("server"), dict) else None
+                if s is None:
+                    GLib.idle_add(lambda: spletni_tok() and False)      # kot prej: brez streznika ostane spletni naslov
+                    return
+                GLib.idle_add(lambda: self._predvajaj_z_naprave(s, str(r.get("kljuc") or kljuc), [vnos], 0, izvor=od_ime,
+                                                                naprava=naprava, zacetek=zacetek) and False)
+            threading.Thread(target=poisci, name="safeer-ponudba-datoteke", daemon=True).start()
+            return True
         if streznik is not None:
-            vnos = {"id": oznaka, "name": naslov or oznaka, "type": "video" if video else "audio", "mime": str(item.get("mime") or "")}
             return self._predvajaj_z_naprave(streznik, kljuc, [vnos], 0, izvor=od_ime, naprava=naprava or od, zacetek=zacetek)
-        zvok = str(item.get("zvok") or "")
-        if zvok.startswith(("http://", "https://")):
-            vrsta = "tv" if item.get("kanal") else "radio" if item.get("radio") else "video" if video else "medij"
-            return self._predvajaj_neposredno(zvok, vrsta=vrsta, prikazi=video, ime=naslov or zvok, zacetek=zacetek)
-        return False
+        return spletni_tok()
 
     def _odpri_razdelek(self, razdelek: str) -> bool:
         """Iz delovne povrsine: odpre glavno okno Safeer OS na razdelku (npr. naprave). Medijski center (»media«,

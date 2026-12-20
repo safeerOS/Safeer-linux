@@ -12,7 +12,8 @@ name: Podpis izdaje
 #  - brez checkouta in brez akcij tretjih (samo gh in openssl tekaca): v poslu s kljucem ne tece koda iz repozitorija;
 #  - kljuc samo v zacasni datoteki 600, izbrisan v trap; pred podpisom preverimo, da je to pravi kljuc (odtis javnega dela);
 #  - izrazi ${{ }} gredo v ukaze samo prek env (oznaka se preveri z vzorcem), nikoli neposredno v lupino;
-#  - podpise se samo, ce SHA256SUMS natanko pokrije VSA sredstva .deb/.apk izdaje in se vse vsote ujemajo.
+#  - podpise se samo, ce SHA256SUMS natanko pokrije VSE pakete (.deb .flatpak .apk .exe .AppImage) in se vsote ujemajo;
+#  - ze veljaven SHA256SUMS.sig se ne nalozi znova: gh release upload --clobber za hip zbriše objavljen podpis.
 on:
   release:
     types: [published]
@@ -110,4 +111,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release upload "$OZNAKA" "$IZDAJA/SHA256SUMS.sig" --clobber
+          # --clobber za hip zbriše ze objavljen podpis (Lina vmes vidi nepodpisano izdajo).
+          # Ce obstojeci podpis preveri natanko te bajte SHA256SUMS, ga pustimo.
+          mkdir -p "$RUNNER_TEMP/star-sig"
+          if gh release download "$OZNAKA" --dir "$RUNNER_TEMP/star-sig" --pattern SHA256SUMS.sig \
+             && [ -s "$RUNNER_TEMP/star-sig/SHA256SUMS.sig" ] \
+             && [ "$(stat -c %s "$RUNNER_TEMP/star-sig/SHA256SUMS.sig")" = 64 ] \
+             && openssl pkeyutl -verify -rawin -pubin -inkey "$RUNNER_TEMP/javni.pem" \
+                  -in "$IZDAJA/SHA256SUMS" -sigfile "$RUNNER_TEMP/star-sig/SHA256SUMS.sig"; then
+            echo "podpis ze velja, nalaganje preskoceno"
+          else
+            gh release upload "$OZNAKA" "$IZDAJA/SHA256SUMS.sig" --clobber
+          fi

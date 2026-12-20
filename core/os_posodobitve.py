@@ -317,26 +317,75 @@ def nacin_namestitve() -> str:
 NAMESCENA_STANJA = ("ii", "iU", "iF")
 
 
-def namescen_deb(paket: str) -> bool:
-    """Paket je namescen (dpkg »ii«). Datoteka /var/lib/dpkg/info/<paket>.list ostane tudi po odstranitvi (stanje rc/ic,
-    pomocnik 20. 10. 2026: po menjavi aplikacija -> namizje je safeer-os-app.list ostal, 0 B) - zato ne steje.
-    Steje tudi napol namescen paket (»iU« razpakiran, »iF« postinst padel, npr. poln disk): program tece, apt-get install
-    nove razlicice ga popravi (preizkus v vsebniku 20. 12. 2026: iF in iU -> ii). Brez tega bi posodabljalnik ponudil samo
-    spletno stran in uporabnik bi ostal na pokvarjeni namestitvi."""
+def stanje_deb(paket: str) -> str:
+    """Prva dva znaka ${db:Status-Abbrev} ali '' (paketa ni, dpkg-query manjka ali je klic spodletel)."""
     if not shutil.which("dpkg-query"):
-        return False
+        return ""
     try:
         r = subprocess.run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}", paket], capture_output=True, text=True,
                            timeout=10)
     except Exception:  # noqa: BLE001
-        return False
-    return r.returncode == 0 and r.stdout[:2] in NAMESCENA_STANJA
+        return ""
+    if r.returncode != 0:
+        return ""
+    return r.stdout[:2]
+
+
+def namescen_deb(paket: str) -> bool:
+    """Paket je namescen. Datoteka /var/lib/dpkg/info/<paket>.list ostane tudi po odstranitvi (stanje rc/ic,
+    pomocnik 20. 10. 2026: po menjavi aplikacija -> namizje je safeer-os-app.list ostal, 0 B) - zato ne steje.
+    Steje tudi napol namescen paket (»iU« razpakiran, »iF« postinst padel, npr. poln disk): program tece, apt-get install
+    nove razlicice ga popravi (preizkus v vsebniku 20. 12. 2026: iF in iU -> ii). Brez tega bi posodabljalnik ponudil samo
+    spletno stran in uporabnik bi ostal na pokvarjeni namestitvi."""
+    return stanje_deb(paket) in NAMESCENA_STANJA
+
+
+def izberi_paket_os(stanja: Dict[str, str]) -> str:
+    """Kateri paket Safeer OS naj posodobitev namesti: 'safeer-os-app', 'safeer-os' ali ''.
+
+    `stanja` so prva dva znaka ${db:Status-Abbrev}. Ce je namescen samo eden, je to tisti. Ce sta oba:
+    cisto namescen (»ii«) zmaga nad napol namescenim ostankom (»iU«/»iF«) - sicer bi ostanek aplikacije po
+    neuspelem prehodu na namizje naslednjo posodobitev spet preusmeril na deb_app in namizje zamenjal
+    (ista napaka kot 20. 10. 2026, zdaj za iU/iF). Ce sta oba ii ali oba napol, ostane aplikacija (kot prej pri ii+ii).
+    """
+    app = stanja.get("safeer-os-app", "")
+    nam = stanja.get("safeer-os", "")
+    app_ok, nam_ok = app in NAMESCENA_STANJA, nam in NAMESCENA_STANJA
+    if app_ok and nam_ok:
+        # Cisto namizje + napol aplikacija: ostanek neuspele odstranitve, ne nova izbira.
+        if nam == "ii" and app != "ii":
+            return "safeer-os"
+        return "safeer-os-app"
+    if app_ok:
+        return "safeer-os-app"
+    if nam_ok:
+        return "safeer-os"
+    return ""
+
+
+def razlicica_os_iz_dpkg(izpis: str) -> str:
+    """Razlicica paketa, ki ga izberi_paket_os izbere, iz izpisa
+    `dpkg-query -W -f '${Package} ${db:Status-Abbrev} ${Version}\\n'` (oba paketa). Prazno, ce noben ni namescen."""
+    stanja: Dict[str, str] = {}
+    razlicice: Dict[str, str] = {}
+    for vrstica in izpis.splitlines():
+        ime, _, ostalo = vrstica.partition(" ")
+        if ime not in ("safeer-os", "safeer-os-app"):
+            continue
+        stanje, _, verzija = ostalo.partition(" ")
+        stanja[ime] = stanje[:2]
+        if verzija.strip():
+            razlicice[ime] = verzija.strip()
+    izbran = izberi_paket_os(stanja)
+    return razlicice.get(izbran, "") if izbran else ""
 
 
 def je_aplikacija_deb() -> bool:
-    """Ali je namescen paket safeer-os-app (aplikacija v oknu, od 20. 10. 2026) namesto namiznega okolja safeer-os.
-    Posodobitev mora prenesti isti paket - namizno okolje bi aplikacijo zamenjalo z namizjem (in obratno)."""
-    return namescen_deb("safeer-os-app")
+    """Ali posodobitev prenese safeer-os-app (aplikacija v oknu) namesto namiznega okolja safeer-os.
+    Posodobitev mora prenesti isti paket - namizno okolje bi aplikacijo zamenjalo z namizjem (in obratno).
+    Napol namescen ostanek drugega paketa pri tem ne steje (izberi_paket_os)."""
+    return izberi_paket_os({"safeer-os": stanje_deb("safeer-os"),
+                            "safeer-os-app": stanje_deb("safeer-os-app")}) == "safeer-os-app"
 
 
 def gostitelj_ima_deb() -> bool:

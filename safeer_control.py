@@ -1845,6 +1845,8 @@ class SafeerControl(_OSNOVA):
       <method name="PosljiStanje"><arg type="s" name="id" direction="in"/><arg type="s" name="json" direction="out"/></method>
       <method name="Besedilo"><arg type="s" name="naprava" direction="in"/><arg type="s" name="besedilo" direction="in"/><arg type="s" name="json" direction="out"/></method>
       <method name="Internet"><arg type="s" name="ukaz" direction="in"/><arg type="s" name="parametri" direction="in"/><arg type="s" name="json" direction="out"/></method>
+      <method name="Teamwork"><arg type="s" name="podatki" direction="in"/><arg type="s" name="json" direction="out"/></method>
+      <method name="TeamworkStanje"><arg type="s" name="json" direction="out"/></method>
     </interface></node>"""
 
     def _izvozi_naprave(self) -> None:
@@ -3052,15 +3054,16 @@ class SafeerControl(_OSNOVA):
         r = {"safeer-control": APP_VERSION} if APP_VERSION else {}
         try:
             # Namizno okolje (safeer-os) ali aplikacija (safeer-os-app, od 20. 10. 2026): ista razlicica Safeer OS, paket za
-            # posodobitev izbere os_posodobitve (aplikacija dobi "deb_app"). Namescen je kvecjemu eden.
+            # posodobitev izbere os_posodobitve (aplikacija dobi "deb_app"). Ime paketa je v izpisu, da razlicica in
+            # izbrani paket ne razideta, ko sta oba v stanju i* (napol namescen ostanek ne preglasi cistega ii).
             from core import root_ukaz
-            ukaz = root_ukaz.sistemski_ukaz(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"])
+            ukaz = root_ukaz.sistemski_ukaz([
+                "dpkg-query", "-W", "-f=${Package} ${db:Status-Abbrev} ${Version}\n",
+                "safeer-os", "safeer-os-app"])
             izpis = subprocess.run(ukaz, capture_output=True, text=True, timeout=10).stdout if ukaz else ""
-            for vrstica in izpis.splitlines():
-                stanje, _, v = vrstica.partition(" ")
-                if stanje[:2] in os_posodobitve.NAMESCENA_STANJA and v.strip():   # tudi napol namescen: posodobitev ga popravi
-                    r["safeer-os"] = v.strip()
-                    break
+            razlicica = os_posodobitve.razlicica_os_iz_dpkg(izpis)
+            if razlicica:
+                r["safeer-os"] = razlicica
         except Exception:
             pass
         return r

@@ -207,10 +207,52 @@ class Razlicice(unittest.TestCase):
                 self.assertIn("${db:Status-Abbrev}", tek.call_args[0][0])
 
     def test_control_steje_napol_namescen_safeer_os(self):
-        vir = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "safeer_control.py"),
-                   encoding="utf-8").read()
-        self.assertIn("stanje[:2] in os_posodobitve.NAMESCENA_STANJA", vir)
+        pot = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "safeer_control.py")
+        with open(pot, encoding="utf-8") as f:
+            vir = f.read()
+        self.assertIn("os_posodobitve.razlicica_os_iz_dpkg", vir)
+        self.assertIn("${Package} ${db:Status-Abbrev} ${Version}", vir)
         self.assertNotIn('stanje.startswith("ii")', vir)
+
+    def test_napol_ostanek_ne_zamenja_cistega_paketa(self):
+        """Cist ii + napol iU/iF drugega paketa: posodobitev ostane na cistem. Oba ii ali oba napol: aplikacija.
+        Brez tega bi iF ostanek safeer-os-app (neuspel prehod na namizje) spet namestil aplikacijo."""
+        primeri = (
+            ({"safeer-os": "ii", "safeer-os-app": "iF"}, "safeer-os"),
+            ({"safeer-os": "ii", "safeer-os-app": "iU"}, "safeer-os"),
+            ({"safeer-os": "iF", "safeer-os-app": "ii"}, "safeer-os-app"),
+            ({"safeer-os": "iU", "safeer-os-app": "ii"}, "safeer-os-app"),
+            ({"safeer-os": "ii", "safeer-os-app": "ii"}, "safeer-os-app"),
+            ({"safeer-os": "iF", "safeer-os-app": "iU"}, "safeer-os-app"),
+            ({"safeer-os": "ii", "safeer-os-app": "rc"}, "safeer-os"),
+            ({"safeer-os": "rc", "safeer-os-app": "iF"}, "safeer-os-app"),
+            ({"safeer-os": "iH", "safeer-os-app": "un"}, ""),
+            ({}, ""),
+        )
+        for stanja, pricakovano in primeri:
+            with self.subTest(stanja):
+                self.assertEqual(op.izberi_paket_os(stanja), pricakovano)
+
+    def test_razlicica_in_paket_se_ujemata(self):
+        """Pladenj ne sme javiti razlicice namizja, ce se namesti aplikacija (in obratno)."""
+        izpis = "safeer-os ii  0.4.85\nsafeer-os-app iF  0.4.90\n"
+        self.assertEqual(op.razlicica_os_iz_dpkg(izpis), "0.4.85")
+        izpis = "safeer-os iF  0.4.85\nsafeer-os-app ii  0.4.90\n"
+        self.assertEqual(op.razlicica_os_iz_dpkg(izpis), "0.4.90")
+        self.assertEqual(op.razlicica_os_iz_dpkg("safeer-os iH  0.4.1\nsafeer-os-app rc  0.4.2\n"), "")
+        self.assertEqual(op.razlicica_os_iz_dpkg("safeer-os-app iU  1:0.4.90-1\n"), "1:0.4.90-1")
+
+    def test_je_aplikacija_cisto_namizje_ostane_namizje(self):
+        def dpkg(stanja):
+            def tek(ukaz, **_k):
+                return mock.Mock(returncode=0, stdout=stanja.get(ukaz[-1], "un "))
+            return tek
+        with mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os": "ii ", "safeer-os-app": "iF "})):
+            self.assertFalse(op.je_aplikacija_deb())
+        with mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os": "iF ", "safeer-os-app": "ii "})):
+            self.assertTrue(op.je_aplikacija_deb())
 
     def test_skupni_webkit_v_istem_apt_get(self):
         """safeer-os in safeer-browser (.deb) zahtevata safeer-webkit iz iste izdaje (od 19. 10. 2026): program ga prenese

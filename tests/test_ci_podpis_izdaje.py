@@ -89,5 +89,89 @@ class VsotePokrijejoPakete(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
 
 
+class NalaganjeNePobriseVeljavnegaPodpisa(unittest.TestCase):
+    """gh release upload --clobber za hip zbriše ze objavljen SHA256SUMS.sig. Ce podpis ze velja, korak ne nalaga."""
+
+    def setUp(self):
+        with open(POT, encoding="utf-8") as f:
+            koraki = yaml.safe_load(f)["jobs"]["podpis"]["steps"]
+        self.ukaz = [k for k in koraki if k.get("name") == "Nalaganje SHA256SUMS.sig"][0]["run"]
+        if not shutil.which("bash"):
+            self.skipTest("ni bash")
+
+    def _pozeni(self, obstojeci, veljaven, dolzina=64):
+        with tempfile.TemporaryDirectory() as root:
+            bin_dir = os.path.join(root, "bin")
+            os.mkdir(bin_dir)
+            log = os.path.join(root, "klici.log")
+            gh = os.path.join(bin_dir, "gh")
+            with open(gh, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/bin/sh\n"
+                    "printf '%s\\n' \"$*\" >> \"$KLICI\"\n"
+                    "if [ \"$1 $2\" = \"release download\" ]; then\n"
+                    "  if [ \"$OBSTOJECI\" = 1 ]; then\n"
+                    "    : > \"$RUNNER_TEMP/star-sig/SHA256SUMS.sig\"\n"
+                    "    i=0\n"
+                    "    while [ \"$i\" -lt \"$DOLZINA\" ]; do printf x >> \"$RUNNER_TEMP/star-sig/SHA256SUMS.sig\"; i=$((i+1)); done\n"
+                    "    exit 0\n"
+                    "  fi\n"
+                    "  exit 1\n"
+                    "fi\n"
+                    "if [ \"$1 $2\" = \"release upload\" ]; then exit 0; fi\n"
+                    "exit 1\n"
+                )
+            openssl = os.path.join(bin_dir, "openssl")
+            with open(openssl, "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/bin/sh\n"
+                    "printf '%s\\n' \"$*\" >> \"$KLICI\"\n"
+                    "if [ \"$VELJAVEN\" = 1 ]; then exit 0; fi\n"
+                    "exit 1\n"
+                )
+            os.chmod(gh, 0o755)
+            os.chmod(openssl, 0o755)
+            izdaja = os.path.join(root, "izdaja")
+            os.mkdir(izdaja)
+            with open(os.path.join(izdaja, "SHA256SUMS"), "w", encoding="utf-8") as f:
+                f.write("vsota\n")
+            with open(os.path.join(izdaja, "SHA256SUMS.sig"), "wb") as f:
+                f.write(b"N" * 64)
+            runner = os.path.join(root, "runner")
+            os.mkdir(runner)
+            with open(os.path.join(runner, "javni.pem"), "w", encoding="utf-8") as f:
+                f.write("pem\n")
+            r = subprocess.run(
+                ["bash", "-c", self.ukaz],
+                env={
+                    "PATH": bin_dir + os.pathsep + "/usr/bin:/bin",
+                    "KLICI": log,
+                    "OBSTOJECI": "1" if obstojeci else "0",
+                    "VELJAVEN": "1" if veljaven else "0",
+                    "DOLZINA": str(dolzina),
+                    "RUNNER_TEMP": runner,
+                    "OZNAKA": "v1.0.147",
+                    "IZDAJA": izdaja,
+                },
+                capture_output=True, text=True, timeout=30)
+            with open(log, encoding="utf-8") as f:
+                klici = f.read()
+            return r, klici
+
+    def test_veljaven_podpis_se_ne_naloze_znova(self):
+        r, klici = self._pozeni(obstojeci=True, veljaven=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("podpis ze velja", r.stdout)
+        self.assertNotIn("release upload", klici)
+
+    def test_neveljaven_ali_manjkajoc_podpis_se_nadomesti(self):
+        for obstojeci, veljaven, dolzina in ((False, False, 64), (True, False, 64), (True, True, 3)):
+            with self.subTest(obstojeci=obstojeci, veljaven=veljaven, dolzina=dolzina):
+                r, klici = self._pozeni(obstojeci, veljaven, dolzina)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr + klici)
+                self.assertIn("release upload v1.0.147", klici)
+                self.assertIn("--clobber", klici)
+
+
 if __name__ == "__main__":
     unittest.main()
