@@ -35,7 +35,7 @@ Okno {
     ColumnLayout {
         anchors.fill: parent; spacing: 8
         Text { text: koren.t("lastnosti"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
-        Text { objectName: "lastnostiIme"; text: okno.l.ime || ""; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
+        Text { objectName: "lastnostiIme"; text: okno.l.ime || ""; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
                color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
         GridLayout {
             Layout.fillWidth: true; columns: 2; columnSpacing: 14; rowSpacing: 6
@@ -47,7 +47,7 @@ Okno {
                     required property int index
                     Layout.row: Math.floor(index / 2); Layout.column: index % 2
                     Layout.fillWidth: index % 2 === 1; Layout.alignment: Qt.AlignTop
-                    text: modelData; wrapMode: Text.WrapAnywhere
+                    text: modelData; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
                     color: index % 2 ? koren.paleta.besedilo : koren.paleta.medlo; font.pixelSize: koren.px(12)
                 }
             }

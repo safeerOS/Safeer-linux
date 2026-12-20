@@ -30,13 +30,13 @@ ComboBox {
         leftPadding: 12; spacing: 8
         Rectangle { width: 7; height: 7; radius: 4; anchors.verticalCenter: parent.verticalCenter
                     color: izbira.currentIndex > 0 ? koren.paleta.poudarek : koren.paleta.medlo }
-        Text { text: izbira.displayText; color: koren.paleta.besedilo; font: izbira.font; elide: Text.ElideRight
+        Text { text: izbira.displayText; textFormat: Text.PlainText; color: koren.paleta.besedilo; font: izbira.font; elide: Text.ElideRight
                width: izbira.width - 50; anchors.verticalCenter: parent.verticalCenter }
     }
     indicator: Text { text: "▾"; color: koren.paleta.medlo; x: izbira.width - 22; anchors.verticalCenter: parent.verticalCenter }
     delegate: ItemDelegate {
         width: izbira.width
-        contentItem: Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideRight }
+        contentItem: Text { text: modelData.ime; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideRight }
         background: Rectangle { radius: 8; color: parent.highlighted ? koren.poudarekA(0.22) : "transparent" }
         highlighted: izbira.highlightedIndex === index
     }

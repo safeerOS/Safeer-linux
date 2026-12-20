@@ -108,7 +108,17 @@ class IzborUsenet(unittest.TestCase):
         narisiDebrid(true);
         izpisi(function () { return [moznosti().map(function (o) { return o[0]; }), $("mediaDebrid").value]; });
         """)
-        self.assertEqual(izid, [["usenet", "nastavitve"], "usenet"])
+        self.assertEqual(izid, [["usenet", "brez", "nastavitve"], "usenet"])
+
+    def test_sam_usenet_ki_ni_izbran_kaze_brez(self):
+        """Pregled 20. 12. 2026: brez moznosti »brez« je izbirnik pri izklopljenem Usenetu kazal »⚡ Usenet«."""
+        izid = self._node(r"""
+        debridStanje = { storitve: [], aktivna: "", usenet_lastni: true, usenet_izbran: false };
+        unp.stanje = { vpisan: true };
+        narisiDebrid(true);
+        izpisi(function () { return [moznosti().map(function (o) { return o[0]; }), $("mediaDebrid").value]; });
+        """)
+        self.assertEqual(izid, [["usenet", "brez", "nastavitve"], "brez"])
 
     def test_usenet_filtrira_ne_odpre_virov(self):
         izid = self._node(r"""
@@ -168,7 +178,7 @@ class IzborUsenet(unittest.TestCase):
         izpisi(function () { return [prej, moznosti().map(function (o) { return o[0]; }),
                                      klici.map(function (k) { return k[0]; })]; });
         """)
-        self.assertEqual(izid[0], ["usenet", "nastavitve"])
+        self.assertEqual(izid[0], ["usenet", "brez", "nastavitve"])
         self.assertEqual(izid[1], ["", "dodaj_usenet", "nastavitve"])
         self.assertEqual(izid[2], ["mediaDebrid"])
 

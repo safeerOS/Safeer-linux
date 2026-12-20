@@ -1387,7 +1387,7 @@
                                           opis: { naslov: v.ime, vrsta: v.vrsta, pot: v.pot } });
     ovoj.appendChild(b);
     var odstrani = el("button", "media-kartica-odstrani", svg("x"));
-    odstrani.type = "button"; odstrani.title = t("odstrani");
+    odstrani.type = "button"; odstrani.title = t("odstrani"); odstrani.setAttribute("aria-label", t("odstrani"));
     odstrani.addEventListener("click", function () {
       klic("odstraniLokalniMedij", [v.pot]).then(function (ok) { if (ok) naloziMedije(); });
     });
@@ -1415,7 +1415,7 @@
                                           opis: { naslov: v.ime, vrsta: v.vrsta, pot: v.pot } });
     ovoj.appendChild(b);
     var odstrani = el("button", "media-kartica-odstrani", svg("x"));
-    odstrani.type = "button"; odstrani.title = t("odstrani");
+    odstrani.type = "button"; odstrani.title = t("odstrani"); odstrani.setAttribute("aria-label", t("odstrani"));
     odstrani.addEventListener("click", function () {
       klic("odstraniLokalniMedij", [v.pot]).then(function (ok) { if (ok) naloziMedije(); });
     });
@@ -1467,7 +1467,7 @@
     poveziMeniKartice(b, { kljuc: "tok:" + v.url, naslov: v.ime, ogledljivo: false, opis: { naslov: v.ime, vrsta: v.vrsta } });
     ovoj.appendChild(b);
     var odstrani = el("button", "media-tok-odstrani", svg("x"));
-    odstrani.type = "button"; odstrani.title = t("odstrani");
+    odstrani.type = "button"; odstrani.title = t("odstrani"); odstrani.setAttribute("aria-label", t("odstrani"));
     odstrani.addEventListener("click", function () {
       klic("odstraniMedijskiTok", [v.url]).then(function (ok) { if (ok) naloziMedije(); });
     });
@@ -1753,15 +1753,16 @@
   // Plakat z naslovom http:// (vir brez TLS, npr. goli IP): CSP strani dovoli samo https/file/data, zato sliko prenese
   // Safeer OS (core/plakati_predpomnilnik.py) in stran dobi pot do datoteke. Najvec 4 hkratni prenosi.
   var PLAKATI = { vrsta: [], teko: 0 };
+  // Svoja funkcija za vsak vnos: skupni `var p` v zanki je vsem odgovorom dal zadnjo sliko (CodeRabbit 20. 12. 2026).
+  function plakatPrenesi(p) {
+    klic("mediaPlakat", [p.url]).then(function (r) { return r; }, function () { return null; }).then(function (r) {
+      PLAKATI.teko--;
+      if (r && r.pot) p.img.src = "file://" + encodeURI(r.pot); else if (p.img.onerror) p.img.onerror();
+      plakatNaprej();
+    });
+  }
   function plakatNaprej() {
-    while (PLAKATI.teko < 4 && PLAKATI.vrsta.length) {
-      var p = PLAKATI.vrsta.shift(); PLAKATI.teko++;
-      klic("mediaPlakat", [p.url]).then(function (r) { return r; }, function () { return null; }).then(function (r) {
-        PLAKATI.teko--;
-        if (r && r.pot) p.img.src = "file://" + encodeURI(r.pot); else if (p.img.onerror) p.img.onerror();
-        plakatNaprej();
-      });
-    }
+    while (PLAKATI.teko < 4 && PLAKATI.vrsta.length) { PLAKATI.teko++; plakatPrenesi(PLAKATI.vrsta.shift()); }
   }
   // Premik v globino (core/globina.py): ozadje (backdrop, ne plakat z napisi) razdeljeno na plasti po globini, ki se
   // pocasi premikajo z razlicno hitrostjo. Brez modela ali ob napaki ostane mirna slika. Gibanje samo ob
@@ -2409,8 +2410,9 @@
   }
   function odpriZapisek(id) {
     shraniZapisekZdaj();          // A5: zadnji znaki prejsnjega zapiska se ne izgubijo z menjavo
+    var zahteva = (Z.odpriZahteva = (Z.odpriZahteva || 0) + 1);
     klic("zapisekDobi", [id]).then(function (z) {
-      if (!z) return;
+      if (!z || zahteva !== Z.odpriZahteva) return;      // zapoznel odgovor ne prepise pozneje izbranega zapiska
       Z.aktivni = z;
       $("zapisekUrejevalnik").hidden = false;
       $("zapisekNaslov").value = z.naslov || "";
@@ -2506,12 +2508,14 @@
       rezultati[0].filter(function (z) { return !Z.aktivni || z.id !== Z.aktivni.id; }).slice(0, 5)
         .forEach(function (z) { predlogi.push({ ime: z.naslov, cilj: "safeer:zapisek:" + z.id, vrsta: t("zapiski") }); });
       rezultati[1].filter(function (d) { return !d.mapa; }).slice(0, 6)
-        .forEach(function (d) { predlogi.push({ ime: d.ime, cilj: "safeer:datoteka:" + d.pot, vrsta: t("datoteke") }); });
+        .forEach(function (d) { predlogi.push({ ime: d.ime, cilj: "safeer:datoteka:" + kodirajPotOmembe(d.pot), vrsta: t("datoteke") }); });
       if (zahteva !== Z.omembeZahteva) return;
       var videni = {}; Z.omembe = predlogi.filter(function (p) { if (videni[p.cilj]) return false; videni[p.cilj] = true; return true; }).slice(0, 12);
       Z.izbranaOmemba = 0; narisiOmembe();
     });
   }
+  // odpriCiljZapiska cilj dekodira: z golim »%« se je datoteka »a%20b.txt« odprla kot »a b.txt«.
+  function kodirajPotOmembe(pot) { return String(pot).replace(/%/g, "%25"); }
   function narisiOmembe() {
     var okno = $("zapisekOmembeOkno"); okno.innerHTML = "";
     Z.omembe.forEach(function (p, i) {
@@ -2807,6 +2811,7 @@
   }
   function prikaziIskanjeDatotek(niz, znani) {
     S.datotekeIskanje = String(niz || "").trim();
+    var zahteva = (S.datotekeZahteva = (S.datotekeZahteva || 0) + 1);
     S.pot = ""; S.datPogled = "iskanje";
     spremljajDatoteke();
     narisiMape();
@@ -2823,10 +2828,13 @@
       return;
     }
     v.appendChild(el("div", "prazno", ubezi(t("iscem"))));
+    // Odgovor velja samo za iskanje, ki ga je sprozilo (niz in stevec): zapoznel ni zadetek novejsega iskanja.
+    var iskano = S.datotekeIskanje;
+    function zastarelo() { return zahteva !== S.datotekeZahteva || S.datotekeIskanje !== iskano || $("datotekeIskanje").value.trim() !== iskano; }
     klic("isciDatoteke", [S.datotekeIskanje, 200]).then(function (seznam) {
-      if ($("datotekeIskanje").value.trim() !== S.datotekeIskanje) return;
-      prikaziIskanjeDatotek(S.datotekeIskanje, seznam || []);
-    }, function () { v.innerHTML = ""; v.appendChild(el("div", "prazno", ubezi(t("niZadetkov")))); });
+      if (zastarelo()) return;
+      prikaziIskanjeDatotek(iskano, seznam || []);
+    }, function () { if (zastarelo()) return; v.innerHTML = ""; v.appendChild(el("div", "prazno", ubezi(t("niZadetkov")))); });
   }
   // tiho = mapa se je spremenila zunaj Safeer OS: preberemo jo znova, drsnik in fokus ostaneta; brez spremembe nic.
   function odpriMapo(pot, tiho) {
@@ -3787,7 +3795,7 @@
     var d = drsnik(kljuc, utisan ? "utisan" : ikona, Math.min(100, vrednost), function (v) { zvokDotik = Date.now(); naGlasnost(v); });
     d.querySelector("input").addEventListener("input", function () { zvokDotik = Date.now(); });
     var u = el("button", "gumb-utisaj" + (utisan ? " utisan" : ""), svg(utisan ? "utisan" : "zvok"));
-    u.title = t("utisaj");
+    u.title = t("utisaj"); u.setAttribute("aria-label", t("utisaj"));
     u.addEventListener("click", function () { zvokDotik = 0; naUtisaj(!utisan); });
     ovoj.appendChild(d);
     ovoj.appendChild(u);
@@ -3882,7 +3890,7 @@
         zam = setTimeout(function () { klic("zvokGlasnostPrograma", [pr.id, parseInt(r.value, 10)]); }, 120);
       });
       var u = el("button", "gumb-utisaj" + (pr.utisan ? " utisan" : ""), svg(pr.utisan ? "utisan" : "zvok"));
-      u.title = t("utisaj");
+      u.title = t("utisaj"); u.setAttribute("aria-label", t("utisaj"));
       u.addEventListener("click", function () { klic("zvokUtisajProgram", [pr.id, !pr.utisan]).then(nalozZvok); });
       var s = el("select");
       s.title = t("zvokIzhodPrograma");
@@ -6274,7 +6282,8 @@
     z.forEach(function (x) { izbira.add(new Option(oznaka + " " + x.ime, x.id)); });
     if (lastni) izbira.add(new Option(oznaka + " Usenet", "usenet"));
     if (lastni && z.length) izbira.add(new Option(oznaka + " " + t("debridVsiViri"), "vsi"));
-    if (z.length) izbira.add(new Option(t("debridBrez"), "brez"));
+    // Tudi pri samem ponudniku Usenet: jedro pozna izbiro »brez«, brez moznosti je izbirnik kazal vklopljen Usenet.
+    if (z.length || lastni) izbira.add(new Option(t("debridBrez"), "brez"));
     if (!lastni) izbira.add(new Option(t("dodajPonudnikaUsenet"), "dodaj_usenet"));
     izbira.add(new Option(t("debridNastavitve"), "nastavitve"));
     izbira.value = lastni && s.usenet_izbran ? (s.aktivna && z.length ? "vsi" : "usenet")
@@ -7897,9 +7906,10 @@
     return true;
   }
   function nadaljujPodobni(samodejno) {
-    var zeton = kat.vrstaZeton;
+    var zeton = kat.vrstaZeton, vrsta = kat.vrsta;
     klic("mediaNazadnje", ["naslednji"]).then(function (r) { return r; }, function () { return null; }).then(function (r) {
-      if (zeton !== kat.vrstaZeton) return;              // uporabnik je medtem izbral drugo vsebino
+      // uporabnik je medtem izbral drugo vsebino ali ustavil predvajanje (Ustavi in film zamenjata kat.vrsta brez zetona)
+      if (zeton !== kat.vrstaZeton || vrsta !== kat.vrsta) return;
       if (r && r.vnosi && r.vnosi.length && zacniSeznam(r, 0, true)) return;
       // Ni podobnega seznama (npr. en sam seznam): kot doslej znova od zacetka; brez sporocila uporabniku.
       kat.vrstaSpremenjena = true;
@@ -8047,7 +8057,7 @@
   // ozjem krogu, ki oglasajo media.play (core/predvajaj_na_tv). Odgovor TV je samo besedilo (textContent), nikoli dejanje.
   var PNT = { naprave: [], cas: 0, nalagam: false, cakajo: [] };
   function naloziNapraveZaPredvajanje(ob) {
-    if (ob && PNT.cakajo.length < 4) PNT.cakajo.push(ob);
+    if (ob && PNT.cakajo.length < 500) PNT.cakajo.push(ob);    // vsak gumb epizode v sezoni (prej 4: ostali so ostali skriti)
     if (PNT.nalagam || Date.now() - PNT.cas < 30000) { if (!PNT.nalagam) PNT.cakajo = []; return; }
     PNT.nalagam = true;
     var konec = function (seznam) {
@@ -9417,7 +9427,7 @@ function narisiKatViri() {
         };
         row.appendChild(odpri);
       }
-      var refresh = el("button", "gumb-ikona", svg("ponovno")); refresh.type = "button"; refresh.title = t("katOsvezi");
+      var refresh = el("button", "gumb-ikona", svg("ponovno")); refresh.type = "button"; refresh.title = t("katOsvezi"); refresh.setAttribute("aria-label", t("katOsvezi"));
       refresh.onclick = function () {
         $("katVirSporocilo").textContent = t("katOsvezi") + " …";
         klic("mediaOsveziVir", [source.id]).then(function (r) {
@@ -9435,15 +9445,15 @@ function narisiKatViri() {
         plugins.onclick = function () { odpriJellyfin(source); };
         row.appendChild(plugins);
       }
-      var remove = el("button", "gumb-ikona", svg("x")); remove.type = "button"; remove.title = t("odstrani");
+      var remove = el("button", "gumb-ikona", svg("x")); remove.type = "button"; remove.title = t("odstrani"); remove.setAttribute("aria-label", t("odstrani"));
       // Vir, ki je enak na vseh napravah v Safeer Linku, se izbriše povsod: prvi klik vpraša (brez sistemskega okna).
       var povsod = (source.ponudnik === "stremio" && source.zaseben === false && !source.skriven && !source.nezavarovan) ||
         (source.vrsta !== "streznik" && source.tip !== "predvajalni_vir" && (!!source.link_tip || (source.stevilo || 0) > 0)), potrjeno = false;
       remove.onclick = function () {
-        if (povsod && !potrjeno) { potrjeno = true; remove.classList.add("potrdi"); remove.textContent = t("virOdstraniPovsod"); return; }
+        if (povsod && !potrjeno) { potrjeno = true; remove.classList.add("potrdi"); remove.textContent = t("virOdstraniPovsod"); remove.setAttribute("aria-label", t("virOdstraniPovsod")); return; }
         klic("mediaOdstraniVir", [source.id]).then(function () { naloziKatViri(); naloziKatalog(); });
       };
-      row.onmouseleave = function () { if (potrjeno) { potrjeno = false; remove.classList.remove("potrdi"); remove.innerHTML = svg("x"); } };
+      row.onmouseleave = function () { if (potrjeno) { potrjeno = false; remove.classList.remove("potrdi"); remove.innerHTML = svg("x"); remove.setAttribute("aria-label", t("odstrani")); } };
       row.appendChild(remove);
       cilj.appendChild(row);
       if (plosca) cilj.appendChild(plosca);
@@ -11410,9 +11420,18 @@ function narisiKatViri() {
       if (prilogePrevelike("odgovor")) { obvesti(t("priloge_prevelike")); return; }
       var gumbP = $("sporocilaVnos").querySelector('button[type="submit"]'); gumbP.disabled = true;
       klic("sporocilaPoslji", [p.kanal_id, p.id, besedilo, priloge]).then(function (r) {
-        $("sporocilaBesedilo").value = ""; S.priloge.odgovor = []; narisiPriloge("odgovor"); posodobiPoslji();
-        // Ista oseba (z id): pano, povezani viri in izbira kanala ostanejo (prej je bila oseba samo ime iz naslova).
-        odpriPogovor(S.sporocilaOseba && S.sporocilaAktivni === p ? S.sporocilaOseba : { ime: $("sporocilaNaslov").textContent }, p);
+        // Vnos pocistimo in pogovor odpremo samo, ce je se odprt isti pogovor (id in kanal; predmet zamenja ze osvezitev):
+        // odgovor pogovora A ne sme izbrisati osnutka v B in ne odpreti A (CodeRabbit 20. 12. 2026).
+        var a = S.sporocilaAktivni;
+        if (a && a.id === p.id && a.kanal_id === p.kanal_id) {
+          $("sporocilaBesedilo").value = ""; S.priloge.odgovor = []; narisiPriloge("odgovor"); posodobiPoslji();
+          // Ista oseba (z id): pano, povezani viri in izbira kanala ostanejo (prej je bila oseba samo ime iz naslova).
+          odpriPogovor(S.sporocilaOseba && S.sporocilaAktivni === p ? S.sporocilaOseba : { ime: $("sporocilaNaslov").textContent }, p);
+        } else {
+          // Poslano besedilo, ki je ostalo v vnosu drugega pogovora, ni njegov osnutek; kar je uporabnik spremenil, ostane.
+          if ($("sporocilaBesedilo").value.trim() === besedilo) $("sporocilaBesedilo").value = "";
+          posodobiPoslji();
+        }
         naloziSporocila();          // seznam pokaze zadnje sporocilo takoj, ne sele ob naslednji osvezitvi
         if (r && r.caka) obvesti(t(p.kanal_id === "safeer-link" ? "klepetCaka" : "sporCakaObvestilo"));
       }).catch(function (e) { posodobiPoslji(); obvesti(napakaSporocil(e)); });

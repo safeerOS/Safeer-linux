@@ -9,7 +9,7 @@ MenuItem {
     height: visible ? implicitHeight : 0
     contentItem: Text {
         text: vnos.text; color: vnos.enabled ? koren.paleta.besedilo : koren.paleta.medlo
-        font.pixelSize: koren.px(13); leftPadding: 6; rightPadding: vnos.checkable ? koren.px(22) : 0
+        font.pixelSize: koren.px(13); leftPadding: 6; rightPadding: vnos.checkable || !!vnos.subMenu ? koren.px(22) : 0
         elide: vnos.prelomi ? Text.ElideNone : Text.ElideRight; wrapMode: vnos.prelomi ? Text.WordWrap : Text.NoWrap
     }
     // Vnos z izbiro (npr. »Zlozena iskalna lupa«): kljukica desno v barvi palete. Privzeti indikator sloga Basic je bil

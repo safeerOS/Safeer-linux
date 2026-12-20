@@ -210,7 +210,8 @@
     var el = document.activeElement;
     if (el && el.type === "range" && (smer === "levo" || smer === "desno") && el.stepUp && el.stepDown) {
       var prej = el.value;
-      if (smer === "desno") el.stepUp(); else el.stepDown();
+      // Drsnik brez koraka (step="any") vrze InvalidStateError: izjema ne sme ustaviti branja ploska.
+      try { if (smer === "desno") el.stepUp(); else el.stepDown(); } catch (e) { premakni(smer); return; }
       if (el.value !== prej) {
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));

@@ -9,17 +9,20 @@ Okno {
     objectName: "oknoSpletna"
     property string napaka: ""
     property bool dela: false
+    property int odprtje: 0          // odgovor prejsnjega odprtja ne spreminja novega obrazca
     signal dodano(var r)
 
     function odpri() {
-        ime.text = ""; naslov.text = ""; napaka = ""; dela = false
+        ime.text = ""; naslov.text = ""; napaka = ""; dela = false; odprtje++
         open()
         naslov.forceActiveFocus()
     }
     function potrdi() {
         if (dela || naslov.text.trim() === "") return
         dela = true
+        var st = odprtje
         koren.klic("spletnaDodaj", [ime.text.trim(), naslov.text.trim()], function (r) {
+            if (st !== odprtje) { if (r && r.ok) okno.dodano(r); return }
             dela = false
             if (!r || !r.ok) {
                 napaka = koren.t(({ ze: "spletnaZeDodana", polno: "spletnaPolno" })[r && r.napaka] || "spletnaNapacenNaslov", { n: (r && r.meja) || "" })
@@ -28,7 +31,7 @@ Okno {
             }
             close()
             okno.dodano(r)
-        }, function () { dela = false; napaka = koren.t("niUspelo") })
+        }, function () { if (st !== odprtje) return; dela = false; napaka = koren.t("niUspelo") })
     }
 
     ColumnLayout {

@@ -1396,9 +1396,13 @@ Item {
         property bool isce: false           // izhod.js pise v st (navaden objekt): vezave berejo to lastnost
         function gost() {
             return { klic: function (m, a, ok, napaka) { koren.klic(m, a, ok, napaka) },
-                     obvesti: function (k, z) { koren.obvesti(koren.t(k, z)) },
+                     // Slovar namizja nima kljuca filmNaNapravo (ima ga besedila.js Safeer OS): isto pove predvajaNa.
+                     obvesti: function (k, z) { koren.obvesti(koren.t(k === "filmNaNapravo" ? "predvajaNa" : k, z)) },
                      osvezi: function () { koren.naloziIzhode() }, narisi: function () { izhodi.narisi() },
-                     pozneje: function (ms, fn) { koren.pozneje(ms, fn) } }
+                     pozneje: function (ms, fn) { koren.pozneje(ms, fn) },
+                     // Film, serija ali TV gre na napravo s sliko (predvajajNaNapravo), glasba samo z zvokom - kot v
+                     // os.js in delovna.js. Brez tega je izbira naprave med filmom poslala samo zvok.
+                     video: function () { var p = koren.medij; return !!(p && p.stanje !== "ustavljeno" && /^(video|tv|film|serija|filmi|serije|dvd)$/.test(p.vrsta || "")) } }
         }
         function narisi() {
             var z = koren.izhodZ, i = seznamIzhodov.currentIndex

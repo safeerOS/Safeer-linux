@@ -292,7 +292,10 @@ Steklo {
         var st = zahteva, odmik = naslednjiDel
         naslednjiDel = 0
         koren.klic("datotekeNaprave", [naprava, vir.pot, odmik], function (r) {
-            if (st !== zahteva || !r || !r.ok || !r.shared) return
+            if (st !== zahteva) return
+            // Neuspel odgovor (ne samo zavrnjen klic): odmik nazaj, da »Nalozi vec« ostane za nov poskus.
+            if (!r || !r.ok) { naslednjiDel = odmik; return }
+            if (!r.shared) return
             if (r.server) streznik = r.server
             var znani = {}
             elementi.forEach(function (e) { znani[e.id] = true })
