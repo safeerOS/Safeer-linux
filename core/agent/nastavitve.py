@@ -17,6 +17,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -95,7 +96,8 @@ def domace_omrezje(gostitelj: str) -> bool:
     """http je dovoljen samo tja: zasebni IP, zanka, lokalna imena (.local, .lan, .home.arpa, .internal, localhost) ali
     ime brez pike (npr. telefon) - isto kot os_vgrajeni_viri.je_zasebni_gostitelj, ki ga tovor Controla nima."""
     g = (gostitelj or "").strip().strip("[]").rstrip(".").lower()
-    if not g:
+    if not g or not g.isascii():
+        # Ne-ASCII: IDNA ob povezavi pretvori »１３４７４４０７２« v stevilke in »example。com« v ime s piko (javni naslov).
         return False
     try:
         ip = ipaddress.ip_address(g)
@@ -104,6 +106,10 @@ def domace_omrezje(gostitelj: str) -> bool:
         return ip.is_private or ip.is_loopback or ip.is_link_local
     except ValueError:
         pass
+    # Stevilski zapis IPv4, ki ga ipaddress zavrne, sistem pa ga razresi (134744072, 0x8080808, 010.1 = javni naslov):
+    # to ni ime v domacem omrezju (pregled 20. 12. 2026 - http://134744072:8085 je sel na 8.8.8.8 s kljucem).
+    if re.fullmatch(r"(?:0x[0-9a-f]*|[0-9]+)(?:\.(?:0x[0-9a-f]*|[0-9]+))*", g):
+        return False
     return ("." not in g and ":" not in g) or g.endswith((".localhost", ".local", ".lan", ".home.arpa", ".internal"))
 
 

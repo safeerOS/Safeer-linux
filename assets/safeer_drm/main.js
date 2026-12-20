@@ -344,8 +344,10 @@ function prikljuciCdp() {
     .then(() => dbg.sendCommand('Page.enable'))
     .then(() => dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: SPOTIFY_ZACETEK }))
     .then(() => pravila ? dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: SPOTIFY_SCIT }) : null)
+    // Skripta, prijavljena prek CDP, tece v VSAKEM novem dokumentu okna (tudi v okvirjih in po navigaciji na prijavo
+    // drugega ponudnika): uporabnikova skripta sme teci samo v strani Spotify (uporabniske_skripte.SPOTIFY).
     .then(() => uporabniskeSkripte.reduce((p, s) => p.then(() => dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument',
-      { source: '(() => { try {\n' + s.koda + '\n} catch (e) { /* skripta uporabnika */ } })();' })).catch(() => {}), Promise.resolve()))
+      { source: '(() => { if (location.origin !== \'https://open.spotify.com\') return; try {\n' + s.koda + '\n} catch (e) { /* skripta uporabnika */ } })();' })).catch(() => {}), Promise.resolve()))
     .then(() => zapisi('CDP_READY'), e => zapisi('CDP_FAILED', String(e && e.message || e).slice(0, 120)));
   return Promise.race([prijava, new Promise(r => setTimeout(r, 5000))]);
 }
@@ -393,6 +395,9 @@ function obdelajUkaz() {
   } catch (_) {}
 }
 
+// Zeton, ki ga je glavni proces nazadnje dal strani Spotify. Nov dokument (ponovno nalaganje) zacne brez zetona, zato
+// ga navigacija glavnega okvirja pozabi (odpri: did-navigate) - sicer nespremenjen zeton iz delavca ne bi bil dan znova.
+let zadnjiDan = '';
 function nastaviSejo(ses) {
   const dovoljeno = new Set(['mediaKeySystem', 'protectedMediaIdentifier', 'fullscreen']);
   ses.setPermissionRequestHandler((_wc, p, cb) => { const ok = dovoljeno.has(p); if (!ok) zapisi('PERMISSION_BLOCKED', p); cb(ok); });
@@ -407,14 +412,13 @@ function nastaviSejo(ses) {
   });
   if (spotify) {
     // Zeton, ki ga stran sama poslje (tudi iz delavca), da zaprtju v strani; samo v pomnilniku, nikoli v datoteko.
-    let zadnji = '';
     ses.webRequest.onBeforeSendHeaders({ urls: ['https://*.spotify.com/*'] }, (d, cb) => {
       try {
         const k = Object.keys(d.requestHeaders || {}).find(x => x.toLowerCase() === 'authorization');
         const m = k ? /^Bearer\s+(\S+)$/i.exec(String(d.requestHeaders[k])) : null;
-        if (m && m[1] !== zadnji && okno) {
-          zadnji = m[1];
-          okno.webContents.executeJavaScript('window.__safeerSpotify && window.__safeerSpotify.nastavi(' + JSON.stringify(zadnji) + ')').catch(() => {});
+        if (m && m[1] !== zadnjiDan && okno) {
+          zadnjiDan = m[1];
+          okno.webContents.executeJavaScript('window.__safeerSpotify && window.__safeerSpotify.nastavi(' + JSON.stringify(zadnjiDan) + ')').catch(() => {});
         }
       } catch (_) {}
       cb({ requestHeaders: d.requestHeaders });
@@ -485,6 +489,7 @@ function odpri(url) {
     if (vdelan && !storitev && (!u || u.protocol !== 'https:' || osnovnaDomena(u.hostname) !== zacetnaDomena)) { e.preventDefault(); zapisi('NAVIGATION_BLOCKED', varenGostitelj(cilj)); }
     else if (!u || u.protocol !== 'https:') e.preventDefault();
   });
+  wc.on('did-navigate', () => { zadnjiDan = ''; });
   wc.on('certificate-error', (e, cilj, _err, _cert, cb) => { e.preventDefault(); cb(false); zapisi('CERTIFICATE_BLOCKED', varenGostitelj(cilj)); });
   wc.on('render-process-gone', (_e, d) => zapisi('PROCESS_FAILED', d.reason));
   wc.on('did-frame-finish-load', (_e, glavni, procId, routingId) => {

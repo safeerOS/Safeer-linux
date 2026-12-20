@@ -6,6 +6,7 @@ Lastnikovem testnem Windows racunalniku, pregledal in popravil Claude.
 from __future__ import annotations
 
 import html
+import http.client
 import mimetypes
 import os
 import re
@@ -73,11 +74,39 @@ def razcleni_ssdp(odgovor: bytes | str, izvor_ip: str) -> str | None:
         return None
     try:
         p = urllib.parse.urlsplit(loc)
+        p.port               # neveljavna vrata (http://h:bad/) sprozijo ValueError; sicer bi padlo sele odpiranje
         if p.scheme not in ("http", "https") or (p.hostname or "").lower() != izvor_ip.lower():
             return None
         return loc
     except ValueError:
         return None
+
+
+#: Najdaljsi cas branja enega odgovora naprave (s). Rok vticnice (5 s) meri samo eno branje: naprava, ki poslje en bajt
+#: vsake 4 s, bi branje drzala v nedogled in najdi() ne bi vrnil nobenega zvocnika (pregled 20. 12. 2026).
+ROK_ODGOVORA_S = 10.0
+
+
+def _beri_omejeno(response: Any, limit: int, rok_s: float | None = None) -> bytes:
+    """Do limit bajtov odgovora, po kosih (read1 = najvec eno branje vticnice) in s skupnim rokom; ob preteku roka
+    odgovor zapre in sprozi DlnaNapaka. Glave odgovora omejuje samo rok vticnice."""
+    konec = time.monotonic() + (ROK_ODGOVORA_S if rok_s is None else rok_s)
+    beri = getattr(response, "read1", None) or response.read
+    kosi: list[bytes] = []
+    ostane = limit
+    while ostane > 0:
+        if time.monotonic() > konec:
+            try:
+                response.close()
+            except Exception:  # noqa: BLE001, S110 - zapiranje ne sme prekriti napake roka
+                pass
+            raise DlnaNapaka("Odgovor naprave traja predolgo")
+        kos = beri(min(65536, ostane))
+        if not kos:
+            break
+        kosi.append(kos)
+        ostane -= len(kos)
+    return b"".join(kosi)
 
 
 def _get(url: str, limit: int = 262144, timeout: float = 5.0) -> bytes:
@@ -88,7 +117,7 @@ def _get(url: str, limit: int = 262144, timeout: float = 5.0) -> bytes:
             return None
     opener = urllib.request.build_opener(NoRedirect)
     with opener.open(req, timeout=timeout) as response:
-        data = response.read(limit + 1)
+        data = _beri_omejeno(response, limit + 1)
         if len(data) > limit:
             raise DlnaNapaka("Opis naprave presega omejitev 256 KB")
         return data
@@ -125,9 +154,9 @@ class Zvocnik:
         opener = urllib.request.build_opener(NoRedirect)
         try:
             with opener.open(req, timeout=5) as response:
-                raw = response.read(1024 * 1024)
+                raw = _beri_omejeno(response, 1024 * 1024)
         except urllib.error.HTTPError as exc:
-            raw = exc.read(1024 * 1024)
+            raw = _beri_omejeno(exc, 1024 * 1024)
         try:
             root = varen_xml.fromstring(raw)
         except ET.ParseError as exc:
@@ -289,8 +318,8 @@ def najdi(cas: float = 3.0, vmesnik: str | None = None) -> list[Zvocnik]:
                 item = _naprava(location, host)
                 if item:
                     devices.setdefault(item.udn, item)
-            except (OSError, ET.ParseError, DlnaNapaka, ValueError):
-                continue
+            except (OSError, ET.ParseError, DlnaNapaka, ValueError, http.client.HTTPException):
+                continue             # tudi napaka protokola HTTP ene naprave (InvalidURL, BadStatusLine) ne ustavi iskanja
     finally:
         for sock in socks:
             sock.close()

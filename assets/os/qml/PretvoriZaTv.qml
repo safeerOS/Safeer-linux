@@ -19,17 +19,22 @@ Okno {
     property string vprasanje: ""
     property bool izbira: false          // Prenesi sem / Pusti na napravi
     property var zadnji: ({})
+    // Okno je eno za vse pretvorbe (Datoteke.qml): odgovor prejsnje pretvorbe ali odgovor po zaprtju ne sme spremeniti
+    // nove (id_, nacin mapa) ne znova zagnati casovnika. Vsak klic si zapomni rod; zacni in zaprtje ga povecata.
+    property int rod: 0
     signal spremenjeno()
     // poti: vec izbranih videov in map v Datotekah (ena skupina, naprave si delo razdelijo).
     function zacni(e, jeMapa, poti) {
         mapa = !!jeMapa; id_ = ""; izbira = false; vprasanje = ""; naprave = ""
+        rod += 1; var g = rod
         naslov = mapa ? koren.t("prvSkNaslov") : koren.t("pretvori").replace(/\s…$/, "")
         besedilo = koren.t("prvIscem", { ime: e.ime })
         open(); zapri.forceActiveFocus()
         koren.klic(mapa ? "pretvoriVec" : "pretvoriVideo", [mapa ? (poti && poti.length ? poti : [e.pot]) : e.pot], function (r) {
+            if (g !== okno.rod) return
             if (!r || !r.ok) { okno.napaka(r); return }
             okno.id_ = r.id; okno.pokazi(r)
-        }, function () { okno.napaka(null) })
+        }, function () { if (g === okno.rod) okno.napaka(null) })
     }
     function koncaj(s) { besedilo = s; vprasanje = ""; izbira = false; casovnik.stop(); Qt.callLater(function () { zapri.forceActiveFocus() }) }
     function napaka(r) {
@@ -92,12 +97,16 @@ Okno {
         else besedilo = koren.t("prvSkPoteka", z)
         casovnik.restart()
     }
-    onClosed: casovnik.stop()
+    onClosed: { casovnik.stop(); rod += 1 }
     Timer {
         id: casovnik; interval: 1500
-        onTriggered: koren.klic(okno.mapa ? "pretvorbaSkupina" : "pretvorbaStanje", [okno.id_], function (r) {
-            if (r && r.ok) okno.pokazi(r); else okno.napaka(r)
-        }, function () { okno.napaka(null) })
+        onTriggered: {
+            var g = okno.rod
+            koren.klic(okno.mapa ? "pretvorbaSkupina" : "pretvorbaStanje", [okno.id_], function (r) {
+                if (g !== okno.rod) return
+                if (r && r.ok) okno.pokazi(r); else okno.napaka(r)
+            }, function () { if (g === okno.rod) okno.napaka(null) })
+        }
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 10
@@ -111,17 +120,22 @@ Okno {
             Layout.alignment: Qt.AlignRight; spacing: 8
             Gumb {
                 visible: okno.izbira; besedilo: koren.t(okno.mapa ? "prvSkPusti" : "prvPusti")
-                onKlik: koren.klic(okno.mapa ? "pretvorbaPustiSkupino" : "pretvorbaPusti", [okno.id_], function (x) { okno.pokazi(x && x.ok ? x : okno.zadnji) },
-                                   function () { okno.napaka(null) })
+                onKlik: {
+                    var g = okno.rod
+                    koren.klic(okno.mapa ? "pretvorbaPustiSkupino" : "pretvorbaPusti", [okno.id_], function (x) { if (g === okno.rod) okno.pokazi(x && x.ok ? x : okno.zadnji) },
+                               function () { if (g === okno.rod) okno.napaka(null) })
+                }
             }
             Gumb {
                 id: prenesi; visible: okno.izbira; besedilo: koren.t(okno.mapa ? "prvSkPrenesi" : "prvPrenesi"); poudarjen: true
                 onKlik: {
                     okno.izbira = false; okno.vprasanje = ""
+                    var g = okno.rod
                     koren.klic(okno.mapa ? "pretvorbaPrenesiSkupino" : "pretvorbaPrenesi", [okno.id_], function (x) {
+                        if (g !== okno.rod) return
                         if (!x || !x.ok) { okno.napaka(x); return }
                         okno.pokazi(x)
-                    }, function () { okno.napaka(null) })
+                    }, function () { if (g === okno.rod) okno.napaka(null) })
                 }
             }
             Gumb { id: zapri; visible: !okno.izbira; besedilo: koren.t("shrZapri"); onKlik: okno.close() }

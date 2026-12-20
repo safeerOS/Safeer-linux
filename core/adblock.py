@@ -1569,10 +1569,16 @@ def is_local_page(url: str) -> bool:
     return _page_scheme(url) in LOCAL_PAGE_SCHEMES
 
 
+def _local_page_key(url: str) -> str:
+    """Exception key of ONE local document (address without the fragment): continuing past the warning for one HTML
+    attachment must not silence the warning for every other file:, content:, data: or blob: page (review 20 Dec 2026)."""
+    return LOCAL_PAGE_KEY + ":" + (url or "").strip().split("#", 1)[0]
+
+
 def allow_fake_bank_host(url_or_host: str) -> None:
     """The user chose to continue after a fake bank warning: no more warnings for this host in this session."""
     if is_local_page(url_or_host):
-        _fake_bank_allowed_hosts.add(LOCAL_PAGE_KEY)
+        _fake_bank_allowed_hosts.add(_local_page_key(url_or_host))
         return
     host = _bank_host(url_or_host)
     if host:
@@ -1581,7 +1587,7 @@ def allow_fake_bank_host(url_or_host: str) -> None:
 
 def is_fake_bank_host_allowed(url_or_host: str) -> bool:
     if is_local_page(url_or_host):
-        return LOCAL_PAGE_KEY in _fake_bank_allowed_hosts
+        return _local_page_key(url_or_host) in _fake_bank_allowed_hosts
     return _bank_host(url_or_host) in _fake_bank_allowed_hosts
 
 
@@ -1607,7 +1613,7 @@ def fake_bank_page_verdict(page_url: str, signals):
     scheme = _page_scheme(page_url)
     if scheme in LOCAL_PAGE_SCHEMES:
         # An HTML attachment opened from mail (SI-CERT TZ009): no host, so the schemes must agree instead.
-        if str(signals.get("scheme") or "") != scheme or LOCAL_PAGE_KEY in _fake_bank_allowed_hosts:
+        if str(signals.get("scheme") or "") != scheme or _local_page_key(page_url) in _fake_bank_allowed_hosts:
             return None
         try:
             return guard.page_verdict("", signals)
@@ -1724,8 +1730,9 @@ register_threat_matcher(_mercenary_c2_matcher)
 
 
 def is_threat_domain(url: str) -> bool:
-    if is_passthrough_host(url):
-        return False
+    # Passthrough hosts (Cloudflare checks, x.ai sign-in) skip the domain lists, like real banks, but a registered
+    # matcher that reports malware or a botnet C2 still blocks them (review 20 Dec 2026: the early return hid those).
+    passthrough = is_passthrough_host(url)
     # Googlovi gostitelji (5. 11. 2026): koren (iskanje, prijava) nikoli; skupni gostitelj z uporabnisko vsebino samo
     # po tocnem naslovu iz podpisanega vira (core/threat_intel.py), vnos gostitelja velja le za projekt (zlo.web.app).
     try:
@@ -1736,7 +1743,7 @@ def is_threat_domain(url: str) -> bool:
     vrsta = g.vrsta(host) if g else "navaden"
     if g and vrsta == g.KOREN:
         return False
-    real_bank = is_real_bank_host(url)
+    real_bank = passthrough or is_real_bank_host(url)
     if g is None:
         if not real_bank and _threat_trie.is_blocked(host):
             return True

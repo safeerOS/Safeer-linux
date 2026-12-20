@@ -35,10 +35,25 @@ def _seja(posiljatelj: str, minute) -> seja_mod.Seja:
                 from core.agent import nastavitve
                 minute = nastavitve.trajanje()
             trajanje = int(minute) if isinstance(minute, (int, float)) and minute > 0 else None
+            if s is not None:
+                # Izpodrinjena seja ni vec v registru: »stop« je ne bi dosegel, njeno narocilo pa bi po razumevanju
+                # se poslalo ukaze napravam (pregled 20. 12. 2026).
+                s.ustavi()
             s = nova_seja(trajanje_min=trajanje, tukaj=posiljatelj)
             _seje[posiljatelj] = s
         _zadnjic[posiljatelj] = zdaj
         return s
+
+
+def _zaklep_narocila(s) -> threading.Lock:
+    """Zaklep enega narocila seje: »tukaj« in izvajalec sta stanje seje, ki ga narocilo bere se po razumevanju (model
+    lahko odgovarja vec sekund) - drugo narocilo istega posiljatelja ga vmes ne sme zamenjati (pregled 20. 12. 2026).
+    ustavi() zaklepa ne potrebuje."""
+    with _zaklep:
+        z = getattr(s, "_zaklep_narocila", None)
+        if z is None:
+            z = s._zaklep_narocila = threading.Lock()
+        return z
 
 
 def vprasaj(parametri: dict, posiljatelj: str, koncaj: Callable[[dict], None],
@@ -57,11 +72,12 @@ def vprasaj(parametri: dict, posiljatelj: str, koncaj: Callable[[dict], None],
     minute = parametri.get("minutes")
     s = _seja(posiljatelj, minute if isinstance(minute, (int, float)) and not isinstance(minute, bool) else None)
     tukaj = str(parametri.get("here") or "").strip()[:128]
-    s.tukaj = tukaj or posiljatelj
 
     def delo() -> None:
         try:
-            koraki = s.narocilo(besedilo)
+            with _zaklep_narocila(s):
+                s.tukaj = tukaj or posiljatelj
+                koraki = s.narocilo(besedilo)
             ok = any(k.ok for k in koraki)
             povzetek = " ".join(k.izid for k in koraki)[:300]
             ostane = None if s.trajanje_min is None else max(0, int(s.trajanje_min * 60 - (s.ura() - s._zacetek)))
@@ -93,9 +109,10 @@ def vprasaj_tukaj(besedilo: str, izvajalec=None) -> dict:
     izv = izvajalec or izvajanje.Izvajalec()
     tukaj = next((str(n.get("id")) for n in izv.naprave() if n.get("ta")), "")
     s = _seja("lupa", None)
-    s.izvajalec = izv
-    s.tukaj = tukaj
-    koraki = s.narocilo(besedilo)
+    with _zaklep_narocila(s):
+        s.izvajalec = izv
+        s.tukaj = tukaj
+        koraki = s.narocilo(besedilo)
     brez_modela = len(koraki) == 1 and not koraki[0].ok and koraki[0].izid.startswith("model ni dosegljiv")
     return {"ok": any(k.ok for k in koraki), "koda": "model_ni_dosegljiv" if brez_modela else "",
             "koraki": [{"ok": k.ok, "besedilo": k.izid, "naprava": k.naprava} for k in koraki],

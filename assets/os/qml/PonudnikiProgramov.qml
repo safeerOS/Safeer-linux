@@ -256,25 +256,32 @@ Okno {
                     property var izdaje: []
                     property string sistem: ""
                     property var shranjevanje: ({})   // url -> {besedilo, pot, dela}
+                    // Zapoznel odgovor prejsnjega iskanja ali repozitorija ne sme prepisati novega (izdaje A pod imenom B):
+                    // vsak klic si zapomni stevilko zahteve; novo iskanje, odprtje izdaj in Nazaj jo povecajo.
+                    property int zahteva: 0
                     function nastaviShr(url, v) { var o = {}; for (var k in shranjevanje) o[k] = shranjevanje[k]; o[url] = v; shranjevanje = o }
                     function napaka(r) { stanje = "napaka:" + (r && r.napaka === "omejitev" ? "ppGhOmejitev" : "ppGhNapaka") }
                     function isci() {
                         var niz = ghPolje.text.trim(); if (!niz) return
                         zvrst = "vse"; sistem = ""; repo = ""; stanje = "iscem"; repozitoriji = []
+                        zahteva += 1; var z = zahteva
                         koren.klic("githubIsci", [niz], function (r) {
+                            if (z !== github.zahteva) return
                             if (!r || !r.ok) { github.napaka(r); return }
                             github.repozitoriji = r.repozitoriji || []
                             github.stanje = github.repozitoriji.length ? "" : "nic"
-                        }, function () { github.napaka(null) })
+                        }, function () { if (z === github.zahteva) github.napaka(null) })
                     }
                     function odpriIzdaje(repo) {
                         github.repo = repo; stanje = "iscem"; izdaje = []
+                        zahteva += 1; var z = zahteva
                         koren.klic("githubIzdaje", [repo], function (r) {
+                            if (z !== github.zahteva) return
                             if (!r || !r.ok) { github.napaka(r); return }
                             github.izdaje = r.izdaje || []; github.stanje = ""
                             var vse = [].concat.apply([], github.izdaje.map(function (iz) { return iz.datoteke || [] }))
                             if (!github.sistem) github.sistem = vse.some(function (d) { return d.nas }) ? "nas" : "vse"
-                        }, function () { github.napaka(null) })
+                        }, function () { if (z === github.zahteva) github.napaka(null) })
                     }
                     function ustreza(d, k) { return k === "vse" || (k === "nas" ? d.nas : d.sistem === k) }
                     function moznostiZvrsti() {
@@ -359,7 +366,7 @@ Okno {
                         }
                     }
                     // Izdaje izbranega repozitorija
-                    Gumb { visible: github.repo !== ""; besedilo: "← " + koren.t("ppGhNazaj"); onKlik: { github.repo = ""; github.izdaje = []; github.stanje = "" } }
+                    Gumb { visible: github.repo !== ""; besedilo: "← " + koren.t("ppGhNazaj"); onKlik: { github.zahteva += 1; github.repo = ""; github.izdaje = []; github.stanje = "" } }
                     Text { visible: github.repo !== ""; text: github.repo; color: koren.paleta.besedilo; font.pixelSize: koren.px(14); font.bold: true }
                     Text { visible: github.repo !== "" && github.stanje === "" && !github.izdaje.length; text: koren.t("ppGhBrezIzdaj")
                            color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }

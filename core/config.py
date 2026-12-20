@@ -529,7 +529,9 @@ class ConfigManager:
                 self._na_disku = copy.deepcopy(user_settings)
                 try:
                     merged = copy.deepcopy(DEFAULT_SETTINGS)
-                    merged.update(user_settings)
+                    # Globoka kopija: selitve spodaj spreminjajo gnezdene slovarje na mestu; z deljenimi predmeti bi se
+                    # »znano stanje diska« spremenilo z njimi in zapis selitve ne bi prisel na disk (pregled 20. 12. 2026).
+                    merged.update(copy.deepcopy(user_settings))
                     # Shema (naloga 43): razlicica iz DATOTEKE (privzete imajo trenutno); pred selitvijo varnostna kopija.
                     stara = razlicica_datoteke(user_settings)
                     merged[KLJUC_RAZLICICE] = stara

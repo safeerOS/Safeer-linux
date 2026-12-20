@@ -76,7 +76,8 @@ class CatalogueTests(unittest.TestCase):
         self.assertIn("priponke", adblock.fake_bank_warning_text(verdict))
         self.assertIn("nikoli ne pokliče", adblock.fake_bank_warning_text(verdict))
         adblock.allow_fake_bank_host("file:///home/uporabnik/Prejemi/NLB_Klik.html")
-        self.assertTrue(adblock.is_fake_bank_host_allowed("file:///anything.html"))
+        self.assertTrue(adblock.is_fake_bank_host_allowed("file:///home/uporabnik/Prejemi/NLB_Klik.html"))
+        self.assertFalse(adblock.is_fake_bank_host_allowed("file:///anything.html"), "the choice covers one document")
         self.assertIsNone(adblock.fake_bank_page_verdict("file:///home/uporabnik/Prejemi/NLB_Klik.html", local))
         # SI-CERT, May 2026: a card form dressed up as a police fine on a fresh domain
         lure = {"host": "kazen-placilo.example", "scheme": "https", "card": True, "title": "Placilo kazni",
