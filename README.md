@@ -18,8 +18,8 @@ Slovenian: [README.sl.md](README.sl.md) · Website: [safeer.si](https://safeer.s
 
 | | |
 |---|---|
-| **Safeer Browser for Linux** | **1.0.147** — tag [`v1.0.147`](../../releases/tag/v1.0.147) |
-| **Safeer OS for Linux** (with Safeer Control 2.1.102) | **0.4.107** — same release |
+| **Safeer Browser for Linux** | **1.0.148** — tag [`v1.0.148`](../../releases/tag/v1.0.148) |
+| **Safeer OS for Linux** (with Safeer Control 2.1.103) | **0.4.108** — same release |
 | Versions in the code | `packaging/VERSION`, `packaging/VERSION_OS`, `packaging/VERSION_CONTROL` (checked by `packaging/check_version.py`) |
 | What changed | [CHANGELOG.md](CHANGELOG.md) · every version: [docs/releases/](docs/releases/) |
 | Download | [safeer.si](https://safeer.si/#prenosi) · [GitHub Releases](../../releases/latest) |
@@ -113,13 +113,13 @@ that service.
 
 ## Install
 
-[![Release](https://img.shields.io/badge/Release-v1.0.147-2dd4bf?style=flat-square)](../../releases/tag/v1.0.147)
+[![Release](https://img.shields.io/badge/Release-v1.0.148-2dd4bf?style=flat-square)](../../releases/tag/v1.0.148)
 
-Latest release: **v1.0.147** — [release notes and downloads](../../releases/tag/v1.0.147)
+Latest release: **v1.0.148** — [release notes and downloads](../../releases/tag/v1.0.148)
 
 ```bash
 # Debian, Ubuntu, Linux Mint (one file: our web engine is built in)
-sudo apt install ./safeer-browser_1.0.147_amd64.deb
+sudo apt install ./safeer-browser_1.0.148_amd64.deb
 ```
 
 
