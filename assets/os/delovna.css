@@ -115,7 +115,9 @@ svg { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-widt
   grid-template-columns: minmax(0, calc(var(--levo) * 1%)) auto minmax(0, 1fr);
 }
 .postavitev.samo-a { grid-template-columns: minmax(0, 1fr) 0 0; }
-.postavitev.samo-b { grid-template-columns: 0 0 minmax(0, 1fr); }
+/* Samo Programi: stolpecA in locnica sta skrita (display: none), zato stolpecB pade v PRVI stolpec mreze - ta mora
+   imeti sirino (prej 0 0 1fr: plosca Programi se je sesedla na nic). */
+.postavitev.samo-b { grid-template-columns: minmax(0, 1fr); }
 .postavitev.zamenjano #stolpecA { order: 3; }
 .postavitev.zamenjano #stolpecB { order: 1; }
 .postavitev.zamenjano #deliStolpca { order: 2; }

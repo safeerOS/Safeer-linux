@@ -22,7 +22,10 @@ var SafeerIzhod = (function () {
   function imaDruge(z) { return moznosti(z).length > 1; }
 
   // Stanje izbire na strani: katera izbira se ravno povezuje in kateri zvocnik caka na privolitev ({id: vir}).
-  function novoStanje() { return { caka: "", potrdi: {} }; }
+  function novoStanje() { return { caka: "", potrdi: {}, zahteva: 0 }; }
+  // Vsaka izbira dobi stevilko: med povezovanjem z eno napravo lahko uporabnik izbere drugo, zato sme oznako
+  // »povezujem« (st.caka) pocistiti samo odgovor ZADNJE zahteve - starejsi je ne vzame novejsi.
+  function zacni(st, id) { st.caka = id; st.zahteva = (st.zahteva || 0) + 1; return st.zahteva; }
 
   // Nazaj na ta racunalnik: konca sejo na napravo v Linku ali na zvocnik.
   function nazaj(st, z, o) {
@@ -34,37 +37,37 @@ var SafeerIzhod = (function () {
   }
   // Video (film, serija, TV): na napravo gre slika IN zvok - ponudba »Sprejmi« (lastnik 29. 11. 2026: samo zvok je samo za glasbo).
   function filmNaNapravo(st, m, o) {
-    st.caka = m.id;
+    var zahteva = zacni(st, m.id);
     o.narisi();
     o.klic("predvajajNaNapravo", [m.id], function (r) {
-      st.caka = "";
+      if (st.zahteva === zahteva) st.caka = "";
       if (r && r.ok) o.obvesti("filmNaNapravo", { ime: m.ime }); else o.obvesti("niUspelo");
       o.pozneje(800, o.osvezi);
-    }, function () { st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
+    }, function () { if (st.zahteva === zahteva) st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
   }
   function naNapravo(st, m, o) {
     if (o.video && o.video()) { filmNaNapravo(st, m, o); return; }
-    st.caka = m.id;
+    var zahteva = zacni(st, m.id);
     o.narisi();
     o.klic("zvokNaNapravo", [m.id], function (ok) {
-      if (!ok) { st.caka = ""; o.obvesti("niUspelo"); } else o.obvesti("zvokNaNapravoZacet", { ime: m.ime });
+      if (!ok) { if (st.zahteva === zahteva) st.caka = ""; o.obvesti("niUspelo"); } else o.obvesti("zvokNaNapravoZacet", { ime: m.ime });
       o.pozneje(800, o.osvezi);
-      o.pozneje(6000, function () { if (st.caka === m.id) st.caka = ""; o.osvezi(); });
-    }, function () { st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
+      o.pozneje(6000, function () { if (st.zahteva === zahteva && st.caka === m.id) st.caka = ""; o.osvezi(); });
+    }, function () { if (st.zahteva === zahteva) st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
   }
   function naZvocnik(st, m, o) {
     var soglasje = !!st.potrdi[m.id];
-    st.caka = m.id;
+    var zahteva = zacni(st, m.id);
     delete st.potrdi[m.id];
     o.narisi();
     o.klic("zvokNaZvocnik", [m.id, soglasje], function (r) {
-      st.caka = "";
+      if (st.zahteva === zahteva) st.caka = "";
       if (r && r.vir) { st.potrdi[m.id] = r.vir; o.obvesti("zvokZvocnikZaseden", { ime: m.ime, vir: r.vir }); }
       else if (!r || !r.ok) o.obvesti("niUspelo");
       else o.obvesti("zvokNaNapravoZacet", { ime: m.ime });
       o.osvezi();
       o.pozneje(3000, o.osvezi);
-    }, function () { st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
+    }, function () { if (st.zahteva === zahteva) st.caka = ""; o.obvesti("niUspelo"); o.osvezi(); });
   }
   // Izbira vrstice: aktivne ne ponovimo; ta racunalnik = nazaj; sicer zacni na izbrani napravi ali zvocniku.
   function izberi(st, m, z, o) {

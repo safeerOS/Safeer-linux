@@ -875,7 +875,11 @@
         if (tu.length) { D.oznaciVse = tu; D.oznaci = tu[0]; }
       }
       if (D.vir) odpriVir(D.vir);
-    }).catch(function () { obvesti(t("razveljavitevNiUspela")); });
+    }).catch(function () {
+      // Klic sploh ni uspel (most): zapis vrnemo, da ga Ctrl+Z poskusi znova - enkrat, da ne zapre poti do starejsih.
+      if (!zapis.vrnjen) { zapis.vrnjen = true; RZ.push(zapis); if (RZ.length > 20) RZ.shift(); }
+      obvesti(t("razveljavitevNiUspela"));
+    });
   }
 
   // ------------------------------------------------------------------ POVLECI IN SPUSTI
@@ -1456,6 +1460,7 @@
     var polje = $("novoIme"); polje.value = ime;
     nastaviKje(o.kam);
     $("novoNapaka").hidden = true;
+    $("novoPotrdi").disabled = false;      // potrditev prejsnjega odprtja lahko se tece: to okno ni njeno
     $("oknoNovo").hidden = false;
     setTimeout(function () {
       polje.focus();
@@ -1486,18 +1491,26 @@
     }
     $("novoPotrdi").disabled = true;
     obljuba.then(function (r) {
-      $("novoPotrdi").disabled = false;
-      if (!r || !r.ok) { var n = $("novoNapaka"); n.textContent = napakaNovo(r && r.napaka); n.hidden = false; $("novoIme").focus(); return; }
-      zapriOknoNovo();
+      // Odgovor pride lahko po preklicu, ko je odprto ze drugo okno: okna (gumb, napaka, zaprtje) se dotakne samo
+      // potrditev, ki ji okno se pripada (NO.nastavitve === o).
+      var moje = NO.nastavitve === o;
+      if (moje) $("novoPotrdi").disabled = false;
+      if (!r || !r.ok) { if (moje) { var n = $("novoNapaka"); n.textContent = napakaNovo(r && r.napaka); n.hidden = false; $("novoIme").focus(); } return; }
+      if (moje) zapriOknoNovo();
       var nova = r.pot || "", mapa = nova.replace(/\/[^/]*$/, "") || "/", imeNovega = nova.split("/").pop();
       if (o.nacin !== "preimenuj") obvesti(t("ustvarjeno", { ime: imeNovega }), zapomniDejanje({ vrsta: "novo", pari: [["", nova]] }));
       else if (nova && nova !== o.pot) obvesti(t("preimenovano", { ime: imeNovega }), zapomniDejanje({ vrsta: "preimenovanje", pari: [[o.pot, nova]] }));
+      // Preklicano okno: dejanje je zapisano za razveljavitev, pogled samo osvezimo (brez skoka v drugo mapo).
+      if (!moje) { if (D.vir) odpriVir(D.vir); return; }
       // Pokazemo mapo, kjer je nastalo, in vnos oznacimo (koren ohranimo, ce je mapa v njem).
       var koren = D.vir && D.vir.vrsta === "lokalno" && D.vir.koren && (mapa + "/").indexOf(D.vir.koren.replace(/\/$/, "") + "/") === 0
         ? D.vir.koren : mapa;
       D.oznaci = imeNovega;
       odpriVir({ vrsta: "lokalno", pot: mapa, koren: koren });
-    }).catch(function () { $("novoPotrdi").disabled = false; var n = $("novoNapaka"); n.textContent = t("nSplosno"); n.hidden = false; });
+    }).catch(function () {
+      if (NO.nastavitve !== o) return;
+      $("novoPotrdi").disabled = false; var n = $("novoNapaka"); n.textContent = t("nSplosno"); n.hidden = false;
+    });
   }
   // ------------------------------------------------------------------ SKUPNI PROSTOR (zakon solidarnosti)
   /** Ko racunalniku zmanjkuje prostora, Datoteke same ponudijo shranjevanje na napravo v Linku. */
@@ -1529,8 +1542,8 @@
     gZapri.addEventListener("click", zapri); gumbi.appendChild(gZapri);
     [naslov, besedilo, vprasanje, gumbi].forEach(function (x) { ovoj.appendChild(x); });
     document.body.appendChild(ovoj);
-    var id = null, casovnik = 0;
-    function zapri() { clearTimeout(casovnik); ovoj.remove(); }
+    var id = null, casovnik = 0, zaprto = false;    // zaprto: odgovor, ki je se na poti, ne nastavi novega casovnika
+    function zapri() { zaprto = true; clearTimeout(casovnik); ovoj.remove(); }
     function zamenjajGumbe(seznam) { gumbi.innerHTML = ""; seznam.forEach(function (g) { gumbi.appendChild(g); }); }
     function koncaj(sporocilo) { besedilo.textContent = sporocilo; vprasanje.hidden = true; zamenjajGumbe([gZapri]); }
     function napaka(r) {
@@ -1567,7 +1580,7 @@
         return;
       }
       else if (r.stanje === "napaka") { napaka(r); return; }
-      casovnik = setTimeout(osvezi, 1500);
+      if (!zaprto) casovnik = setTimeout(osvezi, 1500);
     }
     function osvezi() {
       klic("shrambaStanje", [id]).then(function (r) { if (r && r.ok) pokazi(r); else napaka(r); }).catch(function () { napaka(null); });
@@ -1603,8 +1616,8 @@
     gZapri.addEventListener("click", zapri); gumbi.appendChild(gZapri);
     [naslov, imeDat, besedilo, oblike, gumbi].forEach(function (x) { ovoj.appendChild(x); });
     document.body.appendChild(ovoj);
-    var casovnik = 0;
-    function zapri() { clearTimeout(casovnik); ovoj.remove(); document.removeEventListener("keydown", esc, true); }
+    var casovnik = 0, zaprto = false;    // zaprto: odgovor, ki je se na poti, ne nastavi novega casovnika
+    function zapri() { zaprto = true; clearTimeout(casovnik); ovoj.remove(); document.removeEventListener("keydown", esc, true); }
     function esc(ev) { if (ev.key === "Escape") { ev.preventDefault(); zapri(); } }
     document.addEventListener("keydown", esc, true);
     var ORODJA = { slika: "ImageMagick", zvok: "ffmpeg", besedilo: "LibreOffice", preglednica: "LibreOffice", predstavitev: "LibreOffice" };
@@ -1633,7 +1646,7 @@
           return;
         }
         if (r.stanje === "napaka") { napaka(r); return; }
-        casovnik = setTimeout(function () { spremljaj(id, cilj); }, 700);
+        if (!zaprto) casovnik = setTimeout(function () { spremljaj(id, cilj); }, 700);
       }).catch(function () { napaka(null); });
     }
     klic("pretvorbaMoznosti", [e.pot]).then(function (m) {
@@ -1668,8 +1681,8 @@
     gZapri.addEventListener("click", zapri); gumbi.appendChild(gZapri);
     [naslov, besedilo, vprasanje, gumbi].forEach(function (x) { ovoj.appendChild(x); });
     document.body.appendChild(ovoj);
-    var id = null, casovnik = 0;
-    function zapri() { clearTimeout(casovnik); ovoj.remove(); }
+    var id = null, casovnik = 0, zaprto = false;    // zaprto: odgovor, ki je se na poti, ne nastavi novega casovnika
+    function zapri() { zaprto = true; clearTimeout(casovnik); ovoj.remove(); }
     function zamenjajGumbe(seznam) { gumbi.innerHTML = ""; seznam.forEach(function (g) { gumbi.appendChild(g); }); }
     function koncaj(sporocilo) { besedilo.textContent = sporocilo; vprasanje.hidden = true; zamenjajGumbe([gZapri]); }
     function napaka(r) {
@@ -1710,7 +1723,7 @@
         return;
       }
       else if (st === "napaka") { napaka(r); return; }
-      casovnik = setTimeout(osvezi, 1500);
+      if (!zaprto) casovnik = setTimeout(osvezi, 1500);
     }
     function osvezi() {
       klic("pretvorbaStanje", [id]).then(function (r) { if (r && r.ok) pokazi(r); else napaka(r); }).catch(function () { napaka(null); });
@@ -1734,8 +1747,8 @@
     gZapri.addEventListener("click", zapri); gumbi.appendChild(gZapri);
     [naslov, besedilo, naprave, vprasanje, gumbi].forEach(function (x) { ovoj.appendChild(x); });
     document.body.appendChild(ovoj);
-    var id = null, casovnik = 0;
-    function zapri() { clearTimeout(casovnik); ovoj.remove(); }
+    var id = null, casovnik = 0, zaprto = false;    // zaprto: odgovor, ki je se na poti, ne nastavi novega casovnika
+    function zapri() { zaprto = true; clearTimeout(casovnik); ovoj.remove(); }
     function zamenjajGumbe(seznam) { gumbi.innerHTML = ""; seznam.forEach(function (g) { gumbi.appendChild(g); }); }
     function koncaj(sporocilo) { besedilo.textContent = sporocilo; vprasanje.hidden = true; zamenjajGumbe([gZapri]); }
     function napaka(r) {
@@ -1788,7 +1801,7 @@
       else besedilo.textContent = t("prvSkPoteka", z);
       osveziKasneje();
     }
-    function osveziKasneje() { clearTimeout(casovnik); casovnik = setTimeout(osvezi, 1500); }
+    function osveziKasneje() { clearTimeout(casovnik); if (!zaprto) casovnik = setTimeout(osvezi, 1500); }
     function osvezi() {
       klic("pretvorbaSkupina", [id]).then(function (r) { if (r && r.ok) pokazi(r); else napaka(r); }).catch(function () { napaka(null); });
     }
@@ -1807,7 +1820,8 @@
     }).catch(function () { obvesti(t("nSmeti")); });
   }
   function predogled(e) {
-    if (!e || e.oddaljeno || e.mapa) return;
+    // Vnos iz Smeti ima v e.pot izvirno pot (vnosiSmeti): tam je lahko medtem ze druga datoteka.
+    if (!e || e.oddaljeno || e.mapa || e.smeti) return;
     var ovoj = el("div", "meni"); ovoj.setAttribute("role", "dialog");
     ovoj.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-width:70vw;max-height:80vh;overflow:hidden;padding:1em";
     ovoj.appendChild(el("p", "meni-naslov", e.ime));
@@ -2076,8 +2090,8 @@
     gZapri.addEventListener("click", zapri); gumbi.appendChild(gZapri);
     [zavihki, vsebina, gumbi].forEach(function (x) { ovoj.appendChild(x); });
     document.body.appendChild(ovoj);
-    var casovnik = 0;
-    function zapri() { clearTimeout(casovnik); ovoj.remove(); document.removeEventListener("keydown", esc, true); }
+    var casovnik = 0, zaprto = false;    // zaprto: odgovor, ki je se na poti, ne nastavi novega casovnika
+    function zapri() { zaprto = true; clearTimeout(casovnik); ovoj.remove(); document.removeEventListener("keydown", esc, true); }
     function esc(ev) { if (ev.key === "Escape") { ev.preventDefault(); zapri(); } }
     document.addEventListener("keydown", esc, true);
     function stevilo(v) { return String(v || 0).replace(".", decimalka()); }
@@ -2331,7 +2345,7 @@
                         obvesti(t(s.preverjeno ? "ppGhShranjenoPreverjeno" : "ppGhShranjeno", { ime: s.ime })); return;
                       }
                       g.textContent = (s.skupaj ? Math.round(100 * s.prebrano / s.skupaj) + " %" : stevilo(Math.round(s.prebrano / 104857.6) / 10) + " MB") + " · " + t("preklici");
-                      casovnik = setTimeout(spremljaj, 500);
+                      if (!zaprto) casovnik = setTimeout(spremljaj, 500);
                     }).catch(function () { spodletel(""); });
                   })();
                 }).catch(function () { spodletel(""); });
@@ -2599,7 +2613,7 @@
     var z = MI.zadetki[i];
     if (!z) return;
     if (z.lokalno) {
-      M.tokovi = null; narisiTokove();
+      naloziTokove(null);       // tudi razveljavi odgovor s programi prej izbrane postaje
       klic("odpriLokalniMedij", [z.d.pot]).then(function (ok) { if (ok) medijOsvezi(); else obvesti(t("niUspelo")); });
     } else {
       odpriIzKataloga(z.k);
@@ -2609,11 +2623,13 @@
   }
   // Postaja z vec programi: cipi pod predvajalnikom, izbrani je oznacen (core/zakoniti_viri.tokovi_postaje).
   function naloziTokove(k) {
+    // Vsaka izbira (tudi lokalna ali brez programov) dobi stevilko: odgovor za prejsnjo postajo se zavrze.
+    var zahteva = M.tokoviZahteva = (M.tokoviZahteva || 0) + 1;
     M.tokovi = null; narisiTokove();
     if (!k || k.vrsta !== "radio" || !k.id) return;
     var id = k.id;
     klic("mediaTokovi", [id]).then(function (s) {
-      if (!Array.isArray(s) || s.length < 2) return;
+      if (zahteva !== M.tokoviZahteva || !Array.isArray(s) || s.length < 2) return;
       M.tokovi = { postaja: id, seznam: s, izbran: "", cas: Date.now() };
       narisiTokove();
     }).catch(function () {});
@@ -2638,6 +2654,8 @@
     v.hidden = false;
   }
   function medijIskanjePocisti() {
+    // Odlozeno iskanje in odgovori, ki so se na poti, po zaprtju ne smejo znova odpreti zadetkov.
+    clearTimeout(MI.cas); ++MI.zahteva;
     $("medijIskanjePolje").value = ""; $("medijZadetki").hidden = true; $("medijZadetki").textContent = ""; MI.zadetki = [];
   }
   function poveziMedijIskanje() {
@@ -2664,8 +2682,11 @@
                        naprava: "M3 4h18v12H3z M8 20h8 M12 16v4" };
   function izhodGost() {
     return { klic: function (m, a, ok, napaka) { klic(m, a).then(ok, napaka || function () {}); },
-             obvesti: function (k, z) { obvesti(t(k, z)); }, osvezi: naloziIzhode, narisi: narisiIzhode,
-             pozneje: function (ms, fn) { setTimeout(fn, ms); } };
+             // Slovar namizja nima kljuca filmNaNapravo (ima ga besedila.js Safeer OS): isto pove predvajaNa.
+             obvesti: function (k, z) { obvesti(t(k === "filmNaNapravo" ? "predvajaNa" : k, z)); }, osvezi: naloziIzhode, narisi: narisiIzhode,
+             pozneje: function (ms, fn) { setTimeout(fn, ms); },
+             // Film, serija ali TV gre na napravo s sliko (predvajajNaNapravo), glasba samo z zvokom - kot v os.js.
+             video: function () { var p = M.zadnje; return !!(p && p.stanje !== "ustavljeno" && /^(video|tv|film|serija|filmi|serije|dvd)$/.test(p.vrsta || "")); } };
   }
   function naloziIzhode() {
     return klic("zvok").then(function (z) { IZ.z = z || {}; narisiIzhode(); izrisiMedij(); }, function () { narisiIzhode(); });
@@ -3122,12 +3143,23 @@
     z.hidden = false; $("iskalnoPolje").setAttribute("aria-expanded", "true");
     oznaciZadetek();
   }
+  // Klik zunaj lupe skrije zadetke. Vrstica, ki jo je novo iskanje med klikom ze odstranilo (zastarela vrstica Line
+  // v izberiZadetek), ni klik zunaj: skrijZadetke() bi to novo iskanje preklical.
+  function klikZunajLupe(cilj) {
+    return !cilj.closest(".vrh") && !(cilj.isConnected === false && cilj.closest(".zadetek"));
+  }
   function appendIkona(b, src, ime) { b.appendChild(slikaAliCrka(src, ime || "?", "ikona-zadetka")); }
   function oznaciZadetek() {
     I.zadetki.forEach(function (b, i) { b.setAttribute("aria-selected", i === I.izbran ? "true" : "false"); });
     var b = I.zadetki[I.izbran]; if (b) b.scrollIntoView({ block: "nearest" });
   }
-  function skrijZadetke() { $("zadetki").hidden = true; $("iskalnoPolje").setAttribute("aria-expanded", "false"); I.zadetki = []; }
+  function skrijZadetke() {
+    // Odlozeno iskanje in zapozneli odgovori po zaprtju ne smejo vec risati zadetkov ali izvesti Enterja (I.st).
+    clearTimeout(I.casovnik); clearTimeout(I.enterCasovnik); I.st++; I.poEnter = false;
+    // Preklicano iskanje nima zadetkov: naslednji Enter z istim besedilom isce znova (ne caka na odgovor, ki ga ne bo).
+    if (I.caka) { I.caka = false; I.zadnji = ""; }
+    $("zadetki").hidden = true; $("iskalnoPolje").setAttribute("aria-expanded", "false"); I.zadetki = [];
+  }
   /* Iskanje z glasom (core/os_govor.py, na tem racunalniku). Prvi pritisk: ce prepoznave se ni, jo ponudimo prenesti
      (velikost pove Safeer OS); sicer poslusamo. Med poslusanjem drugi pritisk konca govor, Esc ga preklice.
      Prepoznano besedilo gre v polje in se isce kot natipkano - nic se ne odpre samo od sebe. */
@@ -3403,7 +3435,7 @@
     });
     document.addEventListener("click", function (e) {
       if (meniOdprt && !meniOdprt.contains(e.target) && !e.target.closest(".program")) zapriMeni();
-      if (!e.target.closest(".vrh")) skrijZadetke();
+      if (klikZunajLupe(e.target)) skrijZadetke();
       if (!e.target.closest(".vrh-orodja")) { $("meniPlosce").hidden = true; $("gumbPlosce").setAttribute("aria-expanded", "false"); }
     });
 

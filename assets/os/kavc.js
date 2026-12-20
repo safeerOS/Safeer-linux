@@ -204,6 +204,21 @@
     if (!prej) { plosek.cas[ime] = zdaj + 400; nacinTipk(); dejanje(); }
     else if (zdaj >= plosek.cas[ime]) { plosek.cas[ime] = zdaj + 130; dejanje(); }
   }
+  // Smer s ploska. Na drsniku (glasnost, polozaj) levo/desno spremeni vrednost, kot puscici na tipkovnici (naTipko),
+  // in ne odnese izbora drugam; dogodka input in change sta ista, kot ju poslje brskalnik ob tipki.
+  function smerPloska(smer) {
+    var el = document.activeElement;
+    if (el && el.type === "range" && (smer === "levo" || smer === "desno") && el.stepUp && el.stepDown) {
+      var prej = el.value;
+      if (smer === "desno") el.stepUp(); else el.stepDown();
+      if (el.value !== prej) {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return;
+    }
+    premakni(smer);
+  }
   function beriPlosek() {
     var ploski = navigator.getGamepads ? navigator.getGamepads() : [];
     for (var i = 0; i < ploski.length; i++) {
@@ -211,10 +226,10 @@
       if (!p || !p.buttons) continue;
       var g = function (n) { return !!(p.buttons[n] && p.buttons[n].pressed); };
       var x = p.axes && p.axes.length > 1 ? p.axes[0] : 0, y = p.axes && p.axes.length > 1 ? p.axes[1] : 0;
-      gumbPloska("gor", g(12) || y < -0.6, function () { premakni("gor"); });
-      gumbPloska("dol", g(13) || y > 0.6, function () { premakni("dol"); });
-      gumbPloska("levo", g(14) || x < -0.6, function () { premakni("levo"); });
-      gumbPloska("desno", g(15) || x > 0.6, function () { premakni("desno"); });
+      gumbPloska("gor", g(12) || y < -0.6, function () { smerPloska("gor"); });
+      gumbPloska("dol", g(13) || y > 0.6, function () { smerPloska("dol"); });
+      gumbPloska("levo", g(14) || x < -0.6, function () { smerPloska("levo"); });
+      gumbPloska("desno", g(15) || x > 0.6, function () { smerPloska("desno"); });
       gumbPloska("ok", g(0), function () { var el = document.activeElement; if (el && el !== document.body) el.click(); });
       gumbPloska("nazaj", g(1), nazaj);
       // Y: meni izbrane kartice (srcek, ogledano) - kot tipka Meni na tipkovnici.

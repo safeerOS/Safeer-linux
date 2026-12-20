@@ -33,14 +33,6 @@
 .kat-vir-sporocilo { min-height: 20px; }
 .kat-vir-sporocilo .gumb { margin-top: 8px; }
 .kat-katalog .prazno, .kat-epizode .prazno { color: var(--medlo); padding: 14px 0; }
-@media (max-width: 900px) {
-  .kat-dodaj-vir { grid-template-columns: 1fr; }
-  .kat-epizoda { grid-template-columns: 110px minmax(0,1fr); }
-  .kat-epizoda>img { width: 110px; height: 62px; }
-  .kat-epizoda .gumb { grid-column: 1 / -1; }
-  .kat-podrobnosti-junak { grid-template-columns: 100px minmax(0,1fr); }
-  .kat-podrobnosti-junak>img { width: 100px; height: 150px; }
-}
 .kat-napaka { max-width:680px;margin:18px auto;padding:18px 22px;border:1px solid rgba(235,87,87,.45);border-radius:14px;background:rgba(235,87,87,.09);text-align:center;font-weight:650;color:var(--rdeca) }
 .kat-napaka.kat-opozorilo { border-color:rgba(138, 199, 255, .35);background:rgba(138, 199, 255, .08);color:var(--besedilo);font-weight:550 }
 /* Zvrsti se prelomijo v vec vrstic: nicesar v medijskem centru ni treba pomikati v desno. */
@@ -88,6 +80,15 @@
 .kat-dodaj-vir input { min-width:0;height:44px;padding:0 13px;border:1px solid var(--rob);border-radius:11px;background:rgba(255,255,255,.06);outline:0 }
 .kat-dodaj-vir select { height:44px;padding:0 10px;border:1px solid var(--rob);border-radius:11px;background:var(--vnos);color:var(--besedilo);font:inherit;font-size:14px;outline:0;color-scheme:dark }
 .kat-dodaj-vir input:focus { border-color:var(--zelena) }
+/* Ozko okno: ZA osnovnimi pravili zgoraj (ista teza selektorjev - velja poznejse pravilo v datoteki). */
+@media (max-width: 900px) {
+  .kat-dodaj-vir { grid-template-columns: 1fr; }
+  .kat-epizoda { grid-template-columns: 110px minmax(0,1fr); }
+  .kat-epizoda>img { width: 110px; height: 62px; }
+  .kat-epizoda .gumb { grid-column: 1 / -1; }
+  .kat-podrobnosti-junak { grid-template-columns: 100px minmax(0,1fr); }
+  .kat-podrobnosti-junak>img { width: 100px; height: 150px; }
+}
 .kat-viri { display:flex;flex-direction:column;gap:7px;margin-top:12px }
 .kat-vir { display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--rob);border-radius:12px;background:var(--kartica) }
 .kat-vir>svg { color:var(--zelena) }
