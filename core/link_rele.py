@@ -719,25 +719,36 @@ class AgentHuba:
 
 # ------------------------------------------------------------------ odjemalec: lokalna vrata do oddaljenega huba
 
-def _uid_lokalne_povezave(vrata_odjemalca: int, nasa_vrata: int, tabela: str = "/proc/net/tcp") -> Optional[int]:
+#: Tabeli povezav jedra: (pot, ali je zapis IPv6). Program z vticnico IPv6, povezan na ::ffff:127.0.0.1, je samo v drugi.
+_TABELE_TCP = (("/proc/net/tcp", False), ("/proc/net/tcp6", True))
+#: 127.0.0.1 kot naslov IPv4 v IPv6, kot ga izpise /proc/net/tcp6 (besede v vrstnem redu procesorja).
+_ZANKA_V6 = "".join("%08X" % x for x in struct.unpack("=4I", b"\x00" * 10 + b"\xff\xff" + socket.inet_aton("127.0.0.1")))
+
+
+def _uid_lokalne_povezave(vrata_odjemalca: int, nasa_vrata: int, tabela: str = "") -> Optional[int]:
     """Uporabnik (uid) procesa, ki se je na 127.0.0.1 povezal z nasimi vrati; None, ce se ne da ugotoviti.
 
     TCP nima SO_PEERCRED (ta velja le za Unix vticnice), zato na Linuxu pogledamo tabelo jedra: vrstica, kjer
-    je lokalni konec odjemalceva vrata in oddaljeni konec nasa vrata, ima v 8. stolpcu uid lastnika."""
-    try:
-        with open(tabela, "r", encoding="ascii") as d:
-            vrstice = d.read().splitlines()[1:]
-    except OSError:
-        return None
-    for v in vrstice:
-        polja = v.split()
-        if len(polja) < 8:
-            continue
+    je lokalni konec odjemalceva vrata in oddaljeni konec nasa vrata, ima v 8. stolpcu uid lastnika. Pogledamo
+    tudi /proc/net/tcp6: brez nje je drug uporabnik z vticnico IPv6 veljal za neznanega in sel mimo (20. 12. 2026).
+    `tabela`: ena tabela v zapisu /proc/net/tcp (preizkusi)."""
+    for pot, v6 in (((tabela, False),) if tabela else _TABELE_TCP):
         try:
-            if int(polja[1].rsplit(":", 1)[1], 16) == vrata_odjemalca and int(polja[2].rsplit(":", 1)[1], 16) == nasa_vrata:
-                return int(polja[7])
-        except ValueError:
+            with open(pot, "r", encoding="ascii", errors="replace") as d:
+                vrstice = d.read().splitlines()[1:]
+        except OSError:
             continue
+        for v in vrstice:
+            polja = v.split()
+            if len(polja) < 8:
+                continue
+            try:
+                nas_naslov, nasa = polja[2].rsplit(":", 1)
+                if int(polja[1].rsplit(":", 1)[1], 16) == vrata_odjemalca and int(nasa, 16) == nasa_vrata \
+                        and (not v6 or nas_naslov.upper() == _ZANKA_V6):
+                    return int(polja[7])
+            except (ValueError, IndexError):
+                continue
     return None
 
 
