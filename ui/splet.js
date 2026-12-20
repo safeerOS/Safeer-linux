@@ -263,8 +263,8 @@
   function imaPoverilnice(q) {
     var m = /^[a-z][a-z0-9+.-]*:\/\//i.exec(q), gost = (m ? q.slice(m[0].length) : q).split(/[\/?#\s]/)[0];
     var at = gost.lastIndexOf("@"), upor = gost.slice(0, at);
-    // Samo z geslom (»upor:geslo@«) in brez presledka: »ssh://git@github.com«, »ime@posta.si« in stavki gredo k iskalniku kot prej.
-    return !/\s/.test(q) && at > 0 && at < gost.length - 1 && upor.indexOf(":") >= 0 && (!!m || NE_SPLETNE_SHEME[upor.split(":")[0].toLowerCase()] !== 1);
+    // Samo z geslom (»upor:geslo@«); brez sheme le brez presledka: »ssh://git@github.com«, »ime@posta.si« in stavki gredo k iskalniku kot prej.
+    return at > 0 && at < gost.length - 1 && upor.indexOf(":") >= 0 && (!!m || (!/\s/.test(q) && NE_SPLETNE_SHEME[upor.split(":")[0].toLowerCase()] !== 1));
   }
   function vNaslov(vnos) {
     var q = (vnos || "").trim();

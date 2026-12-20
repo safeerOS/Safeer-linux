@@ -243,7 +243,7 @@ def _ima_geslo(s: str) -> bool:
     gost = re.split(r"[/?#\s]", s[m.end():] if m else s, maxsplit=1)[0]
     at = gost.rfind("@")
     upor = gost[:at] if 0 < at < len(gost) - 1 else ""          # brez gostitelja za @ (»ime:@/«) ni naslov
-    return not re.search(r"\s", s) and ":" in upor and (bool(m) or upor.split(":", 1)[0].lower() not in _NE_SPLETNE_SHEME)
+    return ":" in upor and (bool(m) or (not re.search(r"\s", s) and upor.split(":", 1)[0].lower() not in _NE_SPLETNE_SHEME))
 
 
 def naslov_za_lupo(besedilo: str) -> str:

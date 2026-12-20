@@ -22,7 +22,8 @@ def v_naslov(nizi):
 class TestPoverilniceNeGrejoIskalniku(unittest.TestCase):
     def test_neveljaven_naslov_z_geslom_se_zavrne(self):
         izid = v_naslov(["https://alice:geslo@example.com:65536/", "http://admin:geslo@-x.si/",
-                         "admin:geslo@192.168.1.1:0", "ftp://u:p@primer.si:99999"])
+                         "admin:geslo@192.168.1.1:0", "ftp://u:p@primer.si:99999",
+                         "https://alice:geslo@example.com:99999 /pot"])
         for niz, url in izid.items():
             with self.subTest(niz=niz):
                 self.assertEqual(url, "")
@@ -49,7 +50,7 @@ class TestPoverilniceNeGrejoIskalniku(unittest.TestCase):
 class TestPythonEnakoKotJs(unittest.TestCase):
     """core/config.naslov_ali_iskanje (glavna naslovna vrstica) uporablja isto pravilo kot ui/splet.js."""
     NIZI = ["https://alice:geslo@example.com:65536/", "http://admin:geslo@-x.si/", "admin:geslo@192.168.1.1:0",
-            "ftp://u:p@primer.si:99999", "https://alice:geslo@example.com:8443/", "admin:geslo@192.168.1.1/",
+            "ftp://u:p@primer.si:99999", "https://alice:geslo@example.com:99999 /pot", "https://alice:geslo@example.com:8443/", "admin:geslo@192.168.1.1/",
             "ssh://git@github.com/x", "ime@posta.si", "mailto:a@b.si", "sip:a:b@c.si",
             "?alice:geslo@example.com:65536", "vreme ljubljana", "safeer.si", "ime:@/", "kontakt:ana@x.si pomoc", "a:b@c d"]
 
@@ -57,7 +58,7 @@ class TestPythonEnakoKotJs(unittest.TestCase):
         import sys
         sys.path.insert(0, os.path.join(KOREN, "core"))
         from config import naslov_ali_iskanje
-        for niz in self.NIZI[:4]:
+        for niz in self.NIZI[:5]:
             with self.subTest(niz=niz):
                 self.assertEqual(naslov_ali_iskanje(niz, DDG), "")
 
