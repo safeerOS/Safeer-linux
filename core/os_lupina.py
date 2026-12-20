@@ -123,13 +123,14 @@ def pripravi(argv: list, pozno: bool = False) -> bool:
         _qt_app.setQuitOnLastWindowClosed(False)     # zivljenje procesa vodi Gtk.Application
         _qt_app.setApplicationName("Safeer OS")
         _qt_app.setDesktopFileName("io.github.memelandfaner.SafeerOS")
-        if nastavljen_egl:
-            okolje_procesa.povrni("QT_XCB_GL_INTEGRATION", egl_prej)   # programi, ki jih Safeer OS zazene, izberejo sami
         return True
     except Exception as e:  # noqa: BLE001 - brez Qt: prejsnja delovna povrsina
         print("[SafeerOS lupina] Qt ni na voljo:", e, flush=True)
         _qt_app = None
         return False
+    finally:
+        if nastavljen_egl:          # tudi ob neuspehu: programi, ki jih Safeer OS zazene, izberejo sami
+            okolje_procesa.povrni("QT_XCB_GL_INTEGRATION", egl_prej)
 
 
 def dejavna() -> bool:

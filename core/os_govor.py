@@ -407,6 +407,9 @@ class Govor:
             dogodek("tisina", {})
             return
         dogodek("prepoznavam", {})
+        # Tudi ko je snemanje koncala zaznava (tisina po govoru) in ne uporabnik: sprotna nit, ki se tece, ne sme
+        # zagnati svojega whisperja ob koncni prepoznavi niti poslati »delno« za »besedilo« (CodeRabbit, kos 10).
+        seja["ustavi"].set()
         self._ustavi_proces(seja)                            # sprotna prepoznava ni vec potrebna
         surovo = self.prepoznaj(bytes(posneto), jezik, seja)
         if seja["preklici"].is_set():
@@ -424,6 +427,8 @@ class Govor:
         kopija = bytes(posneto)
 
         def delo():
+            if seja["ustavi"].is_set():
+                return                                       # koncna prepoznava ze tece: brez drugega whisperja
             besedilo = self.prepoznaj(kopija, jezik, seja, kopiraj=False)
             if besedilo and not seja["ustavi"].is_set():
                 dogodek("delno", {"besedilo": besedilo})

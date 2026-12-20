@@ -92,6 +92,11 @@ class ZrcaloTest(unittest.TestCase):
         p2 = mock.patch.object(os_katalog.sys, "platform", "linux")
         p2.start()
         self.addCleanup(p2.stop)
+        # Vsak preizkus s svojim seznamom pozabljenih oznak: test_pozabi_izbrise_zrcalo pozabi »abc«, naslednji
+        # preizkus pa isto oznako uporabi znova (v izdelku se oznaka nikoli ne ponovi; CodeRabbit, kos 10).
+        p3 = mock.patch.object(os_katalog, "_ZRCALO_POZABLJENO", set())
+        p3.start()
+        self.addCleanup(p3.stop)
 
     def _s(self, zaklenjena, odklenem=False):
         z = _Zbirka(zaklenjena)

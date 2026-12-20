@@ -123,10 +123,12 @@ def _zrcalo_pisi(d: dict) -> bool:
         return False        # zrcalo je pomoč: brez njega ostane samo sistemska zbirka
 
 
-def _zrcalo_shrani(oznaka: str, geslo: str) -> None:
+def _zrcalo_shrani(oznaka: str, geslo: str, ce_ni_pozabljena: bool = False) -> None:
     from core import shramba_json
     pot = _zrcalo_pot()
     with _ZRCALO_ZAKLEP:
+        if ce_ni_pozabljena and oznaka in _ZRCALO_POZABLJENO:
+            return                  # pozabljena skrivnost ne gre nazaj v zrcalo (oznaka se nikoli ne ponovi)
         try:
             os.makedirs(os.path.dirname(pot), mode=0o700, exist_ok=True)
             with shramba_json.zaklep_zapisa(pot) as drzi:
@@ -228,7 +230,9 @@ def razkrij(vrednost: str) -> str:
     if geslo is None and _odkleni_zbirko(Secret):
         geslo = Secret.password_lookup_sync(shema, atributi, None)
     if geslo is not None:
-        _zrcalo_shrani(oznaka, geslo)       # naslednji zagon z zaklenjeno zbirko ne sme ostati brez kljuca
+        # Naslednji zagon z zaklenjeno zbirko ne sme ostati brez kljuca. Oznaka, ki jo je pozabi (druga nit) oznacil
+        # za pozabljeno - pred tem branjem ali med njim, zbirka pa je se ni izbrisala - ne gre nazaj v zrcalo.
+        _zrcalo_shrani(oznaka, geslo, ce_ni_pozabljena=True)
     if geslo is None:
         raise RuntimeError("Gesla ni v zbirki skrivnosti.")
     return geslo

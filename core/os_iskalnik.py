@@ -55,6 +55,7 @@ class Indeks:
         self._gradi = False
         self._konec_gradnje = threading.Event()
         self.zgrajen = 0.0          # time.monotonic() konca zadnje gradnje
+        self.zgrajen_od = 0.0       # time.monotonic() začetka zadnje gradnje: sprememba med gradnjo je v indeksu morda ni
         self.zgrajen_ura = 0.0      # time.time() začetka zadnje gradnje: kar je novejše, v indeksu morda ni
         self.zastarel_ob = 0.0      # time.monotonic() zadnje znane spremembe (Safeer je kaj premaknil)
         self.nepopoln = False       # gradnja se je ustavila pri meji vnosov ali časa
@@ -70,7 +71,7 @@ class Indeks:
         zdaj = time.monotonic()
         if zdaj - self.zgrajen > STAROST_S:
             return True
-        return self.zastarel_ob > self.zgrajen and zdaj - self.zgrajen > NAJMANJ_MED_GRADNJAMA_S
+        return self.zastarel_ob > self.zgrajen_od and zdaj - self.zgrajen > NAJMANJ_MED_GRADNJAMA_S
 
     def zastarel(self) -> None:
         """Safeer je sam kaj ustvaril, premaknil ali preimenoval: naslednje iskanje naj indeks obnovi."""
@@ -158,6 +159,7 @@ class Indeks:
                 time.sleep(0)          # prepusti izvajanje vmesniku (GIL)
         self._podatki = (bytes(kljuci), zac_k, bytes(imena), zac_i, mapa_vnosa, bytes(je_mapa), mape, bytes(globine))
         self.vnosov, self.nepopoln, self.zgrajen, self.zgrajen_ura = n, nepopoln, time.monotonic(), zacetek_ura
+        self.zgrajen_od = zacetek
         return n
 
     # ------------------------------------------------------------------ iskanje

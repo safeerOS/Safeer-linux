@@ -248,9 +248,10 @@ class Prenosi:
                 if delo["skupaj"] and shutil.disk_usage(delo["mapa"]).free < delo["skupaj"] + (100 << 20):
                     raise ValueError("prostor")
                 cilj = ciljna_pot(delo["mapa"], delo["ime"])
-                zacasna = cilj + ".safeer-delno"
+                # Enolicno zacasno ime in "xb": socasna prenosa iste datoteke ne piseta v isto zacasno datoteko.
+                zacasna = "%s.%s.safeer-delno" % (cilj, uuid.uuid4().hex[:8])
                 h = hashlib.sha256()
-                with open(zacasna, "wb") as f:
+                with open(zacasna, "xb") as f:
                     while True:
                         kos = o.read(1 << 16)
                         if delo.get("preklic"):
@@ -265,7 +266,11 @@ class Prenosi:
             # GitHub objavi SHA-256 vsake datoteke; ce ga imamo, se mora ujemati (sicer datoteke ne obdrzimo).
             if delo["sha256"] and h.hexdigest() != delo["sha256"]:
                 raise ValueError("kontrolna")
-            os.replace(zacasna, cilj)
+            with self._zaklep:
+                # Ime dolocimo znova tik pred premikom: kar je medtem nastalo na tem imenu (drug prenos, uporabnik),
+                # se ne prepise. shortcut: drug proces v oknu med preverbo in premikom ni izkljucen (O_EXCL, ce bo treba).
+                cilj = ciljna_pot(delo["mapa"], delo["ime"])
+                os.replace(zacasna, cilj)
             zacasna = ""
             delo.update(stanje="koncano", pot=cilj, ime=os.path.basename(cilj), preverjeno=bool(delo["sha256"]))
         except Exception as e:  # noqa: BLE001 - prenos ne sme podreti Safeer OS

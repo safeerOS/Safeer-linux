@@ -221,7 +221,10 @@ def _absolute(base: str, value: Any) -> str:
     if not raw:
         return ""
     url = urllib.parse.urljoin(base, raw)
-    return url if urllib.parse.urlsplit(url).scheme in ("http", "https", "file") else ""
+    shema = urllib.parse.urlsplit(url).scheme
+    if shema == "file" and urllib.parse.urlsplit(str(base or "")).scheme != "file":
+        return ""               # krajevna pot samo iz krajevnega vira (knjiznica, DVD), nikoli iz oddaljenega kataloga
+    return url if shema in ("http", "https", "file") else ""
 
 
 _VDELANI_PREDVAJALNIKI = ("w.soundcloud.com", "bandcamp.com")
@@ -3510,12 +3513,19 @@ class MediaCenter:
             encrypted = self._secret_encryptor(auth.get("token") or raw_secret)
         except Exception:
             return {"ok": False, "napaka": "Prijava ni uspela; preveri HTTPS naslov in uporabniške podatke."}
+
+        def pozabi_geslo() -> None:
+            # Vsak izhod brez shranjenega vira skrivnost pozabi (brez sirot v zbirki; CodeRabbit, kos 10). Prazna
+            # skrivnost (dodatek brez gesla) v zbirko ni sla: zanjo se pozabi ne klice.
+            if auth.get("token") or raw_secret:
+                self._pozabi_skrivnost(encrypted)
         if provider == "stremio":
             try:
                 razlog = media_servers.stremio_preveri(base)
             except Exception:
                 razlog = "Dodatka ni bilo mogoče prebrati; preveri naslov manifest.json."
             if razlog:
+                pozabi_geslo()
                 return {"ok": False, "napaka": razlog, "sporocilo": razlog}
         if provider == "stremio" and not _text(name, 80):
             # Brez imena: ime iz manifesta (»Torrentio«, ne gostitelj), kot v Stremiu in na Androidu.
@@ -3530,6 +3540,7 @@ class MediaCenter:
         if skriven and not base.startswith("https://"):
             # Pregled Grok U5/N6: zeton samo po HTTPS - »domace omrezje« po http je drugje (kavarna) tuj racunalnik.
             napaka = "Dodatek z osebnim žetonom ali ključem deluje samo prek HTTPS (žeton bi sicer šel po omrežju nešifriran)."
+            pozabi_geslo()
             return {"ok": False, "napaka": napaka, "sporocilo": napaka}
         koreni = {media_servers._stremio_koren(base), media_servers._stremio_koren(skrivni_dodatki.v_nadomestek(base))}
 
@@ -3541,6 +3552,7 @@ class MediaCenter:
         with self._lock:
             if podvojen(self._load().get("osebni_strezniki", [])):
                 # Pred sifriranjem (Grok N11): ponovno dodajanje ne pusti sirote v zbirki skrivnosti.
+                pozabi_geslo()
                 napaka = "Ta dodatek je že dodan." if provider == "stremio" else "Ta strežnik je že dodan."
                 return {"ok": False, "napaka": napaka, "sporocilo": napaka, "podvojen": True}
         if skriven:
@@ -3551,6 +3563,7 @@ class MediaCenter:
             if not url_enc:
                 napaka = ("Dodatka z osebnim žetonom ni mogoče varno shraniti, ker zbirka gesel sistema ni na voljo. "
                           "Odkleni jo ali jo nastavi in poskusi znova.")
+                pozabi_geslo()
                 return {"ok": False, "napaka": napaka, "sporocilo": napaka}
             shranjen = skrivni_dodatki.odkleni(base)
         source = {"id": source_id, "vrsta": "streznik", "ponudnik": provider,
@@ -3570,6 +3583,7 @@ class MediaCenter:
             if podvojen(sources):
                 if url_enc:
                     self._pozabi_skrivnost(url_enc)
+                pozabi_geslo()
                 napaka = "Ta dodatek je že dodan." if provider == "stremio" else "Ta strežnik je že dodan."
                 return {"ok": False, "napaka": napaka, "sporocilo": napaka, "podvojen": True}
             if provider == "stremio" and not skriven:
@@ -3580,6 +3594,7 @@ class MediaCenter:
             except OSError:
                 if url_enc:
                     self._pozabi_skrivnost(url_enc)
+                pozabi_geslo()
                 raise
         if provider == "stremio" and not skriven:
             self._vir_potrjen(viri_sink.STREMIO, base)
@@ -3746,6 +3761,7 @@ class MediaCenter:
                 elif kljuc not in videni:
                     videni.add(kljuc)
                     tokovi.append(t)
+        izpadi.extend(koreni[10:])          # nevprasani dodatki (nad deset) niso odgovor »tega ni«
         self._tokovi_odgovor.vsi = not izpadi
         return tok_izbira.zdruzi_dvojnike(tokovi)
 
@@ -6456,9 +6472,18 @@ class MediaCenter:
                 for v in uvozeni_viri:
                     if not isinstance(v, dict):
                         continue
+                    # Zozitev (CodeRabbit, kos 10): id in naslov samo niz (stevilka je podrla refresh_all), naslov vira
+                    # samo http(s) ali custom://, vnosi samo slovarji s predvajljivim naslovom http(s), brez »lastni«.
+                    if not isinstance(v.get("id") or "", str) or not isinstance(v.get("url") or "", str):
+                        continue
                     url = v.get("url") or f"custom://{v.get('id', int(time.time()))}"
+                    if not url.startswith(("http://", "https://", "custom://")):
+                        continue
                     ime = _text(v.get("ime") or v.get("name") or "Uvoženi vir", 80)
-                    vnosi = v.get("vnosi") if isinstance(v.get("vnosi"), list) else []
+                    vnosi = [{k: x[k] for k in x if k != "lastni"}
+                             for x in (v.get("vnosi") if isinstance(v.get("vnosi"), list) else [])[:MAX_SOURCE_ITEMS]
+                             if isinstance(x, dict) and str(x.get("url") or "").startswith(("http://", "https://"))
+                             and je_predvajljiv_naslov(x["url"])]
 
                     najden = next((x for x in obstojeci_viri if x.get("url") == url or (x.get("id") and x.get("id") == v.get("id"))), None)
                     if najden:
