@@ -48,16 +48,30 @@ def zazeni(ukaz: list, *, dolgoziv: bool = False, **kwargs: Any) -> subprocess.P
     with _zaklep:
         _skupine[p.pid] = p.pid          # setsid: skupina ima stevilko otroka
         # Nadomestni objekt brez poll() (preizkusi nadomestijo Popen) ni pravi otrok: odstrani ga, ne podri zagona.
-        for pid in [pid for pid, (q, _g) in _dolgozivi.items()
-                    if not callable(getattr(q, "poll", None)) or q.poll() is not None]:
-            _dolgozivi.pop(pid, None)
-            _skupine.pop(pid, None)
+        koncani = [(pid, q) for pid, (q, _g) in _dolgozivi.items()
+                   if not callable(getattr(q, "poll", None)) or q.poll() is not None]
+    # Glavni proces je koncal, potomci v njegovi skupini pa se tecejo (soffice.bin, upodabljalnik): zapis ostane, da
+    # jih pospravi_vse() ob izhodu najde. Preverba (/proc) zunaj zaklepa.
+    koncani = [(pid, q) for pid, q in koncani
+               if not callable(getattr(q, "poll", None)) or (g := _skupina(q)) is None
+               or not _skupina_zivi(g) or _stevilka_ponovno_izdana(g)]
+    with _zaklep:
+        for pid, q in koncani:
+            if _dolgozivi.get(pid, (None, None))[0] is q:      # medtem ga ni zamenjal nov otrok z isto stevilko
+                _dolgozivi.pop(pid, None)
+                _skupine.pop(pid, None)
         if dolgoziv:
             _dolgozivi[p.pid] = (p, p.pid)
             if not _atexit["namescen"]:
                 atexit.register(pospravi_vse)
                 _atexit["namescen"] = True
     return p
+
+
+def _stevilka_ponovno_izdana(skupina: int) -> bool:
+    """Glavni proces skupine je ze pobran (poll): dokler ima skupina clane, jedro njene stevilke ne da nikomur. Proces
+    s to stevilko je zato tuj - skupina se je izpraznila in stevilko je dobil nekdo drug; tak zapis zavrzemo."""
+    return os.path.exists("/proc/%d" % skupina)
 
 
 def _skupina(p: Any) -> Optional[int]:

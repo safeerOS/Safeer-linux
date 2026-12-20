@@ -119,7 +119,7 @@ def izhodna_pot(pot: str, konc: str) -> str:
     osnova = os.path.splitext(ime)[0]
     kandidat = os.path.join(mapa, f"{osnova}.{konc}")
     n = 1
-    while os.path.exists(kandidat):
+    while os.path.lexists(kandidat):     # tudi povezava brez cilja je zasedeno ime (O_EXCL v _teci jo zavrne)
         kandidat = os.path.join(mapa, f"{osnova} ({n}).{konc}")
         n += 1
     return kandidat
@@ -184,7 +184,6 @@ class Pretvorbe:
     def _teci(self, delo: dict, pot: str, konc: str, sk: str, orodje_pot: str) -> None:
         with self._omejitev:
             delo["stanje"] = "pretvarjam"
-            izhod = izhodna_pot(pot, konc)
             try:
                 zacasna = _zacasna_mapa()
             except OSError:
@@ -216,7 +215,25 @@ class Pretvorbe:
                     delo["koda"] = delo["koda"] or "ni_uspelo"
                     delo["stanje"] = "napaka"
                     return
-                shutil.move(narejeno, izhod)
+                # Ime izberemo sele zdaj in si ga rezerviramo (O_EXCL): pretvorba traja do pol ure, medtem lahko isto
+                # ime dobi druga pretvorba ali uporabnikova datoteka - shutil.move bi jo prepisal.
+                for _poskus in range(100):
+                    izhod = izhodna_pot(pot, konc)
+                    try:
+                        os.close(os.open(izhod, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+                        break
+                    except FileExistsError:
+                        continue               # ime je ravnokar zasedel nekdo drug: naslednje prosto
+                else:
+                    raise FileExistsError(izhod)
+                try:
+                    shutil.move(narejeno, izhod)
+                except BaseException:
+                    try:
+                        os.unlink(izhod)       # nasa prazna rezervacija ali napol prepisana kopija
+                    except OSError:
+                        pass
+                    raise
                 delo.update(stanje="koncano", izhod=os.path.basename(izhod), pot_izhoda=izhod,
                             velikost=os.path.getsize(izhod))
             except Exception:  # noqa: BLE001 - pretvorba ne sme podreti Safeer OS

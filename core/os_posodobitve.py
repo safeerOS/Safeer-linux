@@ -197,10 +197,23 @@ def _zadnje_izdano(pot: str, kljuc: str = "izdano") -> str:
     return v if isinstance(v, str) else ""
 
 
-def _shrani_stanje(pot: str, spremembe: dict) -> bool:
-    """Atomarno doda `spremembe` v datoteko stanja (ostala polja ostanejo); False, ce ni mogoce."""
+def _je_starejse(novo, shranjeno) -> bool:
+    """Ali je cas `novo` pred veljavnim shranjenim casom (neveljaven shranjen cas ne steje - kot v preveri_svezino)."""
+    try:
+        return _cas(novo) < _cas(shranjeno)
+    except NapakaSvezine:
+        return False
+
+
+def _shrani_stanje(pot: str, spremembe: dict, samo_visje: bool = False) -> bool:
+    """Atomarno doda `spremembe` v datoteko stanja (ostala polja ostanejo); False, ce ni mogoce.
+
+    samo_visje (cas 'izdano'): veljavne shranjene vrednosti nizja ne zamenja. Primerjava in zapis sta pod istim
+    zaklepom - dve hkratni preverbi (videni 12 in 11) sicer pustita 11 in pozneje sprejmeta seznam, starejsi od 12."""
     with _ZAKLEP_STANJA:
         d = _beri_stanje(pot)
+        if samo_visje:
+            spremembe = {k: v for k, v in spremembe.items() if not _je_starejse(v, d.get(k))}
         d.update(spremembe)
         try:
             os.makedirs(os.path.dirname(pot) or ".", exist_ok=True)
@@ -215,7 +228,7 @@ def _shrani_stanje(pot: str, spremembe: dict) -> bool:
 
 def _shrani_izdano(pot: str, izdano: str, kljuc: str = "izdano") -> None:
     """Shrani najvisjo videno izdajo; ce ni mogoce, anti-rollback tiho odpove (svezina se velja)."""
-    _shrani_stanje(pot, {kljuc: izdano})
+    _shrani_stanje(pot, {kljuc: izdano}, samo_visje=True)
 
 
 def izbrani_kanal(pot: Optional[str] = None) -> str:
@@ -629,8 +642,19 @@ def namesti_linux(nacin: str, poti: List[str], vsote: Optional[List[str]] = None
         zdajsnji = os.environ.get("APPIMAGE") or ""
         if not zdajsnji or not poti:
             raise RuntimeError("AppImage ni znan")
-        shutil.move(poti[0], zdajsnji)
-        os.chmod(zdajsnji, 0o755)
+        # Prenos (~/.cache) je lahko na drugem datotecnem sistemu kot AppImage: shutil.move bi tam pisal naravnost v
+        # tekoco datoteko (napol zapisana ob prekinitvi ali polnem disku). Zato najprej ob njo, nato atomarna zamenjava.
+        zacasni = zdajsnji + ".novo"
+        try:
+            shutil.move(poti[0], zacasni)
+            os.chmod(zacasni, 0o755)
+            os.replace(zacasni, zdajsnji)
+        except BaseException:
+            try:
+                os.unlink(zacasni)
+            except OSError:
+                pass
+            raise
         return subprocess.CompletedProcess(["appimage", zdajsnji], 0, zdajsnji, "")
     raise RuntimeError("neznan nacin namestitve")
 

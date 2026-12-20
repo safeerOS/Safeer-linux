@@ -141,7 +141,12 @@ def _javen_sledilnik(t: str) -> bool:
     try:
         ip = ipaddress.ip_address(gostitelj)
     except ValueError:
-        return True
+        # Skrajsan ali sestnajstiski zapis IPv4 (»127.1«, »0x7f.0.0.1«) razclenjevalniki URL berejo kot naslov:
+        # presodimo ga kot naslov (brez DNS). Kar ni naslov, je ime.
+        try:
+            ip = ipaddress.ip_address(socket.inet_aton(gostitelj))
+        except (OSError, ValueError):          # ValueError: znak NUL v imenu (magnet z druge naprave)
+            return True
     return ip.is_global
 
 
@@ -516,6 +521,8 @@ class Torrenti:
         #: Na zahtevo: ali motor dela (prenos, deljenje naprej - nadzor vsakih 10 s) in koliko tokov je odprtih.
         self._dela = False
         self._aktivni_tokovi = 0
+        #: id torrenta -> stevilo odprtih tokov predvajalnika (ciscenje gledanja takega torrenta ne odstrani).
+        self._odprti_tokovi: Dict[int, int] = {}
         self.ime_storitve = "torrent_naprave" if self.svoj_dht else "torrent"
         storitve_na_zahtevo.registriraj(
             self.ime_storitve, storitve_na_zahtevo.NA_ZAHTEVO, MIROVANJE_S, tece=self.tece, ustavi=self.ustavi_motor,
@@ -620,6 +627,11 @@ class Torrenti:
     def zaposlen(self) -> bool:
         """Motor dela: prenos, ki se ni koncal, izrecno deljenje naprej ali odprt tok predvajalnika (glej _nadzoruj)."""
         return self._dela or self._aktivni_tokovi > 0
+
+    def tok_odprt(self, tid: int) -> bool:
+        """Ali predvajalnik ravnokar bere tok tega torrenta (odprta zahteva na posredniku toka)."""
+        with self._zaklep:
+            return self._odprti_tokovi.get(int(tid), 0) > 0
 
     def ustavi_motor(self) -> None:
         """Ustavitev ob mirovanju (core/storitve_na_zahtevo): konca samo rqbit. Posrednik toka in naslovi, ki jih ima
@@ -994,6 +1006,7 @@ class _Obravnava(os_deskriptorji.RokCakanjaZahteve, http.server.BaseHTTPRequestH
         glave = {"Range": self.headers["Range"]} if self.headers.get("Range") else {}
         with torrenti._zaklep:
             torrenti._aktivni_tokovi += 1
+            torrenti._odprti_tokovi[tid] = torrenti._odprti_tokovi.get(tid, 0) + 1
         try:
             if not torrenti.tece():
                 # Motor se je ustavil med mirovanjem (MIROVANJE_S), predvajalnik pa nadaljuje: zazenemo ga znova, torrent
@@ -1001,9 +1014,10 @@ class _Obravnava(os_deskriptorji.RokCakanjaZahteve, http.server.BaseHTTPRequestH
                 torrenti.zazeni()
                 torrenti._api("POST", "/torrents/%d/start" % tid, cas=10)
             torrenti._rabi()
-        except (NapakaTorrenta, OSError):
+        except Exception:  # noqa: BLE001 - vsaka napaka zagona mora sprostiti stevca, sicer ciscenje torrenta nikoli ne odstrani
             with torrenti._zaklep:
                 torrenti._aktivni_tokovi -= 1
+                torrenti._odprti_tokovi[tid] = torrenti._odprti_tokovi.get(tid, 0) - 1
             self._prazen(503)
             return
         try:
@@ -1011,6 +1025,7 @@ class _Obravnava(os_deskriptorji.RokCakanjaZahteve, http.server.BaseHTTPRequestH
         finally:
             with torrenti._zaklep:
                 torrenti._aktivni_tokovi -= 1
+                torrenti._odprti_tokovi[tid] = torrenti._odprti_tokovi.get(tid, 0) - 1
             torrenti._rabi()
 
     def _prenesi_tok(self, torrenti, tid: int, i: int, glave: dict, deli: list, samo_glava: bool) -> None:

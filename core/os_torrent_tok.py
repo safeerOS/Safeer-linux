@@ -15,8 +15,10 @@ Pravila (ista kot pri pomoci napravam, core/link_datoteke.py):
 
 from __future__ import annotations
 
+import functools
 import os
 import re
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -112,6 +114,8 @@ def pocisti(torrenti, pot: Optional[str] = None, zdaj: Optional[float] = None,
             if t.get("lastna"):
                 return                     # uporabnikova datoteka, ki jo deli: nikoli
             try:
+                if getattr(torrenti, "tok_odprt", lambda _tid: False)(int(t["id"])):
+                    return                 # predvajalnik ga ravnokar bere (dolga seja brez nove priprave): pocakamo
                 ok = bool(torrenti.odstrani(int(t["id"]), z_datotekami=True))
             except Exception:  # noqa: BLE001
                 ok = False
@@ -154,6 +158,23 @@ def _izberi(datoteke: List[dict], indeks: Optional[int], ime: str) -> Optional[d
     return max(videi, key=lambda d: int(d.get("velikost") or 0)) if videi else None
 
 
+def _steje_pripravo(f):
+    """Med klicem je priprava »v teku« (_PRIPRAVE_V_TEKU): ciscenje motorja takrat ne ugasne. Zaklep samo okoli stevca."""
+    @functools.wraps(f)
+    def ovoj(*a, **k):
+        global _PRIPRAVE_V_TEKU, _ZADNJA_PRIPRAVA
+        with _PRIPRAVE_ZAKLEP:
+            _PRIPRAVE_V_TEKU += 1
+        try:
+            return f(*a, **k)
+        finally:
+            with _PRIPRAVE_ZAKLEP:
+                _PRIPRAVE_V_TEKU -= 1
+                _ZADNJA_PRIPRAVA = time.time()      # tok je pravkar dobil predvajalnik: motor naj ostane
+    return ovoj
+
+
+@_steje_pripravo
 def pripravi(hash_: str, indeks: Optional[int] = None, ime: str = "", sledilniki: Iterable[str] = (),
              torrenti=None, zmogljivost=None, mape_stanja=None, pot: Optional[str] = None,
              motor_napredek=None, motor_preklic=None) -> dict:
@@ -201,8 +222,12 @@ def pripravi(hash_: str, indeks: Optional[int] = None, ime: str = "", sledilniki
     # Torrent, ki ga motor ze ima in ni med "prenosi zaradi gledanja", je uporabnik dodal sam: ne belezimo ga,
     # da ga ciscenje ne odstrani.
     ze_v_motorju = False
+    ze_izbrana = False      # izbrana datoteka se ze prenasa: prostor zanjo je bil preverjen ob dodajanju
     try:
-        ze_v_motorju = any(link_datoteke._hash_torrenta(torrenti, t) == hash_ for t in torrenti.seznam())
+        for t in torrenti.seznam():
+            if link_datoteke._hash_torrenta(torrenti, t) == hash_:
+                ze_v_motorju = True
+                ze_izbrana = any(d.get("i") == izbrana["i"] and d.get("vkljucena") for d in t.get("datoteke") or [])
     except Exception:  # noqa: BLE001
         pass
     belezi = bool(pot) and (not ze_v_motorju or hash_ in link_datoteke._beri_rabo(pot))
@@ -210,16 +235,20 @@ def pripravi(hash_: str, indeks: Optional[int] = None, ime: str = "", sledilniki
         pocisti(torrenti, pot, obdrzi_hash=hash_)
     mapa_diska = str(getattr(torrenti, "mapa_prenosov", "") or "") or os.path.expanduser("~")
     preveri = zmogljivost or link_datoteke.zmogljivost_za_tok
-    razlog = "" if ze_v_motorju else preveri(mapa_diska, velikost)
+    # Torrent je ze v motorju, a ta datoteka (npr. druga epizoda) se ni izbrana: dodajanje jo zacne prenasati, zato
+    # zmogljivost preverimo tudi zanjo.
+    razlog = "" if ze_izbrana else preveri(mapa_diska, velikost)
     if razlog == "ni_prostora" and pot:
         pocisti(torrenti, pot, dovolj=lambda: preveri(mapa_diska, velikost) != "ni_prostora", obdrzi_hash=hash_)
         razlog = preveri(mapa_diska, velikost)
     if razlog:
         raise os_torrent.NapakaTorrenta(razlog)
     tid = torrenti.dodaj(uri, [izbrana["i"]])
-    url = torrenti.tok(tid, izbrana["i"])
+    # Zapis rabe PRED tokom: ce tok() pade, je torrent ze v motorju - brez zapisa bi ga ponovni poskus stel za
+    # uporabnikovega (ze_v_motorju, ni v rabi) in ciscenje ga ne bi nikoli odstranilo.
     if belezi:
         zabelezi(hash_, pot)
+    url = torrenti.tok(tid, izbrana["i"])
     podnapisi = []
     try:
         from core import podnapisi as _pn
@@ -237,6 +266,9 @@ def pripravi(hash_: str, indeks: Optional[int] = None, ime: str = "", sledilniki
 _CISCENJE_TECE = False
 #: Kdaj je kdo nazadnje zahteval tok (ciscenje motorja ne ugasne, ce ga je medtem kdo zacel uporabljati).
 _ZADNJA_PRIPRAVA = 0.0
+#: Priprave, ki se niso koncale (branje metapodatkov traja do 90 s): cas zacetka sam ne pove, ali se tecejo.
+_PRIPRAVE_V_TEKU = 0
+_PRIPRAVE_ZAKLEP = threading.Lock()
 
 
 def zazeni_ciscenje(razmik_s: float = 3600, zamik_s: float = 240) -> None:
@@ -259,7 +291,7 @@ def zazeni_ciscenje(razmik_s: float = 3600, zamik_s: float = 240) -> None:
             if not tekel:
                 t.seznam()          # zazene motor le, ce ima shranjeno stanje
             pocisti(t)
-            if not tekel and t.tece() and _ZADNJA_PRIPRAVA < zacetek:
+            if not tekel and t.tece() and _ZADNJA_PRIPRAVA < zacetek and not _PRIPRAVE_V_TEKU:
                 t.ustavi_motor()    # naslovi tokov, ki jih ima predvajalnik, ostanejo veljavni
     from core import storitve_na_zahtevo
     storitve_na_zahtevo.opravilo("ciscenje_gledanja", delo, razmik_s, zamik_s)

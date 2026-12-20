@@ -72,6 +72,10 @@ class Zapiski:
                 return podatki
         except (OSError, ValueError):
             pass
+        if za_pisanje and oznaka is not None and oznaka[1] > 0:
+            # Datoteka obstaja, a ni berljiva (pokvarjena, brez dovoljenja): to ni prazna zbirka. Zapis bi vse
+            # obstojece zapiske zamenjal z enim novim - raje napaka (stran pokaze »ni shranjeno«), datoteka ostane.
+            raise ValueError("Zapiskov ni mogoče prebrati.")
         return {"zapiski": [], "zadnji": ""}
 
     def _shrani(self, podatki: dict) -> None:
