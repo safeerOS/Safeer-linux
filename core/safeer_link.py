@@ -2928,13 +2928,17 @@ class SafeerLink:
             if dejanje in PONOVLJIVI_UKAZI:
                 vnos[0].wait(cas / 2)
                 izid = vnos[1]
-                if izid is None or izid.get("koda") == "ni_poti":
-                    if izid is not None:
-                        time.sleep(min(PONOVI_PO_NI_POTI_S, max(0.0, konec - time.monotonic())))
-                        vnos[1] = None
-                        vnos[0].clear()
+                if izid is None:
                     if konec > time.monotonic():
                         poslji()
+                elif izid.get("koda") == "ni_poti" and konec - time.monotonic() > PONOVI_PO_NI_POTI_S:
+                    # ponovi samo, ce po premoru ostane cas; sicer (ali ce ponovitev ne gre) ostane izid ni_poti, ne "cas"
+                    time.sleep(PONOVI_PO_NI_POTI_S)
+                    vnos[1] = None
+                    vnos[0].clear()
+                    if not poslji():
+                        vnos[1] = izid
+                        vnos[0].set()
             vnos[0].wait(max(0.0, konec - time.monotonic()))
         finally:
             for ref in refi:

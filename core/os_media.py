@@ -3550,11 +3550,13 @@ class MediaCenter:
                 and media_servers._stremio_koren(str(item.get("url") or "")) in koreni)) for item in viri)
         source_id = "streznik-" + hashlib.sha256((provider + skrivni_dodatki.v_nadomestek(base) + username).encode()).hexdigest()[:16]
         with self._lock:
-            if podvojen(self._load().get("osebni_strezniki", [])):
-                # Pred sifriranjem (Grok N11): ponovno dodajanje ne pusti sirote v zbirki skrivnosti.
-                pozabi_geslo()
-                napaka = "Ta dodatek je že dodan." if provider == "stremio" else "Ta strežnik je že dodan."
-                return {"ok": False, "napaka": napaka, "sporocilo": napaka, "podvojen": True}
+            je_podvojen = podvojen(self._load().get("osebni_strezniki", []))
+        if je_podvojen:
+            # Pred sifriranjem (Grok N11): ponovno dodajanje ne pusti sirote v zbirki skrivnosti. Pozaba (libsecret
+            # prek D-Bus, lahko obvisi) zunaj zaklepa, da ne zadrzi drugih niti (ecc, kos 10).
+            pozabi_geslo()
+            napaka = "Ta dodatek je že dodan." if provider == "stremio" else "Ta strežnik je že dodan."
+            return {"ok": False, "napaka": napaka, "sporocilo": napaka, "podvojen": True}
         if skriven:
             try:
                 url_enc = self._secret_encryptor(base)
@@ -3577,25 +3579,28 @@ class MediaCenter:
             zaseben = self._koren_zaseben(shranjen)
             if zaseben is not None:
                 source["zaseben"] = bool(zaseben)
+        napaka_zapisa = None
         with self._lock:
             data = self._load()
             sources = data.setdefault("osebni_strezniki", [])
-            if podvojen(sources):
-                if url_enc:
-                    self._pozabi_skrivnost(url_enc)
-                pozabi_geslo()
-                napaka = "Ta dodatek je že dodan." if provider == "stremio" else "Ta strežnik je že dodan."
-                return {"ok": False, "napaka": napaka, "sporocilo": napaka, "podvojen": True}
-            if provider == "stremio" and not skriven:
-                self._vir_dodan(source, viri_sink.STREMIO, base, prevzet)
-            sources.append(source)
-            try:
-                self._save(data)
-            except OSError:
-                if url_enc:
-                    self._pozabi_skrivnost(url_enc)
-                pozabi_geslo()
-                raise
+            je_podvojen = podvojen(sources)
+            if not je_podvojen:
+                if provider == "stremio" and not skriven:
+                    self._vir_dodan(source, viri_sink.STREMIO, base, prevzet)
+                sources.append(source)
+                try:
+                    self._save(data)
+                except OSError as exc:
+                    napaka_zapisa = exc
+        if je_podvojen or napaka_zapisa is not None:
+            # Pozaba skrivnosti zunaj zaklepa (ecc, kos 10): libsecret/D-Bus ne zadrzi drugih niti.
+            if url_enc:
+                self._pozabi_skrivnost(url_enc)
+            pozabi_geslo()
+            if napaka_zapisa is not None:
+                raise napaka_zapisa
+            napaka = "Ta dodatek je že dodan." if provider == "stremio" else "Ta strežnik je že dodan."
+            return {"ok": False, "napaka": napaka, "sporocilo": napaka, "podvojen": True}
         if provider == "stremio" and not skriven:
             self._vir_potrjen(viri_sink.STREMIO, base)
         return {"ok": True, "vir": self._vir_za_prikaz(source)}

@@ -133,11 +133,15 @@ class SistemskiPosrednik:
                     return False
             else:
                 # Menjava vrat: zapis nosi tudi prejsnja vrata (izklop po napaki sredi menjave vrne kljuce z obojimi);
-                # brez shranjenega zapisa se ne spremeni nic.
-                if stanje.get("vrata") != int(vrata):
+                # brez shranjenega zapisa novih vrat ne nastavimo. Stara vrata niso vec nasa (posrednik poslusa samo
+                # na enih), zato ob menjavi vrnemo uporabnikove vrednosti po zapisu, ki je ostal (atomski zapis).
+                menjava = stanje.get("vrata") != int(vrata)
+                if menjava:
                     stanje["vrata_prej"] = stanje.get("vrata")
                 stanje["vrata"] = int(vrata)
                 if not self._zapisi_stanje(stanje):
+                    if menjava:
+                        self._izklopi_zaklenjeno()
                     return False
             nase = self._vrednosti(int(vrata))
             for s, k in KLJUCI:

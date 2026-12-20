@@ -224,16 +224,15 @@ def _posrednik(tmp_path):
     return s, g
 
 
-def test_menjava_vrat_brez_shranjenega_zapisa_ne_spremeni_nicesar(tmp_path, monkeypatch):
+def test_menjava_vrat_brez_shranjenega_zapisa_ne_nastavi_novih_vrat(tmp_path, monkeypatch):
+    # 1.0.148 (ecc): stara vrata niso vec nasa, zato se ob neuspelem zapisu vrnejo uporabnikove vrednosti
+    # (tests/test_p148_posrednik.py); prej so ostala stara vrata.
     s, g = _posrednik(tmp_path)
-    pred, klicev = dict(g.v), len(g.klici)
+    klicev = len(g.klici)
     monkeypatch.setattr(s, "_zapisi_stanje", lambda d: False)       # disk poln, mapa samo za branje ...
     assert s.vklopi(9000) is False
-    assert g.v == pred and [k for k in g.klici[klicev:] if k[0] == "set"] == []
-    with open(s.pot_stanja, encoding="utf-8") as f:
-        assert json.load(f)["vrata"] == 8000, "zapis za povrnitev se opisuje vrata, ki so nastavljena"
-    monkeypatch.undo()
-    assert s.izklopi() is True and g.v == SLUZBENI
+    assert [k for k in g.klici[klicev:] if k[0] == "set" and k[3] == "9000"] == []
+    assert g.v == SLUZBENI and s.nastavljen() is False
 
 
 def test_napaka_sredi_menjave_vrat_vrne_tudi_stara_vrata(tmp_path):

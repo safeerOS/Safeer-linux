@@ -130,7 +130,8 @@ function oglasnaZahteva(raw) {
 // zaprtju (nikoli na disk ali v dnevnik). Medijski center ga uporabi samo prek klic() (https://api.spotify.com/v1/) in
 // pf() - isti klic GraphQL kot spletna aplikacija (api-partner.spotify.com/pathfinder), z vzorcem, ki ga je poslala stran.
 const SPOTIFY_ZACETEK = `(() => {
-  if (window.__safeerSpotify) return;
+  // CDP jo vstavi v vsak dokument okna (okvirji, tuj naslov): most in ovoji samo v strani Spotify (kot skripte uporabnika).
+  if (window.__safeerSpotify || location.origin !== 'https://open.spotify.com') return;
   let zeton = '', utisano = false;
   const glave = {};          // client-token, app-platform ... (kot jih poslje stran)
   const vzorci = {};         // pathfinder: operationName -> { hash, spremenljivke }

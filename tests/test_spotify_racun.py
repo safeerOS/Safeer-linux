@@ -826,7 +826,7 @@ class SafeerDrmTest(unittest.TestCase):
         koda = ("const s=require('fs').readFileSync(process.argv[1],'utf8');"
                 "const a=s.indexOf('const SPOTIFY_ZACETEK = `'),b=s.indexOf('})();`;',a)+7;"
                 "const k=eval(s.slice(a+'const SPOTIFY_ZACETEK = '.length,b));"
-                "global.window={fetch:function(){}};global.XMLHttpRequest=function(){};"
+                "global.window={fetch:function(){}};global.location={origin:'https://open.spotify.com'};global.XMLHttpRequest=function(){};"
                 "['open','setRequestHeader','send'].forEach(n=>XMLHttpRequest.prototype[n]=function(){});"
                 "global.HTMLMediaElement=function(){};HTMLMediaElement.prototype.play=function(){};"
                 "eval(k);const S=window.__safeerSpotify;"
