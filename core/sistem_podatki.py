@@ -213,7 +213,9 @@ def priklopi(naprava: str) -> dict:
     if cilj is None or not udisksctl:
         return {"ok": False, "napaka": "ni_diska"}
     try:
-        r = subprocess.run([udisksctl, "mount", "-b", cilj["naprava"]], capture_output=True, text=True, timeout=60)
+        # NTFS (običajno Windows) se s klikom priklopi samo za branje: pisanje na Windows disk je lastnikova odločitev (fstab).
+        ukaz = [udisksctl, "mount", "-b", cilj["naprava"]] + (["-o", "ro"] if str(cilj.get("datotecni_sistem") or "").startswith("ntfs") else [])
+        r = subprocess.run(ukaz, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return {"ok": False, "napaka": "napaka"}
     if r.returncode != 0:

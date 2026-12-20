@@ -967,6 +967,7 @@ def nosilci() -> List[dict]:
             n["prosto"] = st.f_bavail * st.f_frsize
         except OSError:
             n["prosto"] = 0
+        n["pisljivo"] = os.access(n["pot"], os.W_OK)    # NTFS, priklopljen samo za branje, ni cilj za »Kopiraj na«
     gvfs = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "gvfs")
     try:
         for ime in sorted(os.listdir(gvfs)):

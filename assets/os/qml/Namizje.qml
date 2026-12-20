@@ -1625,7 +1625,7 @@ Item {
         Behavior on opacity { enabled: koren.gibanje; NumberAnimation { duration: 200 } }
         function pokazi(b, dejanje, ob) {
             napisObv.text = b; gumbObv.besedilo = dejanje || ""; obvestilo.ob = ob || null
-            skrijObv.interval = Math.min(30000, Math.max(6000, String(b).length * 60))
+            skrijObv.interval = Math.min(30000, Math.max(dejanje ? 12000 : 6000, String(b).length * 60))
             opacity = 1; skrijObv.restart()
         }
         Row {

@@ -577,7 +577,7 @@ Steklo {
             // Uporabnik vidi tudi mapo, kamor bo datoteka pristala (ne samo disk).
             izid.push({ ime: pot === k ? ime : ime + " › " + (pot.replace(/\/+$/, "").split("/").pop() || pot), koren: k, pot: pot })
         }
-        nosilci.forEach(function (x) { if (!x.omrezje && x.pot) dodaj(x.ime, x.pot) })
+        nosilci.forEach(function (x) { if (!x.omrezje && x.pot && x.pisljivo !== false) dodaj(x.ime, x.pot) })
         if (koren.dom) dodaj(koren.t("diskDomaca"), koren.dom)
         return izid
     }
@@ -1252,6 +1252,7 @@ Steklo {
         VnosNaDisk { i: 0; rezi: false; objectName: "vnosKopirajNaDisk0"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
         VnosNaDisk { i: 1; rezi: false; objectName: "vnosKopirajNaDisk1"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
         VnosNaDisk { i: 2; rezi: false; objectName: "vnosKopirajNaDisk2"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
+        MeniCrta { objectName: "crtaPremakniNaDisk"; visible: meni.lok && panel.linux && panel.ciljiNaDisk(panel.zaDejanje(meni.e)).length > 0 }
         VnosNaDisk { i: 0; rezi: true; objectName: "vnosPremakniNaDisk0"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
         VnosNaDisk { i: 1; rezi: true; objectName: "vnosPremakniNaDisk1"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
         VnosNaDisk { i: 2; rezi: true; objectName: "vnosPremakniNaDisk2"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
@@ -1304,6 +1305,7 @@ Steklo {
         VnosNaDisk { i: 0; rezi: false; objectName: "vnosKopirajNaDiskVec0"; vidno: meniVec.lok; paket: meniVec.v }
         VnosNaDisk { i: 1; rezi: false; objectName: "vnosKopirajNaDiskVec1"; vidno: meniVec.lok; paket: meniVec.v }
         VnosNaDisk { i: 2; rezi: false; objectName: "vnosKopirajNaDiskVec2"; vidno: meniVec.lok; paket: meniVec.v }
+        MeniCrta { objectName: "crtaPremakniNaDiskVec"; visible: meniVec.lok && panel.ciljiNaDisk(meniVec.v).length > 0 }
         VnosNaDisk { i: 0; rezi: true; objectName: "vnosPremakniNaDiskVec0"; vidno: meniVec.lok; paket: meniVec.v }
         VnosNaDisk { i: 1; rezi: true; objectName: "vnosPremakniNaDiskVec1"; vidno: meniVec.lok; paket: meniVec.v }
         VnosNaDisk { i: 2; rezi: true; objectName: "vnosPremakniNaDiskVec2"; vidno: meniVec.lok; paket: meniVec.v }

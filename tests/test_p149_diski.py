@@ -79,6 +79,37 @@ class Nepriklopljeni(unittest.TestCase):
         zagon.assert_not_called()
 
 
+    def _klic_priklopa(self, fs):
+        d = {"naprava": "/dev/sdb4", "priklopljen": False, "pot": "", "datotecni_sistem": fs}
+        ok = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(sistem_podatki, "_diski_linux", return_value=[d]), \
+                mock.patch("core.root_ukaz.sistemski_program", return_value="/usr/bin/udisksctl"), \
+                mock.patch.object(sistem_podatki.subprocess, "run", return_value=ok) as zagon:
+            sistem_podatki.priklopi("/dev/sdb4")
+        return zagon.call_args[0][0]
+
+    def test_ntfs_se_s_klikom_priklopi_samo_za_branje(self):
+        self.assertEqual(self._klic_priklopa("ntfs")[-2:], ["-o", "ro"])
+        self.assertNotIn("-o", self._klic_priklopa("ext4"))
+
+
+class PisljivNosilec(unittest.TestCase):
+    def test_nosilec_sporoci_pisljivost(self):
+        from core import os_datoteke
+        izpis = json.dumps({"blockdevices": [{"name": "sdb4", "path": "/dev/sdb4", "label": "podatki", "size": 5 * G, "type": "part",
+                                             "rm": False, "hotplug": False, "mountpoint": "/mnt/podatki", "fstype": "ntfs"}]})
+        with mock.patch.object(os_datoteke.shutil, "which", return_value="/usr/bin/lsblk"), \
+                mock.patch.object(os_datoteke.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=izpis)), \
+                mock.patch.object(os_datoteke.os, "statvfs", return_value=mock.Mock(f_bavail=1, f_frsize=1)), \
+                mock.patch.object(os_datoteke.os, "access", return_value=False), \
+                mock.patch.object(os_datoteke.os, "listdir", side_effect=OSError):
+            n = os_datoteke.nosilci()
+        self.assertEqual([(x["pot"], x["pisljivo"]) for x in n], [("/mnt/podatki", False)])
+
+    def test_qml_ne_ponudi_diska_samo_za_branje(self):
+        self.assertIn("x.pisljivo !== false", _beri("assets", "os", "qml", "Datoteke.qml"))
+
+
 class Povezave(unittest.TestCase):
     def test_most_ima_nepriklopljene_diske(self):
         self.assertIn('"nepriklopljeniDiski": sistem_podatki.nepriklopljeni', _beri("safeer_os.py"))
@@ -91,6 +122,14 @@ class Povezave(unittest.TestCase):
         self.assertIn("component VnosNaDisk", qml)
         self.assertIn("zadnjaNaDisku = z", qml)                    # nov objekt: vezave menija dobijo spremembo
         self.assertEqual(len(re.findall(r"VnosNaDisk \{", qml)), 12)   # 3 cilji x (kopiraj, premakni) x (en element, vec)
+
+    def test_locnica_pred_premakni_in_daljse_obvestilo(self):
+        qml = _beri("assets", "os", "qml", "Datoteke.qml")
+        self.assertIn('objectName: "crtaPremakniNaDisk"', qml)
+        self.assertIn('objectName: "crtaPremakniNaDiskVec"', qml)
+        self.assertIn("dejanje ? 12000 : 6000", _beri("assets", "os", "qml", "Namizje.qml"))   # Razveljavi ostane vidno dlje
+        js = _beri("assets", "os", "besedila-namizja.js")
+        self.assertNotIn("klikni za priklop)", js)       # kratek napis: ni odrezan v stranski vrstici
 
     def test_besedila_v_vseh_jezikih(self):
         js = _beri("assets", "os", "besedila-namizja.js")
