@@ -42,6 +42,7 @@ class PoNamestitvi(unittest.TestCase):
             def _dogodek(self, vrsta, podatki):
                 dogodki.append((vrsta, podatki))
         Lazni._posodobitve_stanje = self.so.SafeerOS._posodobitve_stanje
+        Lazni._posodobitve_tiho = self.so.SafeerOS._posodobitve_tiho
         self.lazni = Lazni()
 
     def _posodobi(self, koda=0):
@@ -67,11 +68,42 @@ class PoNamestitvi(unittest.TestCase):
         self.assertNotIn(("posodobitev", {"nove": [], "opis": ""}), self.dogodki)
         self.assertEqual(len(self.lazni._posodobitve_stanje(vsiljeno=True)["nove"]), 1)
 
+    def test_tiha_preverba_skrije_staro_opombo(self):
+        """Posodobitev namescena mimo Safeer OS (Lina, apt): nov proces mora opombo, ki jo je namizje QML (svoj proces,
+        tece dalje) dobilo od stare razlicice, skriti (prenosnik 20. 12. 2026: opomba ob najnovejsi razlicici)."""
+        class Nit:
+            def __init__(self, target, **_k):
+                self.target = target
+
+            def start(self):
+                self.target()
+        with mock.patch.object(op, "preveri", return_value={"nove": [], "nacin": "deb", "stran": op.STRAN}), \
+                mock.patch.object(self.so.threading, "Thread", Nit), \
+                mock.patch.object(self.so.GLib, "timeout_add_seconds"):
+            self.so.SafeerOS._posodobitve_tiho(self.lazni)
+        self.assertTrue(any(v == "posodobitev" and p["nove"] == [] for v, p in self.dogodki), "opomba mora izginiti")
+
+    def test_neuspela_preverba_opombe_ne_skrije(self):
+        class Nit:
+            def __init__(self, target, **_k):
+                self.target = target
+
+            def start(self):
+                self.target()
+        with mock.patch.object(op, "preveri", side_effect=OSError("brez omrezja")), \
+                mock.patch.object(self.so.threading, "Thread", Nit), \
+                mock.patch.object(self.so.GLib, "timeout_add_seconds"):
+            self.so.SafeerOS._posodobitve_tiho(self.lazni)
+        self.assertFalse([d for d in self.dogodki if d[0] == "posodobitev"], "brez omrezja opomba ostane")
+
 
 class KlikZacnePosodobitev(unittest.TestCase):
     def test_namizje_in_domov_zacneta_posodobitev(self):
         qml = (KOREN / "assets/os/qml/Namizje.qml").read_text(encoding="utf-8")
-        self.assertIn('koren.klic("odpriRazdelek", ["nastavitve#posodobi"])', qml)
+        # Klik na opombo namizja posodobitev izvede sam, Nastavitve odpre le, ce je ni mogoce namestiti (lastnik 20. 12. 2026).
+        self.assertIn('koren.klic("posodobi", []', qml)
+        self.assertNotIn('onKlik: koren.klic("odpriRazdelek", ["nastavitve#posodobi"])', qml)
+        self.assertIn('if (p.faza === "napaka")', qml)      # neuspela namestitev ni tiha
         js = (KOREN / "assets/os/os.js").read_text(encoding="utf-8")
         self.assertIn('if (sidro === "posodobi")', js)
         self.assertIn("function naPosodobitve(zacni)", js)

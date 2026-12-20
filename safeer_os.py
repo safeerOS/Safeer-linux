@@ -83,6 +83,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 # Ime WebKit2 ostane: skupne pomozne funkcije (pomnilnik, os_stabilnost, odlozisce_varuh) dobijo modul kot parameter.
 from gi.repository import WebKit as WebKit2  # noqa: E402
 zasebni_webkit.preveri_nas_webkit(WebKit2)
+from core import gtk_popravki  # noqa: E402
+# GTK 4.14: vticnica dostopnosti WebKita brez starsa sesuje proces ob odjemalcu AT-SPI (Link padel 19./20. 12. 2026).
+gtk_popravki.vticnica_dostopnosti()
 try:   # X11: delovno obmocje zaslona (GdkX11.X11Monitor.get_workarea) in cas streznika; na Waylandu ga ni
     gi.require_version("GdkX11", "4.0")
     from gi.repository import GdkX11  # noqa: E402
@@ -4574,8 +4577,10 @@ class SafeerOS(Gtk.Application):
     def _posodobitve_tiho(self) -> bool:
         """Tiha preverba ob zagonu in nato na 6 ur; novo razlicico sporoci vmesniku (opomba na domacem zaslonu)."""
         def delo() -> None:
+            # Tudi brez novih: namizje QML (svoj proces) lahko se kaze opombo stare razlicice (prenosnik 20. 12. 2026).
+            # Neuspela preverba (brez omrezja) ne pove nic novega: opombe ne skrije (Grok 20. 12. 2026).
             st = self._posodobitve_stanje()
-            if st["nove"]:
+            if st["nove"] or not st["napaka"]:
                 self._dogodek("posodobitev", st)
         threading.Thread(target=delo, name="safeer-posodobitve", daemon=True).start()
         GLib.timeout_add_seconds(os_posodobitve.PREVERBA_S, self._posodobitve_tiho)

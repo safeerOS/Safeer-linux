@@ -361,7 +361,9 @@ class NamizjeQmlVseIzOs(unittest.TestCase):
         self.assertTrue(self._pocakaj(lambda: gumb.property("visible")))
         self.assertEqual(gumb.property("besedilo"), "Na voljo je posodobitev: Safeer OS 0.4.86")
         self._js("posodobitevGumb.klik()")
-        self.assertTrue(self._klicano("odpriRazdelek", ["nastavitve#posodobi"]))
+        self.assertTrue(self._klicano("posodobi", []), "klik posodobitev izvede (lastnik 20. 12. 2026)")
+        self.n.dogodek("posodobitev", {"nove": [], "opis": ""})
+        self.assertTrue(self._pocakaj(lambda: not gumb.property("visible")), "nova razlicica opombo skrije")
 
     def test_razdelek_datoteke_in_programi_na_namizju(self):
         self._namizje()

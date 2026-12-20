@@ -916,7 +916,26 @@ Item {
             poudarjen: true
             besedilo: koren.t("posodobitevNaVoljo", { opis: koren.posodobitev })
             ime: besedilo + " · " + koren.t("posodobitevOdpri")
-            onKlik: koren.klic("odpriRazdelek", ["nastavitve#posodobi"])   // Nastavitve pokazejo potek, namestitev se zacne takoj
+            // Klik posodobitev izvede (lastnik 20. 12. 2026); Nastavitve samo, ce je tu ni mogoce namestiti (rocno).
+            onKlik: koren.klic("posodobi", [], function (r) {
+                if (r && r.ok) { koren.obvesti(koren.t("posodobitevTece")); spremljajPosodobitev.start() }
+                else if (r && r.koda === "ni_novih") { koren.posodobitev = ""; koren.obvesti(koren.t("posodobitevNajnovejsa")) }
+                else koren.klic("odpriRazdelek", ["nastavitve#posodobi"])
+            }, function () { koren.klic("odpriRazdelek", ["nastavitve#posodobi"]) })
+        }
+        // Namestitev tece v ozadju (prenos, geslo, apt): ob napaki obvestilo in Nastavitve s potekom (Grok 20. 12. 2026).
+        Timer {
+            id: spremljajPosodobitev
+            interval: 2000; repeat: true
+            onTriggered: koren.klic("posodobitveStanje", [false], function (st) {
+                var p = st && st.posodabljanje
+                if (!p || p.tece) return
+                spremljajPosodobitev.stop()
+                if (p.faza === "napaka") {
+                    koren.obvesti(koren.t("posodobitevNapaka"))
+                    koren.klic("odpriRazdelek", ["nastavitve#blokPosodobitve"])
+                }
+            }, function () { spremljajPosodobitev.stop() })
         }
     }
 
