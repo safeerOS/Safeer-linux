@@ -60,14 +60,23 @@ rm -f "$ICON_BASE/scalable/apps/safeer-browser.svg" 2>/dev/null || true
 # 6. Počisti začasne predpomnilnike in zastarele sockete
 echo "6. Čiščenje predpomnilnika in začasnih socketov..."
 rm -rf "${CACHE_DIRS[@]}"
-# Profil ~/.config/safeer-mint in seznami v ~/.local/share/safeer-mint so skupni s paketom safeer-browser, Safeer OS
-# in Flatpakom: ce je kateri od njih namescen, jih ne brisemo (bili bi izgubljeni tudi tam).
+# Profil ~/.config/safeer-mint in seznami v ~/.local/share/safeer-mint so skupni s paketi
+# safeer-browser, safeer-os, safeer-os-app, safeer-player in Flatpakoma (Safeer OS prek XDG_* v safeer-os-launcher):
+# ce je kateri od njih namescen, jih ne brisemo (bili bi izgubljeni tudi tam).
+namescen() {
+    # Stanje rc (odstranjen, ne ociscen): dpkg -s vrne 0, paket pa ni namescen. Napol namescen se steje (varno: ohrani).
+    local st
+    st=$(dpkg -s "$1" 2>/dev/null) || return 1
+    ! grep -qE '^Status: .* (config-files|not-installed)$' <<<"$st"
+}
 DRUGI=""
-for paket in safeer-browser safeer-os; do
-    dpkg -s "$paket" >/dev/null 2>&1 && DRUGI="$DRUGI $paket"
+for paket in safeer-browser safeer-os safeer-os-app safeer-player; do
+    namescen "$paket" && DRUGI="$DRUGI $paket"
 done
-if command -v flatpak >/dev/null 2>&1 && flatpak info io.github.memelandfaner.SafeerBrowser >/dev/null 2>&1; then
-    DRUGI="$DRUGI Flatpak"
+if command -v flatpak >/dev/null 2>&1; then
+    for fp in io.github.memelandfaner.SafeerBrowser io.github.memelandfaner.SafeerOS; do
+        flatpak info "$fp" >/dev/null 2>&1 && DRUGI="$DRUGI Flatpak:$fp"
+    done
 fi
 # Vticnico in zaklep ene instance (starejse razlicice) lahko drzi zivi paketni brskalnik, ki ga korak 1 pusti.
 if [[ -z "$DRUGI" ]]; then

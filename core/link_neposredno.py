@@ -1153,7 +1153,7 @@ class LokalniOdZunaj:
                 return
             if hasattr(os, "getuid") and isinstance(naslov, tuple):
                 # Drug uporabnik tega racunalnika ne sme uporabljati poti, podpisane z nasim kljucem.
-                uid = link_rele._uid_lokalne_povezave(int(naslov[1]), vrata)
+                uid = link_rele._uid_lokalne_povezave(int(naslov[1]), vrata, naslov_odjemalca=str(naslov[0]))
                 if uid is not None and uid != os.getuid():
                     self.zadnja_napaka = "tuj_uporabnik"
                     _zapri(tcp)

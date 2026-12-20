@@ -418,7 +418,8 @@ function nastaviSejo(ses) {
         const m = k ? /^Bearer\s+(\S+)$/i.exec(String(d.requestHeaders[k])) : null;
         if (m && m[1] !== zadnjiDan && okno) {
           zadnjiDan = m[1];
-          okno.webContents.executeJavaScript('window.__safeerSpotify && window.__safeerSpotify.nastavi(' + JSON.stringify(zadnjiDan) + ')').catch(() => {});
+          // Okno storitve sme na vsak https naslov; SPOTIFY_ZACETEK tece v vsakem dokumentu - zeton samo strani Spotify.
+          okno.webContents.executeJavaScript('location.origin === \'https://open.spotify.com\' && window.__safeerSpotify && window.__safeerSpotify.nastavi(' + JSON.stringify(zadnjiDan) + ')').catch(() => {});
         }
       } catch (_) {}
       cb({ requestHeaders: d.requestHeaders });

@@ -9,7 +9,7 @@
 - **Posodobitve:** napol nameščen paket ne ustavi več posodobitve; Safeer OS se posodobi tudi, ko je program AppImage na drugem disku.
 - **Popravek dostopnosti GTK:** zaščita pred sesutjem ob branju dostopnosti zdaj velja tudi za Safeer Browser in Safeer Control.
 - **Datoteke in prenosi:** dva hkratna prenosa istega programa z GitHuba se ne pokvarita več; poškodovana datoteka zapiskov se ne prepiše; predogled velike datoteke PowerPoint ali Excel ne zapolni več pomnilnika.
-- **Odstranitev:** odstranitev ne pobriše več datotek, ki jih uporablja druga namestitev brskalnika.
+- **Odstranitev:** odstranitev brskalnika, nameščenega iz izvorne kode, ne pobriše več skupnega profila, seznamov in vtičnice, ki jih uporablja nameščen paket Safeer Browser, Safeer OS ali Safeer Player ali Flatpak Safeer Browser ali Safeer OS; predpomnilnik se še vedno počisti.
 - **Safeer Player:** paket deb je priložen izdaji.
 
 ## English
@@ -21,5 +21,5 @@
 - **Updates:** a half-installed package no longer stops an update; Safeer OS updates also when the AppImage is on another disk.
 - **GTK accessibility fix:** the protection against the crash when accessibility reads a window now also covers Safeer Browser and Safeer Control.
 - **Files and downloads:** two simultaneous downloads of the same program from GitHub no longer corrupt each other; a damaged notes file is not overwritten; previewing a large PowerPoint or Excel file no longer fills memory.
-- **Uninstall:** uninstalling no longer removes files used by another browser installation.
+- **Uninstall:** uninstalling a browser installed from source no longer removes the shared profile, lists and socket used by an installed Safeer Browser, Safeer OS or Safeer Player package or a Safeer Browser or Safeer OS Flatpak; the cache is still cleared.
 - **Safeer Player:** the deb package is attached to the release.

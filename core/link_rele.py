@@ -725,14 +725,27 @@ _TABELE_TCP = (("/proc/net/tcp", False), ("/proc/net/tcp6", True))
 _ZANKA_V6 = "".join("%08X" % x for x in struct.unpack("=4I", b"\x00" * 10 + b"\xff\xff" + socket.inet_aton("127.0.0.1")))
 
 
-def _uid_lokalne_povezave(vrata_odjemalca: int, nasa_vrata: int, tabela: str = "") -> Optional[int]:
+def _naslov_v_tabeli(ip: str, v6: bool) -> str:
+    """Naslov IPv4 `ip` v zapisu /proc/net/tcp (v6: kot ::ffff:ip v /proc/net/tcp6); "" ce ni IPv4."""
+    try:
+        b = socket.inet_aton(ip)
+    except (OSError, TypeError):
+        return ""
+    return "".join("%08X" % x for x in struct.unpack("=4I", b"\x00" * 10 + b"\xff\xff" + b)) if v6 \
+        else "%08X" % struct.unpack("=I", b)[0]
+
+
+def _uid_lokalne_povezave(vrata_odjemalca: int, nasa_vrata: int, tabela: str = "",
+                          naslov_odjemalca: str = "") -> Optional[int]:
     """Uporabnik (uid) procesa, ki se je na 127.0.0.1 povezal z nasimi vrati; None, ce se ne da ugotoviti.
 
     TCP nima SO_PEERCRED (ta velja le za Unix vticnice), zato na Linuxu pogledamo tabelo jedra: vrstica, kjer
     je lokalni konec odjemalceva vrata in oddaljeni konec nasa vrata, ima v 8. stolpcu uid lastnika. Pogledamo
     tudi /proc/net/tcp6: brez nje je drug uporabnik z vticnico IPv6 veljal za neznanega in sel mimo (20. 12. 2026).
-    `tabela`: ena tabela v zapisu /proc/net/tcp (preizkusi)."""
+    `tabela`: ena tabela v zapisu /proc/net/tcp (preizkusi). `naslov_odjemalca` (iz accept): vrstica mora imeti
+    tudi ta lokalni naslov - drug uporabnik z istimi vrati na 127.0.0.2 sicer dobi uid prve vrstice (20. 12. 2026)."""
     for pot, v6 in (((tabela, False),) if tabela else _TABELE_TCP):
+        njihov = _naslov_v_tabeli(naslov_odjemalca, v6) if naslov_odjemalca else ""
         try:
             with open(pot, "r", encoding="ascii", errors="replace") as d:
                 vrstice = d.read().splitlines()[1:]
@@ -744,8 +757,10 @@ def _uid_lokalne_povezave(vrata_odjemalca: int, nasa_vrata: int, tabela: str = "
                 continue
             try:
                 nas_naslov, nasa = polja[2].rsplit(":", 1)
-                if int(polja[1].rsplit(":", 1)[1], 16) == vrata_odjemalca and int(nasa, 16) == nasa_vrata \
-                        and (not v6 or nas_naslov.upper() == _ZANKA_V6):
+                njihov_naslov, njihova = polja[1].rsplit(":", 1)
+                if int(njihova, 16) == vrata_odjemalca and int(nasa, 16) == nasa_vrata \
+                        and (not v6 or nas_naslov.upper() == _ZANKA_V6) \
+                        and (not njihov or njihov_naslov.upper() == njihov):
                     return int(polja[7])
             except (ValueError, IndexError):
                 continue
@@ -806,7 +821,7 @@ class LokalniRele:
         tabele ni, velja kot prej: vrata so le na 127.0.0.1, hub pa zahteva TLS s pripetim odtisom."""
         if not hasattr(os, "getuid") or not isinstance(naslov, tuple) or len(naslov) < 2:
             return True
-        uid = _uid_lokalne_povezave(int(naslov[1]), self.vrata)
+        uid = _uid_lokalne_povezave(int(naslov[1]), self.vrata, naslov_odjemalca=str(naslov[0]))
         return uid is None or uid == os.getuid()
 
     def kanal(self, tcp: socket.socket, oddaja: bool = False) -> None:
