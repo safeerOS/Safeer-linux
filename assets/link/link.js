@@ -3677,6 +3677,11 @@
       if (tudiPodSeznamom) besedilo("opombaNaprave", b);
     }
     if (p.stanje === "posiljam") {
+      if (p.vrsta === "besedilo" && poslanoBesedilo === null) {
+        // Posiljanje, ki ga ni zacel gumb te strani (most, drugo okno): poslan je osnutek, ki je zdaj v polju.
+        var vp = el("deljenjeBesedilo");
+        if (vp && vp.value) poslanoBesedilo = vp.value;
+      }
       napis((p.vrsta === "datoteka" && typeof p.odstotek === "number")
         ? t("posiljamOdstotek", { ime: p.ime || "", n: p.odstotek })
         : t("posiljam"));

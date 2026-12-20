@@ -561,12 +561,12 @@ def velikosti_map(pot: str, rok: float = ROK_MAP, najvec: int = NAJVEC_VNOSOV, k
     _rod_map += 1
     rod = _rod_map
     pot = os.path.realpath(os.path.expanduser(str(pot or "~")))
+    konec = ura() + rok
     try:
         naprava = os.stat(pot).st_dev
         vnosi = list(os.scandir(pot))
     except OSError:
         return {"ok": False, "pot": pot, "mape": [], "popolno": False, "preklicano": False}
-    konec = ura() + rok
     videni: set = set()
     stevec = 0
     ustavljeno = ""
@@ -581,6 +581,13 @@ def velikosti_map(pot: str, rok: float = ROK_MAP, najvec: int = NAJVEC_VNOSOV, k
 
     mape, datoteke_tu = [], 0
     for v in vnosi:
+        stevec += 1               # ista meja kot spodaj: mapa z ogromno datotekami neposredno v njej (CodeRabbit)
+        if rod != _rod_map:
+            ustavljeno = "preklic"
+            break
+        if stevec % 512 == 0 and (ura() > konec or stevec > najvec):
+            ustavljeno = "meja"
+            break
         try:
             if v.is_dir(follow_symlinks=False):
                 mape.append(v)

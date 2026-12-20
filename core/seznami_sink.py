@@ -151,6 +151,8 @@ def prevzemi_od(vprasaj: Callable[[dict], Optional[dict]], seznami: list, izbris
                 break
             tuje += [c for c in (cista_skladba(s) for s in skladbe) if c]
             od += len(skladbe)
+        if od < min(tuj[1], najvec):
+            cel = False            # prazna stran pred napovedanim koncem: okrnjenega seznama ne shranimo
         if not cel or not tuje:
             continue
         moje = [s for s in (moj.get("skladbe") or []) if isinstance(s, dict)] if moj else []

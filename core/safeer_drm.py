@@ -361,6 +361,8 @@ class Gostitelj:
             self._x11 = _X11()
         self._x11.vstavi(okno, stars, *mesto)
         self._okno, self._mesto = okno, mesto
+        if not self.gradnik.get_mapped():
+            self._vidno(False)    # zavihek je bil medtem skrit: okno ne sme cez drug zavihek; »map« ga spet pokaze
 
     def _vidno(self, vidno: bool) -> None:
         if self._x11 is not None and self._okno:

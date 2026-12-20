@@ -1318,10 +1318,13 @@ class SafeerLink:
             self._odziv("napaka", "Hub ni znan. Najprej ga poišči.")
             return
         self._seznanjanje = True
-        self._prijava = None
+        # Prazen slovar = ni prijave (kot None); po istovetnosti vidimo, ali je med cakanjem prisel preklic.
+        self._prijava = caka = {}
         try:
             zacetek = link_hub.zacni_seznanitev(
                 naslov, self._id(), self._ime())
+            if self._prijava is not caka:
+                return                       # preklic ali »brez povezave« med cakanjem: izid ne velja vec
             if not zacetek:
                 self._odziv("napaka", {"koda": "seznanitev_ni_stekla",
                                        "sporocilo": "Seznanitve ni bilo mogoče začeti."})
@@ -1384,6 +1387,8 @@ class SafeerLink:
             self._odziv("kodaNiSprejeta", {"razlog": "prijava_ne_obstaja"})
             return
         zeton, razlog = link_hub.potrdi_kodo(naslov, prijava, self._id(), koda)
+        if self._prijava is not prijava:
+            return                           # preklic ali »brez povezave« med cakanjem: zetona ne shranimo
         if not zeton:
             if razlog in ("prevec_poskusov", "prijava_ne_obstaja", link_hub.ID_ZASEDEN):
                 self._prijava = None
@@ -2947,8 +2952,8 @@ class SafeerLink:
             return
         if ref.startswith("cakaj-"):
             vnos = self._cakajoci.get(ref)
-            if vnos is None:
-                return
+            if vnos is None or vnos[0].is_set():
+                return                       # velja prvi odgovor: poznejsi (drug poskus istega ukaza) ga ne prepise
             if sporocilo.get("type") == "control.ack":
                 if sporocilo.get("status") == "accepted":
                     return

@@ -132,8 +132,13 @@ class SistemskiPosrednik:
                 if not self._zapisi_stanje({"prej": prej, "vrata": int(vrata)}):
                     return False
             else:
+                # Menjava vrat: zapis nosi tudi prejsnja vrata (izklop po napaki sredi menjave vrne kljuce z obojimi);
+                # brez shranjenega zapisa se ne spremeni nic.
+                if stanje.get("vrata") != int(vrata):
+                    stanje["vrata_prej"] = stanje.get("vrata")
                 stanje["vrata"] = int(vrata)
-                self._zapisi_stanje(stanje)
+                if not self._zapisi_stanje(stanje):
+                    return False
             nase = self._vrednosti(int(vrata))
             for s, k in KLJUCI:
                 if self._gsettings("set", s, k, nase[_ime(s, k)]) is None:
@@ -165,6 +170,11 @@ class SistemskiPosrednik:
         except (TypeError, ValueError):
             vrata = self._vrata
         nase = self._vrednosti(vrata) if vrata else {}
+        try:
+            prejsnja = int(stanje.get("vrata_prej") or 0)
+        except (TypeError, ValueError):
+            prejsnja = 0
+        nase_prej = self._vrednosti(prejsnja) if prejsnja else {}      # vrata pred menjavo so se vedno nasa
         prej = stanje["prej"]
         ok = True
         for s, k in reversed(KLJUCI):
@@ -176,7 +186,7 @@ class SistemskiPosrednik:
             if trenutna is None:
                 ok = False
                 continue
-            if nase and trenutna != nase.get(ime):
+            if nase and trenutna != nase.get(ime) and trenutna != nase_prej.get(ime):
                 continue                       # uporabnik je medtem nastavil svoje: ne prepisujemo
             if trenutna != stara and self._gsettings("set", s, k, stara) is None:
                 ok = False

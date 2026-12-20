@@ -42,6 +42,8 @@ KOREN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAJVEC_PREDPOMNILNIK = 400 * 1024 * 1024
 STAROST_PREDPOMNILNIK_S = 7 * 24 * 3600
 NAJVEC_BESEDILO = 2 * 1024 * 1024
+#: Najvec razsirjenih bajtov vseh prosojnic oziroma listov enega dokumenta (posamezen del: _beri_zip, 50 MiB).
+NAJVEC_RAZSIRJENO = 200 * 1024 * 1024
 NAJVEC_VRSTIC_TABELE = 2000
 CAS_PRETVORBE_S = 90
 
@@ -504,19 +506,30 @@ def besedilo_dokumenta(pot: str) -> str:
             if k in (".pptx", ".pptm", ".ppsx"):
                 prosojnice = sorted((n for n in imena if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
                                     key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[1]).group(1)))
-                bloki = []
+                bloki, znakov, razsirjeno = [], 0, 0
                 for i, n in enumerate(prosojnice, 1):
-                    vrstice = [o for o in _odstavki_xml(_beri_zip(z, n)) if o.strip()]
-                    bloki.append("— %d —\n%s" % (i, "\n".join(vrstice)))
-                return "\n\n".join(bloki)
+                    xml = _beri_zip(z, n)
+                    razsirjeno += len(xml)
+                    if razsirjeno > NAJVEC_RAZSIRJENO:  # skupna meja dokumenta, ne le posameznega dela (bomba)
+                        break
+                    vrstice = [o for o in _odstavki_xml(xml) if o.strip()]
+                    bloki.append(("— %d —\n%s" % (i, "\n".join(vrstice)))[:NAJVEC_BESEDILO])
+                    znakov += len(bloki[-1])
+                    if znakov >= NAJVEC_BESEDILO:
+                        break
+                return "\n\n".join(bloki)[:NAJVEC_BESEDILO]
             if k in (".xlsx", ".xlsm"):
                 skupni = []
                 if "xl/sharedStrings.xml" in imena:
                     koren = varen_xml.fromstring(_beri_zip(z, "xl/sharedStrings.xml"))
                     skupni = ["".join(si.itertext()) for si in koren if _lokalno(si.tag) == "si"]
-                bloki = []
+                bloki, znakov, razsirjeno = [], 0, 0
                 for n in sorted(x for x in imena if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", x)):
-                    koren = varen_xml.fromstring(_beri_zip(z, n))
+                    xml = _beri_zip(z, n)
+                    razsirjeno += len(xml)
+                    if razsirjeno > NAJVEC_RAZSIRJENO:  # skupna meja dokumenta, kot pri prosojnicah
+                        break
+                    koren = varen_xml.fromstring(xml)
                     vrstice = []
                     for vrsta in koren.iter():
                         if _lokalno(vrsta.tag) != "row":
@@ -532,8 +545,11 @@ def besedilo_dokumenta(pot: str) -> str:
                         vrstice.append("\t".join(celice))
                         if len(vrstice) >= NAJVEC_VRSTIC_TABELE:
                             break
-                    bloki.append("\n".join(vrstice))
-                return "\n\n".join(bloki)
+                    bloki.append("\n".join(vrstice)[:NAJVEC_BESEDILO])
+                    znakov += len(bloki[-1])
+                    if znakov >= NAJVEC_BESEDILO:
+                        break
+                return "\n\n".join(bloki)[:NAJVEC_BESEDILO]
             if "content.xml" in imena:                 # ODT, ODS, ODP
                 return "\n".join(_odstavki_xml(_beri_zip(z, "content.xml")))
     except (zipfile.BadZipFile, KeyError, ValueError, OSError, ElementTree.ParseError, RuntimeError):
