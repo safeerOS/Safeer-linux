@@ -102,19 +102,31 @@ def _seja_za(uid: int) -> Optional[Tuple[Optional[int], str]]:
 
 
 def _seja_med_zajemom() -> Tuple[Optional[int], str]:
-    """Lastnik in tip aktivne seje med tekocim zajemom: predpomnilnik ali nova poizvedba.
+    """Lastnik in tip aktivne seje med tekocim zajemom: vedno nova poizvedba.
 
-    Brez omejitve na uid (kot v _seja_za): zajem ze tece in preverba je namenjena prav temu, da ga
-    ustavimo; klicatelj je ne more sprozati pogosteje kot enkrat na krog zanke zajema.
+    Brez predpomnilnika: po menjavi uporabnika bi 2 s star odgovor pustil zajem tujega zaslona teci se
+    2 s dlje. Brez omejitve na uid (kot v _seja_za): zajem ze tece in preverba je namenjena prav temu, da
+    ga ustavimo; klicatelj je ne more sprozati pogosteje kot enkrat na krog zanke zajema.
     """
     global _seja
     with _kljucavnica_seje:
-        zdaj = time.monotonic()
-        if _seja is not None and 0 <= zdaj - _seja[0] < PREDPOMNILNIK_SEJE_S:
-            return _seja[1], _seja[2]
         lastnik, tip = _lastnik_aktivne_seje()
         _seja = (time.monotonic(), lastnik, tip)
         return lastnik, tip
+
+
+#: Toliko zaporednih poizvedb brez odgovora (loginctl ne odgovori, obremenjen sistem) zajem se prezivi. Izrecno drug
+#: lastnik ali nedovoljen tip seje ga ustavi takoj.
+NAJVEC_NEUSPEHOV_SEJE = 3
+
+
+def _ustavi_zajem(lastnik: Optional[int], tip: str, uid: int, neuspehi: int) -> Tuple[bool, int]:
+    """(ali ustaviti zajem, novo stevilo zaporednih neuspelih poizvedb). Ena sama neuspela poizvedba ni razlog za
+    crn zaslon; ko seja res ni vec klicateljeva, se zajem ustavi takoj oziroma po NAJVEC_NEUSPEHOV_SEJE krogih."""
+    if lastnik is None and not tip:
+        neuspehi += 1
+        return neuspehi >= NAJVEC_NEUSPEHOV_SEJE, neuspehi
+    return (lastnik != uid or tip not in DOVOLJENI_TIPI_SEJE), 0
 
 
 def _zavrnitev_v_dnevnik(uid: int, besedilo: str) -> None:
@@ -245,6 +257,7 @@ def obdelaj(povezava: socket.socket) -> None:
         # Zajem tece, dokler klicatelj ne zapre vticnika, se ffmpeg ne konca ali seja ni vec njegova:
         # kmsgrab zajame fizicni zaslon, po menjavi uporabnika (ali na Wayland) bi zajemal tujega.
         povezava.settimeout(1.0)
+        neuspehi = 0
         while proces.poll() is None:
             try:
                 if not povezava.recv(64):
@@ -252,7 +265,8 @@ def obdelaj(povezava: socket.socket) -> None:
             except socket.timeout:
                 pass
             lastnik, tip = _seja_med_zajemom()
-            if lastnik != uid or tip not in DOVOLJENI_TIPI_SEJE:
+            ustavi, neuspehi = _ustavi_zajem(lastnik, tip, uid, neuspehi)
+            if ustavi:
                 print("kms: zajem ustavljen uid=%d pid=%d (seja ni vec njegova)" % (uid, pid), flush=True)
                 break
     except OSError:

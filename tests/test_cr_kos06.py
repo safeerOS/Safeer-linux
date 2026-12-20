@@ -269,6 +269,38 @@ def test_piskotek_kanala_ne_gre_razlicici_kljucu_in_kosu_na_drugem_gostitelju(mo
     assert [z for z in drugam if z[2]] == [], "piskotek kanala je sel drugemu gostitelju"
 
 
+def test_po_znizanju_v_prejsnji_zahtevi_gre_referer_piskotek_pa_ne(monkeypatch):
+    """Seznam na https, kos na http: predvajalnik Referer poslje (os_predvajalnik extra-headers), zato ga mora tudi
+    preverba - sicer je kanal zaklenjen, ceprav se predvaja. Piskotek po znizanju ne gre vec nikamor."""
+    videno = []
+
+    class Glave(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            videno.append((self.headers.get("Referer"), self.headers.get("Cookie")))
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            pass
+
+    monkeypatch.setattr(kanali_iptv, "dovoljen_ip", lambda naslov, domace: True)
+    streznik = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Glave)
+    streznik.daemon_threads = True
+    threading.Thread(target=streznik.serve_forever, daemon=True).start()
+    try:
+        vrata = streznik.server_address[1]
+        razresi = lambda gost, vrata, **k: [(2, 1, 6, "", ("127.0.0.1", vrata))]  # noqa: E731
+        stanje = {"izvor": "izvor.test", "znizano": True, "https": False}     # seznam je bil na https, zdaj http
+        kanali_iptv._zahteva("http://izvor.test:%d/kos0.ts" % vrata, {"Referer": "https://seznam.test/", "Cookie": "seja=S"},
+                             time.monotonic() + 5, True, 16, razresi=razresi, stanje=stanje)
+    finally:
+        streznik.shutdown()
+        streznik.server_close()
+    assert videno == [("https://seznam.test/", None)]
+
+
 @pytest.mark.parametrize("kanal", ["https://provider.example/%6cive/user/password/123.ts",
                                    "https://provider.example/%4Cive/user/password/123.ts",
                                    "https://provider.example/live%2Fuser%2Fpassword%2F123.ts",

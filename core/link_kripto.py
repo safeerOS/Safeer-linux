@@ -48,9 +48,14 @@ def _nalozi_zasebni(pot_kljuca: str):
         return serialization.load_pem_private_key(d.read(), password=None)
 
 
+#: X.509 dovoli v CN najvec 64 znakov; predpona "Safeer Control " jih vzame 15. Daljse ime (ime racunalnika ima do 63
+#: znakov) je prej ustavilo nastanek kljuca in potrdila. Imena do te meje ostanejo v CN nespremenjena.
+NAJVEC_IMENA_V_CN = 64 - len("Safeer Control ")
+
+
 def _ime_za_subj(ime: str) -> str:
     """Ime naprave za openssl -subj: znaka / in = ter nova vrstica bi v DN dodala polje (npr. /O=...) - samo varen nabor."""
-    return re.sub(r"[^A-Za-z0-9 ._-]", "_", str(ime or ""))[:64].strip() or "naprava"
+    return re.sub(r"[^A-Za-z0-9 ._-]", "_", str(ime or ""))[:NAJVEC_IMENA_V_CN].strip() or "naprava"
 
 
 def ustvari_kljuc_in_potrdilo(pot_kljuca: str, pot_potrdila: str, ime: str) -> None:
@@ -63,7 +68,7 @@ def ustvari_kljuc_in_potrdilo(pot_kljuca: str, pot_potrdila: str, ime: str) -> N
         return
     x509, hashes, serialization, ec, NameOID = c
     kljuc = ec.generate_private_key(ec.SECP256R1())
-    ime_x509 = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Safeer Control {ime}")])
+    ime_x509 = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Safeer Control {str(ime)[:NAJVEC_IMENA_V_CN]}")])
     zdaj = datetime.datetime.now(datetime.timezone.utc)
     potrdilo = (x509.CertificateBuilder()
                 .subject_name(ime_x509).issuer_name(ime_x509)

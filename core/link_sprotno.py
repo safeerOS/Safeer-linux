@@ -999,9 +999,12 @@ class Sprotno:
             self._viri[t.skrivnost] = _Vir(url, odtis, zeton, glave, zasebni=zasebni, skrivnost=t.skrivnost,
                                            krajevna_vrata=krajevna_vrata)
             self.tokovi[t.id] = t
+            odvecni = []
             while len(self.tokovi) > NAJVEC_TOKOV:
-                star = next(iter(self.tokovi))
-                self.ustavi(self.tokovi.pop(star))
+                odvecni.append(self.tokovi.pop(next(iter(self.tokovi))))
+        # Zunaj zaklepa: ustavi() ga vzame sam (navaden Lock) - znotraj je deveti tok ustavil vso storitev.
+        for star in odvecni:
+            self.ustavi(star)
         streznik.sprotno = self   # streznik datotek streze /live/<id> iz tega Sprotno (v testih svoj primerek)
         streznik.zazeni()
         from core.link_datoteke import krajevni_naslov

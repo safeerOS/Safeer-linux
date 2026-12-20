@@ -60,15 +60,19 @@ def izberi_cilj(naprave: List[dict], vprasaj: Callable[[str, str, dict], dict], 
     for n in naprave:
         if n.get("ta") or "files" not in (n.get("zmoznosti") or []) or n.get("platforma") in NAMIZNE:
             continue
-        r = vprasaj(n["id"], "host.info", {})
-        d = r.get("data") if r.get("ok") else None
-        if not isinstance(d, dict):
+        # Naprava, ki ne odgovori ali poslje neveljavne podatke ("prosto": null), izpade sama; naslednja je se kandidat.
+        try:
+            r = vprasaj(n["id"], "host.info", {})
+            d = r.get("data") if r.get("ok") else None
+            if not isinstance(d, dict):
+                continue
+            pomoc = d.get("pomoc") or {}
+            # Shranjevanje je delo v ozadju: naprava, ki ga zdaj ne sprejme (uporabnik jo uporablja), ni kandidat.
+            if pomoc.get("lahko") is False or pomoc.get("ozadje") is False:
+                continue
+            prosto = int((d.get("disk") or {}).get("prosto", -1))
+        except Exception:  # noqa: BLE001 - kot core/link_pretvorba.razvrsti_naprave
             continue
-        pomoc = d.get("pomoc") or {}
-        # Shranjevanje je delo v ozadju: naprava, ki ga zdaj ne sprejme (uporabnik jo uporablja), ni kandidat.
-        if pomoc.get("lahko") is False or pomoc.get("ozadje") is False:
-            continue
-        prosto = int((d.get("disk") or {}).get("prosto", -1))
         if prosto < velikost + REZERVA:
             continue
         if prosto > najvec:

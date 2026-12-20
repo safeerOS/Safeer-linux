@@ -234,6 +234,8 @@ def program_okna(pot: str, okna: Iterable[dict]) -> Optional[str]:
     ime = _normaliziraj(os.path.basename(pot))
     osnova = _normaliziraj(os.path.splitext(os.path.basename(pot))[0])
     vzorec = re.compile(r"(^|[^\w])" + re.escape(osnova) + r"($|[^\w])") if len(osnova) >= 3 else None
+    # Tudi celo ime kot samostojna beseda: `a.txt` ni v naslovu `data.txt - gedit`.
+    vzorec_imena = re.compile(r"(^|[^\w])" + re.escape(ime) + r"($|[^\w])") if ime else None
     for o in okna or ():
         program = str(o.get("program") or "")
         if any(x in program.lower() for x in NI_UREJEVALNIK):
@@ -241,7 +243,7 @@ def program_okna(pot: str, okna: Iterable[dict]) -> Optional[str]:
         naslov = _normaliziraj(o.get("ime") or "")
         if not naslov:
             continue
-        if ime and ime in naslov:
+        if vzorec_imena is not None and vzorec_imena.search(naslov):
             return program or "?"
         if vzorec is not None and vzorec.search(naslov):
             return program or "?"
@@ -354,7 +356,10 @@ def preberi_glavo(pot_telesa: str) -> Tuple[dict, int]:
     with open(pot_telesa, "rb") as t:
         if t.read(len(MAGIJA)) != MAGIJA:
             raise link_delta.NapakaDelte("ni_popravek")
-        n = struct.unpack(">I", t.read(4) or b"\0\0\0\0")[0]
+        dolzina = t.read(4)
+        if 0 < len(dolzina) < 4:
+            raise link_delta.NapakaDelte("napacna_glava")       # odrezano telo: prej struct.error mimo odgovora "ponovi"
+        n = struct.unpack(">I", dolzina or b"\0\0\0\0")[0]
         if n <= 0 or n > NAJVEC_GLAVE:
             raise link_delta.NapakaDelte("napacna_glava")
         try:
@@ -759,7 +764,9 @@ class Teamwork:
     def _urejajo(self, s: _Seja) -> List[Tuple[str, str]]:
         """(id, ime) naprav, ki imajo datoteko zdaj odprto; "" = ta naprava."""
         zdaj = self.zdaj()
-        izid = [(i, u.get("ime") or i) for i, u in s.udelezenci.items() if u.get("odprto") and zdaj - u.get("cas", 0) < POTECE_S]
+        # Posnetek: stanje() bere brez zaklepa seje, prijava in odjava pa slovar medtem spreminjata (RuntimeError).
+        izid = [(i, u.get("ime") or i) for i, u in list(s.udelezenci.items())
+                if u.get("odprto") and zdaj - u.get("cas", 0) < POTECE_S]
         if s.lokalno["odprto"]:
             izid.append(("", ""))
         return izid

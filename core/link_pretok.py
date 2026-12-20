@@ -189,7 +189,7 @@ class LokalniPretok:
         # Neposredno samo, ce na tem naslovu res odgovori ta naprava (pripet odtis): zunaj doma je na
         # istem zasebnem naslovu lahko cisto druga naprava.
         if (gostitelj and not brez_omrezja(gostitelj)
-                and link_tls.isti(self._potrdilo("wss://%s:%d/" % (gostitelj, vrata), NEPOSREDNO_CAKAJ_S)[0], vir.odtis)):
+                and link_tls.isti(self._videno("wss://%s:%d/" % (gostitelj, vrata), NEPOSREDNO_CAKAJ_S)[0], vir.odtis)):
             p = _Pot(gostitelj, vrata, "/d/", vir.odtis, False, zdaj + POT_VELJA_S)
         else:
             p = self._pot_prek_releja(vir, zdaj)
@@ -199,6 +199,16 @@ class LokalniPretok:
             else:
                 self._poti[_kljuc_poti(vir)] = p
         return p
+
+    def _videno(self, naslov: str, rok: float) -> Tuple[str, str]:
+        """(odtis, kljuc) potrdila na naslovu; napaka preverbe pomeni "ni preverjeno" (("", "") - brez zaupanja).
+        Naslov IPv6 brez oklepajev (wss://fd00::12:8991/) je v link_tls dvignil ValueError: pot() je padla, se preden
+        je poskusila rele, in tok je dobil 502."""
+        try:
+            odtis, kljuc = self._potrdilo(naslov, rok)
+            return str(odtis or ""), str(kljuc or "")
+        except Exception:  # noqa: BLE001 - nepreverjeno potrdilo ni razlog, da se pot prek releja ne poskusi
+            return "", ""
 
     def rele(self, cilj: str):
         """Krajevni konec poti zunaj doma do naprave `cilj` (eden na napravo; uporablja ga tudi gledalec zaslona)."""
@@ -227,7 +237,7 @@ class LokalniPretok:
         if not odtis:
             # Zaupanje: kljuc v potrdilu Huba = kljuc naprave iz kroga (odtis prek releja je lahko drug
             # kot odtis streznika datotek v LAN, kljuc pa je isti). Nato velja pripet odtis.
-            odtis, kljuc = self._potrdilo("wss://127.0.0.1:%d/" % vrata, 15.0)
+            odtis, kljuc = self._videno("wss://127.0.0.1:%d/" % vrata, 15.0)
             if not odtis or not link_tls.isti(kljuc, vir.kljuc):
                 return None
             with self._zaklep:

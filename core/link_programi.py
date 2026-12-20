@@ -156,6 +156,25 @@ def razredi_okna(ime_vnosa: str, razred: str, ukaz: List[str]) -> List[str]:
     return izid
 
 
+def _cela_oznaka(v: str, cel: str) -> bool:
+    """Ali je `v` (id Flatpaka ali ime datoteke s piko) v ukazni vrstici kot cela oznaka in ne del daljse:
+    `org.gnome.Text` ni `org.gnome.TextEditor` ne `org.gnome.Text.Devel` - tak proces bi sicer dobil SIGTERM."""
+    return re.search(r"(?<![A-Za-z0-9._-])" + re.escape(v) + r"(?:\.desktop)?(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", cel) is not None
+
+
+def _skrit_vnos(pot: str) -> bool:
+    """Ali vnos izrecno pravi NoDisplay=true ali Hidden=true (uporabnik ga je skril)."""
+    razclen = configparser.RawConfigParser(strict=False)
+    razclen.optionxform = str
+    try:
+        with open(pot, encoding="utf-8", errors="replace") as f:
+            razclen.read_file(f)
+        vnos = razclen["Desktop Entry"]
+    except (OSError, configparser.Error, KeyError):
+        return False
+    return any((vnos.get(k, "") or "").lower() == "true" for k in ("NoDisplay", "Hidden"))
+
+
 class Programi:
     """Namizni vnosi racunalnika; brez dovoljenja uporabnika prazno."""
 
@@ -187,16 +206,22 @@ class Programi:
         # ("Archive Manager", "Help"). Obdrzimo prvega - mape beremo po vrsti, kot jih gleda
         # namizje, torej uporabnikove pred sistemskimi in te pred Flatpakom.
         videna_imena = set()
+        # Vnos z istim imenom datoteke v zgodnejsi mapi zasenci poznejsega, ce je sprejet ali ga je uporabnik skril
+        # (NoDisplay/Hidden v ~/.local/share/applications). Vnos, zavrnjen iz drugega razloga (pokvarjen TryExec,
+        # napaka branja), ne zasenci: delujoc sistemski vnos sicer izgine iz kataloga.
+        videne_datoteke = set()
         for mapa in (self._mape if self._mape is not None else _mape_vnosov()):
             try:
                 imena = sorted(os.listdir(mapa))
             except OSError:
                 continue
             for ime in imena:
-                if not ime.endswith(".desktop") or ime in IZPUSTI_OZNAKE or ime in najdeni:
+                if not ime.endswith(".desktop") or ime in IZPUSTI_OZNAKE or ime in videne_datoteke:
                     continue
                 pot = os.path.join(mapa, ime)
                 podatki = self._vnos(pot)
+                if podatki is not None or _skrit_vnos(pot):
+                    videne_datoteke.add(ime)
                 if podatki is not None:
                     kljuc_imena = podatki["ime"].strip().lower()
                     if kljuc_imena in videna_imena:
@@ -287,11 +312,13 @@ class Programi:
         katalog: Dict[str, dict] = {}
         velikost = 2
         for e in self.seznam(z_ikonami=False).get("items", [])[:NAJVEC]:
+            if len(e["id"]) > 64:
+                continue    # skrajsana oznaka ni vec `app:<ime>.desktop` in programa ne zazene: takega vnosa ni v katalogu
             vnos = {"name": str(e.get("name", ""))[:64], "kind": "linux"}
             dodatek = len(e["id"]) + len(vnos["name"]) + 40
             if velikost + dodatek > 30 * 1024:
                 break
-            katalog[e["id"][:64]] = vnos
+            katalog[e["id"]] = vnos
             velikost += dodatek
         return katalog
 
@@ -432,7 +459,7 @@ class Programi:
             prvi = os.path.basename(argumenti[0])
             cel = " ".join(argumenti)
             for v in vzorci:
-                if prvi == v or ("." in v and v in cel):
+                if prvi == v or ("." in v and _cela_oznaka(v, cel)):
                     najdeni.append(pid)
                     break
         return najdeni

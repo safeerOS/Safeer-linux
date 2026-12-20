@@ -361,10 +361,25 @@ class Pretvorba:
         return {"ok": True, **g.slovar()}
 
     def _razdeli(self, g: Skupina) -> None:
+        """Nit skupine: napaka pri razporejanju (naprava z neveljavnimi podatki) ne sme pustiti skupine za vedno
+        nedokoncane - videi, ki se cakajo, koncajo z napako, ze zaceti se dokoncajo, skupina pa se zakljuci."""
+        tecejo: Dict[str, threading.Thread] = {}
+        try:
+            self._razdeli_zanka(g, tecejo)
+        except Exception as e:  # noqa: BLE001 - pretvorba ne sme podreti Controla
+            print("[SafeerLink] razporejanje pretvorb: %s: %s" % (type(e).__name__, str(e)[:160]), flush=True)
+            for o in g.opravila:
+                if o.stanje == "isceno" and o.id not in tecejo:     # pravkar zacet video dokonca njegova nit
+                    o.napaka, o.stanje = str(e) or type(e).__name__, "napaka"
+            for t in list(tecejo.values()):
+                t.join()
+        finally:
+            g.koncana = True
+
+    def _razdeli_zanka(self, g: Skupina, tecejo: Dict[str, threading.Thread]) -> None:
         cakajo = deque(g.opravila)
         poskusi: Dict[str, int] = {}
         izkljucene: Dict[str, set] = {}
-        tecejo: Dict[str, threading.Thread] = {}
 
         zacetki: Dict[str, float] = {}
 
@@ -449,7 +464,6 @@ class Pretvorba:
                             x.stanje, x.napaka = "napaka", razlog
                     break
             time.sleep(self.cakaj)
-        g.koncana = True
 
     def _ena_bi_zmogla(self, velikost: int) -> bool:
         """Ali bi kaksna naprava pomagala, ce ne bi slo za obliko (za razumljivo sporocilo)."""

@@ -179,7 +179,15 @@ def pocisti_predpomnilnik(mapa: str, najvec: int = NAJVEC_PREDPOMNILNIKA, ohrani
             break
         if os.path.realpath(pk) == os.path.realpath(ohrani or "/nic"):
             continue
-        shutil.rmtree(pk, ignore_errors=True)
+        # Mapa, v katero drug prenos prav zdaj sestavlja kopijo (drzi njen zaklep), ostane: njen cas rabe se osvezi
+        # sele na koncu prenosa, zato je videti najstarejsa.
+        zaklep = _zaklep(pk)
+        if not zaklep.acquire(blocking=False):
+            continue
+        try:
+            shutil.rmtree(pk, ignore_errors=True)
+        finally:
+            zaklep.release()
         skupaj -= vel
 
 

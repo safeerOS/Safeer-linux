@@ -366,8 +366,10 @@ class MeshPovezovalec:
     def _ob_sosedu(self, hid: str, naslov: str) -> None:
         if naslov:
             # Naslov iz odhodne povezave je pravi (z vrati); iz dohodne je samo IP.
-            znan = self._znani.get(hid, {}).get("naslov", "")
-            if not (znan and naslov in znan):
+            # Primerja se cel gostitelj, ne podniz: "10.0.0.1" je del "wss://10.0.0.12:8990/cast/ws", a je drug naslov
+            # (star naslov bi ostal zapomnjen). Znani naslov beremo pod zaklepom, kot naslov_soseda.
+            znan = self.naslov_soseda(hid)
+            if not (znan and naslov in (znan, _gostitelj(znan))):
                 self.zapomni(hid, naslov)
             return
         # Sosed je odsel: hitro poskusimo znova (morda se je le znova zagnal ali zamenjal omrezje).
@@ -784,6 +786,15 @@ def samo_prek_releja() -> set:
 def global_link_vklopljen() -> bool:
     """Global Link (rele link.safeer.si) je privzeto vklopljen; SAFEER_GLOBAL_LINK=0 ga izklopi."""
     return os.environ.get("SAFEER_GLOBAL_LINK", "1").strip() != "0"
+
+
+def _gostitelj(naslov: str) -> str:
+    """Gostitelj iz zapomnjenega naslova wss://ip:vrata/cast/ws; '' ce ga ni mogoce prebrati."""
+    from urllib.parse import urlparse
+    try:
+        return urlparse(naslov).hostname or ""
+    except ValueError:
+        return ""
 
 
 def _je_zanka(naslov: str) -> bool:

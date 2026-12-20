@@ -151,10 +151,12 @@ class Posiljanje:
         zdaj = self._ura()
         if not takoj and zdaj - self._zadnja_shranitev < SHRANI_NAJVEC_VSAKIH_S:
             return
-        with self._zaklep:
-            zapisi = [p.zapis() for p in self._posiljke.values()
-                      if p.stanje in ("posiljam", "caka") and not p.preklicano and p.naslednja < len(p.poti)]
+        # Posnetek vrste nastane pod istim zaklepom kot zapis: sicer starejsi posnetek druge niti prepise novejsega in
+        # koncana posiljka se po ponovnem zagonu vrne. _zaklep_shrambe se jemlje samo tu (vedno pred _zaklep).
         with self._zaklep_shrambe:
+            with self._zaklep:
+                zapisi = [p.zapis() for p in self._posiljke.values()
+                          if p.stanje in ("posiljam", "caka") and not p.preklicano and p.naslednja < len(p.poti)]
             self._zadnja_shranitev = zdaj
             try:
                 if not zapisi:

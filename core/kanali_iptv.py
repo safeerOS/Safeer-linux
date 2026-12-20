@@ -549,6 +549,10 @@ def _zahteva(url: str, glave: dict, konec: float, domace: bool, najvec: int, obs
     20. 12. 2026: prej je vsaka zahteva zacela znova)."""
     stanje = {} if stanje is None else stanje
     izvor, znizano, prej_https = stanje.get("izvor"), bool(stanje.get("znizano")), bool(stanje.get("https"))
+    # Referer in Origin (javni glavi, ki ju poslje tudi predvajalnik) ostaneta po pravilu ENE zahteve kot prej: sicer
+    # bi bil kanal s seznamom na https in kosi na http v preverbi zaklenjen, ceprav se predvaja. Znizanje cez vse
+    # zahteve velja samo za piskotek.
+    znizano_tu, prej_https_tu = False, False
     for _ in range(NAJVEC_PREUSMERITEV + 1):
         deli = urllib.parse.urlsplit(url)
         if deli.scheme not in ("http", "https") or not deli.hostname or deli.username or deli.password:
@@ -557,6 +561,8 @@ def _zahteva(url: str, glave: dict, konec: float, domace: bool, najvec: int, obs
         izvor = gostitelj if izvor is None else izvor
         znizano = znizano or (prej_https and deli.scheme == "http")
         prej_https = deli.scheme == "https"
+        znizano_tu = znizano_tu or (prej_https_tu and deli.scheme == "http")
+        prej_https_tu = prej_https
         stanje.update(izvor=izvor, znizano=znizano, https=prej_https)
         try:
             vrata = deli.port or (443 if deli.scheme == "https" else 80)
@@ -575,8 +581,8 @@ def _zahteva(url: str, glave: dict, konec: float, domace: bool, najvec: int, obs
                     "Accept-Encoding": "identity", "Connection": "close"}
         for ime, vrednost in glave.items():
             nizko = ime.lower()
-            if nizko in ("referer", "origin", "cookie") and vrednost and not znizano \
-                    and (nizko != "cookie" or gostitelj == izvor):
+            if nizko in ("referer", "origin", "cookie") and vrednost and not znizano_tu \
+                    and (nizko != "cookie" or (gostitelj == izvor and not znizano)):
                 zaglavje[ime] = vrednost
         if obseg:
             zaglavje["Range"] = obseg
