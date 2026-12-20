@@ -150,8 +150,10 @@ Verify what you downloaded against `SHA256SUMS` from the same release:
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-The checksums catch a damaged download. They are not signed yet, so they do not protect
-against someone who can replace files in the release itself.
+The checksums catch a damaged download. Since 1.0.147 the release also carries `SHA256SUMS.sig`: a raw
+Ed25519 signature, exactly 64 bytes, over the exact bytes of `SHA256SUMS` (`openssl pkeyutl -sign -rawin`).
+Lina verifies this signature before it updates Safeer OS. The signature does not cover a file that is not
+listed in `SHA256SUMS`.
 
 **Safeer Control** — pairs this computer with a Safeer phone or television over your own network —
 is part of both Safeer OS packages in the same release: the desktop environment `safeer-os_<version>_amd64.deb`

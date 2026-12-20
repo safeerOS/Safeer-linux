@@ -314,7 +314,10 @@ def nacin_namestitve() -> str:
 
 def namescen_deb(paket: str) -> bool:
     """Paket je namescen (dpkg »ii«). Datoteka /var/lib/dpkg/info/<paket>.list ostane tudi po odstranitvi (stanje rc/ic,
-    pomocnik 20. 10. 2026: po menjavi aplikacija -> namizje je safeer-os-app.list ostal, 0 B) - zato ne steje."""
+    pomocnik 20. 10. 2026: po menjavi aplikacija -> namizje je safeer-os-app.list ostal, 0 B) - zato ne steje.
+    Steje tudi napol namescen paket (»iU« razpakiran, »iF« postinst padel, npr. poln disk): program tece, apt-get install
+    nove razlicice ga popravi (preizkus v vsebniku 20. 12. 2026: iF in iU -> ii). Brez tega bi posodabljalnik ponudil samo
+    spletno stran in uporabnik bi ostal na pokvarjeni namestitvi."""
     if not shutil.which("dpkg-query"):
         return False
     try:
@@ -322,7 +325,7 @@ def namescen_deb(paket: str) -> bool:
                            timeout=10)
     except Exception:  # noqa: BLE001
         return False
-    return r.returncode == 0 and r.stdout.startswith("ii")
+    return r.returncode == 0 and r.stdout[:2] in ("ii", "iU", "iF")
 
 
 def je_aplikacija_deb() -> bool:

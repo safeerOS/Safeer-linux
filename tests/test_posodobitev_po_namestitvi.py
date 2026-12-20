@@ -79,9 +79,10 @@ class PoNamestitvi(unittest.TestCase):
                 self.target()
         with mock.patch.object(op, "preveri", return_value={"nove": [], "nacin": "deb", "stran": op.STRAN}), \
                 mock.patch.object(self.so.threading, "Thread", Nit), \
-                mock.patch.object(self.so.GLib, "timeout_add_seconds"):
+                mock.patch.object(self.so.GLib, "timeout_add_seconds") as cez:
             self.so.SafeerOS._posodobitve_tiho(self.lazni)
         self.assertTrue(any(v == "posodobitev" and p["nove"] == [] for v, p in self.dogodki), "opomba mora izginiti")
+        self.assertEqual([k.args[0] for k in cez.call_args_list], [op.PREVERBA_S], "ena veriga, naslednjic cez 6 ur")
 
     def test_neuspela_preverba_opombe_ne_skrije(self):
         class Nit:
@@ -92,9 +93,26 @@ class PoNamestitvi(unittest.TestCase):
                 self.target()
         with mock.patch.object(op, "preveri", side_effect=OSError("brez omrezja")), \
                 mock.patch.object(self.so.threading, "Thread", Nit), \
-                mock.patch.object(self.so.GLib, "timeout_add_seconds"):
+                mock.patch.object(self.so.GLib, "timeout_add_seconds") as cez:
             self.so.SafeerOS._posodobitve_tiho(self.lazni)
-        self.assertFalse([d for d in self.dogodki if d[0] == "posodobitev"], "brez omrezja opomba ostane")
+            self.assertFalse([d for d in self.dogodki if d[0] == "posodobitev"], "brez omrezja opomba ostane")
+            # brez omrezja ob zagonu: znova cez 10 minut, ne sele cez 6 ur (pregled 1.0.147)
+            self.assertEqual([k.args[0] for k in cez.call_args_list], [600])
+            # tudi nepricakovana izjema verige ne pretrga
+            cez.reset_mock()
+            self.lazni._posodobitve_stanje = mock.Mock(side_effect=RuntimeError("pokvarjeno"))
+            with self.assertRaises(RuntimeError):
+                self.so.SafeerOS._posodobitve_tiho(self.lazni)
+            self.assertEqual([k.args[0] for k in cez.call_args_list], [600])
+
+    def test_rocno_pride_do_vmesnika(self):
+        """Nova razlicica brez paketa za ta nacin namestitve: vmesnik mora dobiti rocno=True (prej vedno undefined)."""
+        self.assertFalse(self.lazni._posodobitve_stanje()["rocno"])
+        brez = {"ime": "safeer-os", "razlicica": "0.4.104"}
+        with mock.patch.object(op, "preveri", return_value={"nove": [brez], "nacin": "appimage", "stran": op.STRAN}):
+            self.assertTrue(self.lazni._posodobitve_stanje(vsiljeno=True)["rocno"])
+        with mock.patch.object(op, "preveri", return_value={"nove": [], "nacin": "deb", "stran": op.STRAN}):
+            self.assertFalse(self.lazni._posodobitve_stanje(vsiljeno=True)["rocno"])
 
 
 class KlikZacnePosodobitev(unittest.TestCase):
@@ -107,6 +125,14 @@ class KlikZacnePosodobitev(unittest.TestCase):
         js = (KOREN / "assets/os/os.js").read_text(encoding="utf-8")
         self.assertIn('if (sidro === "posodobi")', js)
         self.assertIn("function naPosodobitve(zacni)", js)
+
+    def test_nastavitve_spremljajo_posodobitev_zagnano_drugje(self):
+        """Posodobitev z opombe na namizju: Nastavitve so narisale »Prenasam« enkrat in obstale (pregled 1.0.147)."""
+        js = (KOREN / "assets" / "os" / "os.js").read_text(encoding="utf-8")
+        telo = js[js.index("function narisiPosodobitve"):]
+        veja = telo[telo.index("if (p && p.tece) {"):]
+        veja = veja[:veja.index("return;")]
+        self.assertIn("posodobitveZanka();", veja)
 
 
 if __name__ == "__main__":

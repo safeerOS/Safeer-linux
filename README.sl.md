@@ -144,8 +144,9 @@ Preveri, kaj si prenesel, s `SHA256SUMS` iz iste izdaje:
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Vsote ujamejo poškodovan prenos. Še niso podpisane, zato ne varujejo pred nekom, ki bi lahko
-zamenjal datoteke v sami izdaji.
+Vsote ujamejo poškodovan prenos. Od 1.0.147 je ob izdaji tudi `SHA256SUMS.sig`: surov podpis Ed25519,
+natanko 64 bajtov, čez natanko bajte datoteke `SHA256SUMS` (`openssl pkeyutl -sign -rawin`). Ta podpis
+preveri Lina, preden posodobi Safeer OS. Podpis ne krije datoteke, ki v `SHA256SUMS` ni navedena.
 
 **Safeer Control** — ta računalnik poveže s telefonom ali televizorjem Safeer prek tvojega omrežja — je
 del obeh paketov Safeer OS v isti izdaji: namiznega okolja `safeer-os_<verzija>_amd64.deb` (Safeer OS,

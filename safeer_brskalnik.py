@@ -55,6 +55,9 @@ gi.require_version("WebKit", "6.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from gi.repository import WebKit as WebKit2  # noqa: E402
 zasebni_webkit.preveri_nas_webkit(WebKit2)
+from core import gtk_popravki  # noqa: E402
+# GTK 4.14: vticnica dostopnosti brez starsa sesuje proces ob odjemalcu AT-SPI (isti popravek kot Safeer OS).
+gtk_popravki.vticnica_dostopnosti()
 
 pomnilnik.tlak_omrezja(WebKit2, 160)   # pred prvim pogledom (kot Safeer OS)
 profil_naprave.nastavi_model(WebKit2)  # globalni model predpomnilnika po profilu, pred prvim WebContext

@@ -365,6 +365,30 @@ class NamizjeQmlVseIzOs(unittest.TestCase):
         self.n.dogodek("posodobitev", {"nove": [], "opis": ""})
         self.assertTrue(self._pocakaj(lambda: not gumb.property("visible")), "nova razlicica opombo skrije")
 
+    def test_opomba_posodobitve_napaka_namestitve_odpre_nastavitve(self):
+        """Klik zacne posodobitev (ok), namestitev v ozadju pade: casovnik obvesti in odpre Nastavitve, nato se ustavi."""
+        self._namizje()
+        self.odgovori["posodobi"] = {"ok": True}
+        self.odgovori["posodobitveStanje"] = {"posodabljanje": {"tece": False, "faza": "napaka"}}
+        self.n.dogodek("posodobitev", {"nove": ["safeer-os"], "opis": "Safeer OS 0.4.86"})
+        gumb = self._obj("gumbPosodobitev")
+        self.assertTrue(self._pocakaj(lambda: gumb.property("visible")))
+        self._js("posodobitevGumb.klik()")
+        self.assertTrue(self._klicano("odpriRazdelek", ["nastavitve#blokPosodobitve"], cas=8.0))
+        n = len([k for k in self.klici if k[0] == "posodobitveStanje"])
+        self._pocakaj(lambda: False, 4.5)
+        self.assertEqual(len([k for k in self.klici if k[0] == "posodobitveStanje"]), n, "casovnik se mora ustaviti")
+
+    def test_opomba_posodobitve_ni_novih_skrije(self):
+        self._namizje()
+        self.odgovori["posodobi"] = {"ok": False, "koda": "ni_novih"}
+        self.n.dogodek("posodobitev", {"nove": ["safeer-os"], "opis": "Safeer OS 0.4.86"})
+        gumb = self._obj("gumbPosodobitev")
+        self.assertTrue(self._pocakaj(lambda: gumb.property("visible")))
+        self._js("posodobitevGumb.klik()")
+        self.assertTrue(self._pocakaj(lambda: not gumb.property("visible")), "ze najnovejsa: opomba izgine")
+        self.assertFalse(self._klicano("odpriRazdelek", ["nastavitve#posodobi"], cas=0.5))
+
     def test_razdelek_datoteke_in_programi_na_namizju(self):
         self._namizje()
         self.n.dogodek("pokaziNaNamizju", {"razdelek": "datoteke", "pot": self.DOM + "/Dokumenti"})

@@ -55,6 +55,14 @@ class PreizkusTrditev(unittest.TestCase):
                     najdeno.append(f"{rel}:{st}: {v.strip()[:120]}")
         self.assertEqual(najdeno, [], "zmoznost obdrzimo, obljube ne dajemo")
 
+    def test_vsote_izdaje_so_podpisane(self):
+        """Od 1.0.147 tok podpis-izdaje.yml nalozi SHA256SUMS.sig: besedila ne smejo vec trditi, da vsote niso podpisane."""
+        for rel in ("README.md", "README.sl.md", "SECURITY.md"):
+            vsebina = preberi(rel)
+            self.assertIn("SHA256SUMS.sig", vsebina, rel)
+            for staro in ("not signed yet", "Signed checksums are planned", "Še niso podpisane"):
+                self.assertNotIn(staro, vsebina, rel)
+
     def test_ne_obljubljamo_tujega_api_ja(self):
         najdeno = []
         for rel in BESEDILA:

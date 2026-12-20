@@ -4195,6 +4195,8 @@
       naslov.textContent = p.faza === "namescanje" ? t("posodobitevNamescam") : t("posodobitevPrenasam", { ime: p.sporocilo || "", odstotek: p.odstotek || 0 });
       pod.textContent = "";
       gumb.disabled = true;
+      // Posodobitev, zagnana drugje (opomba na namizju): brez zanke bi napredek tu obstal (pregled 1.0.147).
+      posodobitveZanka();
       return;
     }
     gumb.disabled = false;

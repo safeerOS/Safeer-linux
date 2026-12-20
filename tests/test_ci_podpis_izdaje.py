@@ -1,6 +1,10 @@
 """Lina posodobi Safeer OS z GitHuba samo, ce ima izdaja SHA256SUMS.sig (Ed25519, kljuc izdaj Safeer). Tok podpisa v tem
 repozitoriju do 19. 12. 2026 ni obstajal, zato Lina ni namestila nobene izdaje (»Izdaja ni podpisana s kljucem Safeer«)."""
+import hashlib
 import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -33,6 +37,56 @@ class PodpisIzdaje(unittest.TestCase):
         self.assertIn("sha256sum --check --strict SHA256SUMS", self.besedilo)
         self.assertIn("openssl pkeyutl -sign -rawin", self.besedilo)
         self.assertIn('gh release upload "$OZNAKA" "$IZDAJA/SHA256SUMS.sig"', self.besedilo)
+
+
+class VsotePokrijejoPakete(unittest.TestCase):
+    """Korak vsot tece zares (bash): paket zunaj SHA256SUMS ustavi podpis (pregled 1.0.147: .flatpak ni bil preverjen)."""
+
+    def setUp(self):
+        with open(POT, encoding="utf-8") as f:
+            koraki = yaml.safe_load(f)["jobs"]["podpis"]["steps"]
+        self.ukaz = [k for k in koraki if k.get("name", "").startswith("Vsote pokrijejo")][0]["run"]
+        if not (shutil.which("bash") and shutil.which("sha256sum")):
+            self.skipTest("ni bash ali sha256sum")
+
+    def _pozeni(self, datoteke, v_vsotah):
+        with tempfile.TemporaryDirectory() as mapa:
+            for ime in datoteke:
+                with open(os.path.join(mapa, ime), "wb") as f:
+                    f.write(ime.encode())
+            with open(os.path.join(mapa, "SHA256SUMS"), "w", encoding="utf-8") as f:
+                for ime in v_vsotah:
+                    f.write("%s  %s\n" % (hashlib.sha256(ime.encode()).hexdigest(), ime))
+            return subprocess.run(["bash", "-c", self.ukaz], env={"PATH": os.environ["PATH"], "IZDAJA": mapa},
+                                  capture_output=True, text=True, timeout=30)
+
+    def test_vsi_paketi_v_vsotah_gre_skozi(self):
+        d = ["a_1_amd64.deb", "A-1-x86_64.flatpak"]
+        r = self._pozeni(d, d)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_paket_zunaj_vsot_ustavi(self):
+        for manjka in ("A-1-x86_64.flatpak", "A-1-x86_64.AppImage", "a.apk", "a.exe", "b_1_amd64.deb"):
+            with self.subTest(manjka):
+                r = self._pozeni(["a_1_amd64.deb", manjka], ["a_1_amd64.deb"])
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("ni v SHA256SUMS natanko enkrat", r.stdout + r.stderr)
+
+    def test_druga_priloga_ni_obvezna_in_brez_paketov_ustavi(self):
+        r = self._pozeni(["a_1_amd64.deb", "opombe.txt"], ["a_1_amd64.deb"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotEqual(self._pozeni(["opombe.txt"], []).returncode, 0)
+
+    def test_dvojni_vnos_ali_spremenjen_paket_ustavi(self):
+        self.assertNotEqual(self._pozeni(["a_1_amd64.deb"], ["a_1_amd64.deb", "a_1_amd64.deb"]).returncode, 0)
+        with tempfile.TemporaryDirectory() as mapa:
+            with open(os.path.join(mapa, "a.flatpak"), "wb") as f:
+                f.write(b"drugo")
+            with open(os.path.join(mapa, "SHA256SUMS"), "w", encoding="utf-8") as f:
+                f.write("%s  a.flatpak\n" % hashlib.sha256(b"prvo").hexdigest())
+            r = subprocess.run(["bash", "-c", self.ukaz], env={"PATH": os.environ["PATH"], "IZDAJA": mapa},
+                               capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(r.returncode, 0)
 
 
 if __name__ == "__main__":

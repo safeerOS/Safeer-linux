@@ -181,6 +181,21 @@ class Razlicice(unittest.TestCase):
         with mock.patch.object(op.shutil, "which", return_value=None):
             self.assertFalse(op.je_aplikacija_deb())
 
+    def test_napol_namescen_paket_se_da_posodobiti(self):
+        """Namestitev je padla sredi dela (postinst: poln disk -> »iF«, ali samo razpakirano -> »iU«): nacin ostane deb,
+        da naslednja posodobitev namestitev popravi. Odstranjen (rc/ic), napol razpakiran (iH) in neznan ne stejejo."""
+        def dpkg(stanje):
+            return lambda ukaz, **_k: mock.Mock(returncode=0, stdout=stanje if ukaz[-1] == "safeer-os" else "un ")
+        for stanje, pricakovano in (("iF ", True), ("iU ", True), ("ii ", True), ("ic ", False), ("rc ", False),
+                                    ("iH ", False), ("in ", False), ("un ", False), ("", False)):
+            with self.subTest(stanje), mock.patch.dict(op.os.environ, {}, clear=False), \
+                    mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                    mock.patch.object(op.subprocess, "run", side_effect=dpkg(stanje)):
+                op.os.environ.pop("FLATPAK_ID", None)
+                op.os.environ.pop("APPIMAGE", None)
+                self.assertEqual(op.namescen_deb("safeer-os"), pricakovano)
+                self.assertEqual(op.nacin_namestitve(), "deb" if pricakovano else "neznano")
+
     def test_skupni_webkit_v_istem_apt_get(self):
         """safeer-os in safeer-browser (.deb) zahtevata safeer-webkit iz iste izdaje (od 19. 10. 2026): program ga prenese
         in namesti v istem apt-get, sicer posodobitev pade (apt-get odvisnosti ne razresi). Seznam za razlicice do 1.0.126

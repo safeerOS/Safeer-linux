@@ -77,6 +77,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 # kot parameter in znajo oba API-ja.
 from gi.repository import WebKit as WebKit2  # noqa: E402
 zasebni_webkit.preveri_nas_webkit(WebKit2)
+from core import gtk_popravki  # noqa: E402
+# GTK 4.14: vticnica dostopnosti brez starsa sesuje proces ob odjemalcu AT-SPI (isti popravek kot Safeer OS).
+gtk_popravki.vticnica_dostopnosti()
 
 from core import link_daljinec, link_datoteke, link_deljenje, link_hub, link_programi, link_sway, link_tls, link_zaslon, link_zvok  # noqa: E402
 from core import budnost, odlozisce_varuh, os_posodobitve, os_stabilnost  # noqa: E402

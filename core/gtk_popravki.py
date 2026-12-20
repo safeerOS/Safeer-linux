@@ -7,16 +7,24 @@ org.a11y.atspi.Cache GetItems (bralnik zaslona, Lina »varnost«): SIGSEGV glavn
 (prenosnik 19. in 20. 12. 2026, jedro 01:22; ponovljeno v tests/test_gtk_popravki.py).
 
 Popravek: prazno mesto v tabeli vmesnika zapolnimo s funkcijo, ki vrne NULL (»brez starsa«); klicatelji v GTK NULL
-ze obravnavajo. Novejsi GTK ima funkcijo sam - takrat ne spremenimo nicesar.
+ze obravnavajo. Gorvodni GTK (4.18.6 in main, pregled 20. 12. 2026) mesta starsa se vedno ne nastavi, zato popravek
+velja tudi tam. Ne dotikamo se nicesar, ce je mesto starsa ze polno ali ce naslednje mesto (prvi otrok, ki ga
+vticnica nastavi) ni nastavljeno - to pomeni neznano postavitev tabele.
+Izmerjeno 20. 12. 2026 (branje tabele): GTK 4.14.5 (Mint 22), 4.18.6, 4.22.5 (runtime GNOME 50, nas Flatpak) in 4.24.2
+imajo vsi mesto starsa prazno in mesto prvega otroka polno - popravek se vstavi tudi v Flatpaku.
+
+Klicejo ga vsi trije procesi z WebKitom takoj za uvozom WebKita: safeer_os.py, safeer_brskalnik.py, safeer_control.py.
 """
 from __future__ import annotations
 
 import ctypes
+import sys
 from typing import Optional
 
 #: Mesto get_accessible_parent v GtkAccessibleInterface (javni gtkaccessible.h): za GTypeInterface (2 GType)
-#: sledijo get_at_context, get_platform_state, get_accessible_parent.
+#: sledijo get_at_context, get_platform_state, get_accessible_parent, get_first_accessible_child.
 _MESTO_STARSA = 4
+_MESTO_PRVEGA_OTROKA = 5   # GtkAtSpiSocket ga nastavi; prazno = postavitev ni taka, kot jo poznamo
 
 _STARS = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)
 _brez_starsa: Optional[object] = None   # povratni klic mora ziveti, dokler zivi proces
@@ -46,9 +54,18 @@ def vticnica_dostopnosti(knjiznica: str = "libgtk-4.so.1") -> bool:
     vmesnik = gobj.g_type_interface_peek(razred, a) if razred else None
     if not vmesnik:
         return False
-    mesta = (ctypes.c_void_p * (_MESTO_STARSA + 1)).from_address(vmesnik)
+    mesta = (ctypes.c_void_p * (_MESTO_PRVEGA_OTROKA + 1)).from_address(vmesnik)
     # Varovalo postavitve: GTypeInterface na zacetku nosi tip vmesnika in tip razreda - drugacna zgradba = ne dotikaj se.
-    if mesta[0] != a or mesta[1] != t or mesta[_MESTO_STARSA]:
+    if mesta[_MESTO_STARSA] and mesta[0] == a and mesta[1] == t:
+        return False                         # ze polno (drugi klic v procesu ali GTK, ki funkcijo ima)
+    # Ce bi GTK pred starsa vrinil novo (prazno) polje, bi pisali na napacno mesto: prvi otrok mora biti nastavljen.
+    if mesta[0] != a or mesta[1] != t or not mesta[_MESTO_PRVEGA_OTROKA]:
+        # Edini primer, ko proces ostane nezasciten: naj bo viden v dnevniku (sled.log), ne tih.
+        try:
+            print("gtk_popravki: neznana postavitev GtkAccessibleInterface - vticnica dostopnosti NI popravljena",
+                  file=sys.stderr, flush=True)
+        except (OSError, ValueError):     # zaprt stderr ne sme ustaviti zagona programa
+            pass
         return False
     if _brez_starsa is None:
         _brez_starsa = _STARS(_ni_starsa)

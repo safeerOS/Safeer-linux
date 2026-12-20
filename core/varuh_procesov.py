@@ -771,6 +771,7 @@ class Varuh:
         p.trajanje_prej = self.ura() - p.zacetek
         p.pid_prej = p.popen.pid
         p.popen, p.pripravljen, p.zahteva, p.kill_ob = None, False, "", 0.0
+        p.jedro_od = 0.0      # koncan proces jedra ne pise: naslednje sesutje dobi polnih JEDRO_NAJVEC_S (pregled 1.0.147)
         if self._koncaj or p.izkljucen or zahteva == "konec":
             return None
         if p.glavni and not zahteva:
@@ -859,7 +860,8 @@ class Varuh:
             for p in self.procesi:
                 if p.tece() and p.meja_mib and not p.zahteva:
                     rss = rss_mib(p.pid)
-                    if rss is not None and rss > p.meja_mib:
+                    # proces, ki pise jedro, se ne ustavlja zaradi pomnilnika: SIGKILL sredi zapisa unici jedro
+                    if rss is not None and rss > p.meja_mib and not pise_jedro(p.pid):
                         self.dnevnik("%s: %d MiB > meja %d MiB - miren ponovni zagon" % (p.ime, rss, p.meja_mib))
                         self._ustavi(p, "pomnilnik")
         for p in self.procesi:
@@ -903,6 +905,10 @@ class Varuh:
         roki = [self._zadnja_meritev + POMNILNIK_VSAKIH_S]
         for p in self.procesi:
             if p.tece():
+                if p.jedro_od:
+                    # med cakanjem na jedro sta roka (kill_ob, utrip) ze mimo: brez tega zanka vrti poll(0) do 180 s
+                    roki.append(zdaj + 1.0)
+                    continue
                 if p.kill_ob:
                     roki.append(p.kill_ob)
                 if not p.zahteva:

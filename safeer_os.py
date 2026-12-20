@@ -4512,7 +4512,9 @@ class SafeerOS(Gtk.Application):
         izid = s["izid"] or {"nove": [], "nacin": os_posodobitve.nacin_namestitve(), "stran": os_posodobitve.STRAN}
         # Po uspesni namestitvi tece se stara razlicica: preverba bi isto posodobitev ponudila znova (testni PC 17. 12.).
         nove = [] if self.posodabljanje.faza == "koncano" else (izid.get("nove") or [])
-        return {"nove": nove, "opis": os_posodobitve.opis(izid), "nacin": izid.get("nacin"), "novo": izid.get("novo") or {},
+        # rocno: nova razlicica brez paketa za ta nacin namestitve (vmesnik pokaze stran s prenosi, ne »namesti«)
+        return {"nove": nove, "rocno": bool(nove) and not any(n.get("datoteka") for n in nove),
+                "opis": os_posodobitve.opis(izid), "nacin": izid.get("nacin"), "novo": izid.get("novo") or {},
                 "stran": izid.get("stran"), "nasa": RAZLICICA, "napaka": s["napaka"], "posodabljanje": self.posodabljanje.stanje(),
                 "flatpak_preklop": self._flatpak_ponudba(izid), "kanal": kanal,
                 "na_beti": os_posodobitve.je_predizdaja(RAZLICICA)}
@@ -4579,11 +4581,17 @@ class SafeerOS(Gtk.Application):
         def delo() -> None:
             # Tudi brez novih: namizje QML (svoj proces) lahko se kaze opombo stare razlicice (prenosnik 20. 12. 2026).
             # Neuspela preverba (brez omrezja) ne pove nic novega: opombe ne skrije (Grok 20. 12. 2026).
-            st = self._posodobitve_stanje()
-            if st["nove"] or not st["napaka"]:
-                self._dogodek("posodobitev", st)
+            cez = 600      # neuspela preverba (ali izjema): znova cez 10 minut, ne sele cez 6 ur (pregled 1.0.147)
+            try:
+                st = self._posodobitve_stanje()
+                if st["nove"] or not st["napaka"]:
+                    self._dogodek("posodobitev", st)
+                if not st["napaka"]:
+                    cez = os_posodobitve.PREVERBA_S
+            finally:
+                # ena sama veriga: naslednji tek naroci nit, ko je izid znan (timeout_add_seconds je varen iz niti)
+                GLib.timeout_add_seconds(cez, self._posodobitve_tiho)
         threading.Thread(target=delo, name="safeer-posodobitve", daemon=True).start()
-        GLib.timeout_add_seconds(os_posodobitve.PREVERBA_S, self._posodobitve_tiho)
         return False
 
     def _posodobi(self) -> dict:

@@ -12,9 +12,39 @@ KOREN = Path(__file__).resolve().parent.parent
 OTROK = r"""
 import ctypes, sys
 sys.path.insert(0, sys.argv[1])
-if sys.argv[2] == "s":
+# PR_SET_DUMPABLE=0: namerno sesutje otroka (nacin n) ne pusti jedra v coredumpctl (core_pattern je cev, RLIMIT ne velja)
+ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)
+if sys.argv[2] == "p":
+    # Neznana postavitev: mesto prvega otroka prazno -> popravek ne sme pisati (varovalo po pregledu 1.0.147).
+    g = ctypes.CDLL("libgtk-4.so.1")
+    if not hasattr(g, "gtk_at_spi_socket_get_type"):
+        print("brez-vticnice"); sys.exit(0)
+    o = ctypes.CDLL("libgobject-2.0.so.0")
+    g.gtk_accessible_get_type.restype = g.gtk_at_spi_socket_get_type.restype = ctypes.c_size_t
+    o.g_type_class_ref.restype = o.g_type_interface_peek.restype = ctypes.c_void_p
+    o.g_type_class_ref.argtypes = [ctypes.c_size_t]
+    o.g_type_interface_peek.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    m = (ctypes.c_void_p * 6).from_address(
+        o.g_type_interface_peek(o.g_type_class_ref(g.gtk_at_spi_socket_get_type()), g.gtk_accessible_get_type()))
+    m[5] = None
+    from core import gtk_popravki
+    print("popravljeno", gtk_popravki.vticnica_dostopnosti(), "mesto", "polno" if m[4] else "prazno", flush=True)
+    sys.exit(0)
+if sys.argv[2] in ("s", "ss"):
     from core import gtk_popravki
     print("popravljeno", gtk_popravki.vticnica_dostopnosti(), flush=True)
+if sys.argv[2] == "ss":
+    print("drugic", gtk_popravki.vticnica_dostopnosti(), flush=True)     # ponovni klic ne pise in ne pade
+if sys.argv[2] in ("s", "ss") and gtk_popravki._brez_starsa is not None:
+    # Klic skozi vstavljeno mesto tabele, neodvisno od vodila dostopnosti (v CI vticnice ni mogoce ustvariti).
+    _g, _o = ctypes.CDLL("libgtk-4.so.1"), ctypes.CDLL("libgobject-2.0.so.0")
+    _g.gtk_accessible_get_type.restype = _g.gtk_at_spi_socket_get_type.restype = ctypes.c_size_t
+    _o.g_type_class_ref.restype = _o.g_type_interface_peek.restype = ctypes.c_void_p
+    _o.g_type_class_ref.argtypes = [ctypes.c_size_t]
+    _o.g_type_interface_peek.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    _m = (ctypes.c_void_p * 5).from_address(
+        _o.g_type_interface_peek(_o.g_type_class_ref(_g.gtk_at_spi_socket_get_type()), _g.gtk_accessible_get_type()))
+    print("klic", ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(_m[4])(None), flush=True)
 gtk = ctypes.CDLL("libgtk-4.so.1")
 if not hasattr(gtk, "gtk_at_spi_socket_new"):
     print("brez-vticnice"); sys.exit(0)
@@ -40,7 +70,8 @@ print("stars", gtk.gtk_accessible_get_accessible_parent(v), flush=True)
 @unittest.skipUnless(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"), "GTK rabi zaslon (xvfb-run)")
 class VticnicaBrezStarsa(unittest.TestCase):
     def _pozeni(self, popravek):
-        return subprocess.run([sys.executable, "-I", "-c", OTROK, str(KOREN), "s" if popravek else "n"],
+        nacin = popravek if isinstance(popravek, str) else ("s" if popravek else "n")
+        return subprocess.run([sys.executable, "-I", "-c", OTROK, str(KOREN), nacin],
                               capture_output=True, text=True, timeout=60)
 
     def test_s_popravkom_brez_sesutja(self):
@@ -49,8 +80,11 @@ class VticnicaBrezStarsa(unittest.TestCase):
             self.skipTest("GTK brez GtkAtSpiSocket")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("mesto polno", r.stdout)      # po popravku ima vticnica funkcijo za starsa (tudi brez vodila)
-        if "brez-vodila" not in r.stdout:
-            self.assertIn("stars None", r.stdout)
+        if "popravljeno True" in r.stdout:
+            self.assertIn("klic None", r.stdout)    # vstavljena funkcija je klicljiva in vrne NULL (tudi v CI)
+        if "brez-vodila" in r.stdout:
+            self.skipTest("brez vodila dostopnosti: pot skozi GTK (gtk_accessible_get_accessible_parent) ni izvedena")
+        self.assertIn("stars None", r.stdout)
 
     def test_brez_popravka_gtk_414_pade(self):
         """Dokaz, da je popravek potreben: brez njega GTK 4.14 pade (novejsi GTK ne - takrat preskok)."""
@@ -59,16 +93,48 @@ class VticnicaBrezStarsa(unittest.TestCase):
             self.skipTest("ta GTK ima get_accessible_parent sam")
         b = self._pozeni(False)
         self.assertIn("mesto prazno", b.stdout)
-        if "brez-vodila" not in b.stdout:
-            self.assertEqual(b.returncode, -11, b.stdout + b.stderr)
+        if "brez-vodila" in b.stdout:
+            self.skipTest("brez vodila dostopnosti: sesutje brez popravka ni izvedeno (mesto je dokazano prazno)")
+        self.assertEqual(b.returncode, -11, b.stdout + b.stderr)
+
+    def test_neznana_postavitev_brez_pisanja(self):
+        """Prazno mesto prvega otroka = neznana tabela: popravek vrne False in mesta starsa ne zapolni."""
+        r = self._pozeni("p")
+        if "brez-vticnice" in r.stdout:
+            self.skipTest("GTK brez GtkAtSpiSocket")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("popravljeno False mesto prazno", r.stdout)
+
+    def test_ponovni_klic_je_varen(self):
+        """Control v procesu Safeer OS poklice popravek drugic: mesto je polno, drugi klic vrne False."""
+        r = self._pozeni("ss")
+        if "brez-vticnice" in r.stdout or "popravljeno False" in r.stdout:
+            self.skipTest("popravek na tem GTK ni vstavljen")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("drugic False", r.stdout)
+        self.assertIn("mesto polno", r.stdout)
 
 
 class OsPopraviObZagonu(unittest.TestCase):
-    def test_safeer_os_popravi_ob_zagonu(self):
-        src = (KOREN / "safeer_os.py").read_text(encoding="utf-8")
-        i, j = src.index("from gi.repository import WebKit as WebKit2"), src.index("gtk_popravki.vticnica_dostopnosti()")
-        self.assertLess(i, j)
-        self.assertLess(j, src.index("class SafeerOS(Gtk.Application)"))
+    #: Vsak proces z WebKitom: (datoteka, razred aplikacije). Samostojna brskalnik in Control nista v procesu Safeer OS.
+    PROCESI = (("safeer_os.py", "class SafeerOS(Gtk.Application)"),
+               ("safeer_brskalnik.py", "class SafeerBrskalnik(Gtk.Application)"),
+               ("safeer_control.py", "class SafeerControl(_OSNOVA)"))
+
+    def test_vsi_procesi_popravijo_ob_zagonu(self):
+        for datoteka, razred in self.PROCESI:
+            with self.subTest(datoteka):
+                src = (KOREN / datoteka).read_text(encoding="utf-8")
+                self.assertEqual(src.count("gtk_popravki.vticnica_dostopnosti()"), 1)
+                i = src.index("from gi.repository import WebKit as WebKit2")
+                k = src.index("zasebni_webkit.preveri_nas_webkit(WebKit2)")
+                j = src.index("gtk_popravki.vticnica_dostopnosti()")
+                self.assertLess(i, k)
+                self.assertLess(k, j)
+                self.assertLess(j, src.index(razred))
+                # takoj za preverbo WebKita: vmes samo uvoz modula in komentar, nobene druge kode
+                vmes = [v for v in src[k:j].splitlines()[1:] if v.strip() and not v.lstrip().startswith("#")]
+                self.assertEqual(vmes, ["from core import gtk_popravki  # noqa: E402"])
 
 
 if __name__ == "__main__":

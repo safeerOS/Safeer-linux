@@ -67,15 +67,16 @@ jobs:
           # vsa sredstva: sha256sum --check mora najti vsako datoteko, nasteto v SHA256SUMS
           gh release download "$OZNAKA" --dir "$mapa"
           echo "IZDAJA=$mapa" >> "$GITHUB_ENV"
-      - name: Vsote pokrijejo vsa sredstva .deb/.apk/.exe in se ujemajo
+      - name: Vsote pokrijejo vse pakete (.deb .flatpak .apk .exe .AppImage) in se ujemajo
         run: |
           set -euo pipefail
           cd "$IZDAJA"
           [ -s SHA256SUMS ] || { echo "::error::izdaja nima SHA256SUMS"; exit 1; }
           shopt -s nullglob
           # naloga 87 (R4-7): tudi namestitev za Windows - podpisana izdaja ne sme nositi nepreverjenega .exe
-          paketi=(*.deb *.apk *.exe)
-          [ "${#paketi[@]}" -gt 0 ] || { echo "::error::izdaja nima paketov .deb, .apk ali .exe"; exit 1; }
+          # pregled 1.0.147: izdaja nosi tudi .flatpak; AppImage je ustavljen, a ce je na izdaji, mora biti v vsotah
+          paketi=(*.deb *.flatpak *.apk *.exe *.AppImage)
+          [ "${#paketi[@]}" -gt 0 ] || { echo "::error::izdaja nima paketov .deb, .flatpak, .apk, .exe ali .AppImage"; exit 1; }
           # vsak paket mora biti v SHA256SUMS natanko enkrat
           for p in "${paketi[@]}"; do
             n=$(awk -v ime="$p" '{ f=$2; sub(/^\*/, "", f); if (f == ime) c++ } END { print c+0 }' SHA256SUMS)

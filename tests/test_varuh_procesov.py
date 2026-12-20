@@ -256,6 +256,77 @@ class Pravila(_Osnova):
         ok, _ = self.teci(lambda: os_.zagonov >= 2, 10)
         self.assertTrue(ok, self.dnevnik)
 
+    def _lazni_varuh(self):
+        """Lazna ura in lazen otrok; _poslji samo belezi (noben signal ni poslan)."""
+        class Lazni:
+            pid = 0
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+        ura, signali, dnevnik = [1000.0], [], []
+        p = vp.Proces("os", ["/bin/true"], zamrznitev_s=30, zagon_s=120, glavni=True)
+        v = vp.Varuh([p], tempfile.mkdtemp(prefix="safeer-varuh-"), ura=lambda: ura[0], dnevnik=dnevnik.append,
+                     okolje_zaslona={}, tlak=("/nic",), meminfo="/nic")
+        self.addCleanup(v.pospravi)
+        v._poslji = lambda pr, s: signali.append(s)
+
+        def nov():
+            p.popen = Lazni()
+            p.zagonov += 1
+            p.zacetek = p.zadnji_utrip = ura[0]
+            p.pripravljen, p.zahteva, p.kill_ob = True, "", 0.0
+        nov()
+        self.addCleanup(setattr, vp, "pise_jedro", vp.pise_jedro)
+        return ura, signali, dnevnik, p, v, nov
+
+    def test_drugo_jedro_v_isti_seji_je_zasciteno(self):
+        """Po prvem zapisu jedra je jedro_od ostal star: drugo sesutje (10 min pozneje) je dobilo SIGABRT in SIGKILL."""
+        ura, signali, _d, p, v, nov = self._lazni_varuh()
+        pise = [True]
+        vp.pise_jedro = lambda pid, koren="/proc": pise[0]
+        ura[0] += 31
+        v.korak()
+        self.assertEqual(signali, [])
+        ura[0] += 20
+        p.popen.returncode, pise[0] = -11, False
+        v.korak()
+        self.assertEqual(p.jedro_od, 0.0)
+        ura[0] += 600
+        nov()
+        ura[0] += 31
+        pise[0] = True
+        v.korak()
+        ura[0] += 5.1
+        v.korak()
+        self.assertEqual(signali, [])
+
+    def test_med_cakanjem_na_jedro_zanka_spi(self):
+        ura, signali, _d, p, v, nov = self._lazni_varuh()
+        vp.pise_jedro = lambda pid, koren="/proc": True
+        ura[0] += 31
+        v.korak()
+        ura[0] += 60
+        v.korak()
+        self.assertEqual(signali, [])
+        self.assertGreaterEqual(v.do_roka(), 1.0)       # prej 0.0: poll(0) v zanki do 180 s
+
+    def test_meja_pomnilnika_ne_ustavi_med_zapisom_jedra(self):
+        ura, signali, _d, p, v, nov = self._lazni_varuh()
+        p.meja_mib = 100
+        self.addCleanup(setattr, vp, "rss_mib", vp.rss_mib)
+        vp.rss_mib = lambda pid: 500
+        vp.pise_jedro = lambda pid, koren="/proc": True
+        ura[0] += vp.POMNILNIK_VSAKIH_S + 0.1
+        v.korak()
+        self.assertEqual(signali, [])
+        self.assertEqual(p.zahteva, "")
+        vp.pise_jedro = lambda pid, koren="/proc": False     # brez jedra meja velja kot prej
+        ura[0] += vp.POMNILNIK_VSAKIH_S + 0.1
+        p.zadnji_utrip = ura[0]
+        v.korak()
+        self.assertEqual(p.zahteva, "pomnilnik")
+
     def test_zapis_jedra_ima_mejo(self):
         """Jedro, ki se nikoli ne konca (obvisel pomocnik), ne sme za vedno ustaviti varuha."""
         os_ = self.proces("os", "zamrzni:0.3", glavni=True)

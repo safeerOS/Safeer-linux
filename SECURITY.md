@@ -52,8 +52,9 @@ downloaded against it before installing:
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-The checksum file is not signed yet: it catches a damaged download, not a release whose files
-were replaced together with the checksums. Signed checksums are planned.
+The checksums catch a damaged download. Since 1.0.147 the release also carries `SHA256SUMS.sig`: a raw
+Ed25519 signature, exactly 64 bytes, over the exact bytes of `SHA256SUMS`. Lina verifies it before it
+updates Safeer OS. The signature does not cover a file that is not listed in `SHA256SUMS`.
 
 Android packages are signed; the signing key does not change between versions, so an
 update that will not install over an existing one is a signal worth reporting.
