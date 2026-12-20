@@ -31,6 +31,8 @@ Steklo {
     readonly property bool linux: koren.platforma === "linux"
     // Zadnja odprta mapa tega racunalnika: »Velikost map« v O tem racunalniku steje njene podmape.
     property string zadnjaMapa: ""
+    property var nepriklopljeni: []      // diski, ki jih Linux se ni priklopil: v stranski vrstici, klik jih priklopi (priklopi)
+    property var zadnjaNaDisku: ({})     // koren diska -> zadnja mapa, ki jo je uporabnik odprl na njem (»Kopiraj na disk«)
     property var prostor: ({})
     property var predloge: []
     property var odlozisce: ({ poti: [], rezi: false, ime: "" })
@@ -132,10 +134,32 @@ Steklo {
         nosilci.forEach(function (x) {
             v.push({ oznaka: x.ime + (x.ime === x.pot.replace("\\", "") ? "" : " (" + x.pot.replace("\\", "") + ")"), vir: { vrsta: "lokalno", pot: x.pot }, pogon: x })
         })
+        // Drugi disk, ki ga Linux ni priklopil sam (lastnik, 20. 12. 2026: »izbira diska naj bo enostavnejsa«): klik ga priklopi in odpre.
+        nepriklopljeni.forEach(function (d) {
+            v.push({ oznaka: koren.t("diskNepriklopljen", { ime: d.ime }), vir: { vrsta: "priklopi", pot: d.naprava }, disk: d })
+        })
         lokalniViri = v
         if (!naprava) viri = v
     }
+    function osveziNepriklopljene() {
+        if (!linux) return
+        koren.klic("nepriklopljeniDiski", [], function (n) {
+            var novi = (n || []).filter(function (x) { return x && x.naprava })
+            if (JSON.stringify(novi.map(function (x) { return x.naprava })) === JSON.stringify(panel.nepriklopljeni.map(function (x) { return x.naprava }))
+                && panel.lokalniViri.length) return
+            panel.nepriklopljeni = novi; panel.sestaviVire()
+        })
+    }
+    function priklopi(d) {
+        koren.obvesti(koren.t("diskPriklapljam", { ime: d.ime }))
+        koren.klic("priklopiDisk", [d.naprava], function (r) {
+            panel.osveziNosilce()
+            if (r && r.ok) { if (r.pot) panel.odpri({ vrsta: "lokalno", pot: r.pot }); return }
+            koren.obvesti(koren.t(r && r.napaka === "zavrnjeno" ? "diskPriklopZavrnjen" : r && r.napaka === "windows" ? "diskPriklopWindows" : "diskPriklopNi", { ime: d.ime }))
+        }, function () { koren.obvesti(koren.t("diskPriklopNi", { ime: d.ime })) })
+    }
     function osveziNosilce() {
+        osveziNepriklopljene()
         koren.klic("nosilci", [], function (n) {
             var novi = (n || []).filter(function (x) { return x && x.pot })
             if (JSON.stringify(novi.map(function (x) { return x.pot })) === JSON.stringify(panel.nosilci.map(function (x) { return x.pot }))
@@ -175,7 +199,7 @@ Steklo {
         zahtevaMenija++; meni.close(); meniVec.close()
         // Iz O tem racunalniku drugam: stetje map ni vec vidno, zato ga ustavimo (ne tece zaman po disku).
         if (vir.vrsta === "racunalnik" && v.vrsta !== "racunalnik") oRacunalniku.preklici()
-        if (v.vrsta === "lokalno") zadnjaMapa = v.pot
+        if (v.vrsta === "lokalno") { zadnjaMapa = v.pot; zapomniNaDisku(v.pot) }
         vnosPoti.visible = false; filterVrsta = ""; skupaj = 0
         vir = v; filter = ""; poljeFilter.text = ""; pocistiIzbor(); seznam.currentIndex = seznam.activeFocus ? 0 : -1; nalozi(false)
     }
@@ -498,10 +522,19 @@ Steklo {
         vlecem = []
         if (!poti.length) return false
         drop.accept(premakni ? Qt.MoveAction : Qt.CopyAction)
+        prenesi(poti, cilj, premakni, "")
+        return true
+    }
+    // Kopiranje ali premik v mapo z obvestilom in razveljavitvijo (spust, »Kopiraj na disk«). [rezerva]: koren diska, ce
+    // zapomnjene mape ni vec.
+    function prenesi(poti, cilj, premakni, rezerva) {
         koren.obvesti(koren.t(premakni ? "premikam" : "kopiram"))
         koren.klic("prilepiDatoteke", [poti, cilj, premakni], function (r) {
             r = r || {}
             var narejeno = r.narejeno || [], napake = r.napake || []
+            if (!narejeno.length && (r.napaka || ((napake[0] || {}).napaka) || "") === "ni_mape" && rezerva && rezerva !== cilj) {
+                prenesi(poti, rezerva, premakni, ""); return
+            }
             var nazaj = zapomni({ vrsta: premakni ? "premik" : "kopija", pari: r.pari || [] })
             if (narejeno.length && !napake.length) {
                 obvestiZRazveljavi(koren.t(premakni ? "premaknjenoV" : "kopiranoV", { mapa: cilj.replace(/\/$/, "").split("/").pop() || "/",
@@ -513,7 +546,45 @@ Steklo {
             }
             panel.nalozi(true)
         }, function () { koren.obvesti(koren.t("niUspelo")) })
-        return true
+    }
+    // ---------------------------------------------------------------- Kopiraj ali premakni na drug disk
+    function vsebujePot(k, p) {
+        k = String(k || "").replace(/\/+$/, "")
+        return !!k && !!p && (p === k || p.indexOf(k + "/") === 0)
+    }
+    function korenDiska(p) {
+        var najboljsi = ""
+        nosilci.forEach(function (x) { if (!x.omrezje && vsebujePot(x.pot, p) && x.pot.length > najboljsi.length) najboljsi = x.pot })
+        return najboljsi || (vsebujePot(koren.dom, p) ? koren.dom : "")
+    }
+    function zapomniNaDisku(p) {
+        var k = korenDiska(p)
+        if (!k) return
+        var z = {}
+        for (var kljuc in zadnjaNaDisku) z[kljuc] = zadnjaNaDisku[kljuc]
+        z[k] = p
+        zadnjaNaDisku = z          // nov objekt: vezave menija (ciljiNaDisk) dobijo obvestilo o spremembi
+    }
+    // Diski, kamor se izbrano lahko kopira ali premakne z enim klikom: priklopljeni nosilci in domaca mapa, brez diska, na katerem so
+    // izbrane datoteke ze vse. Cilj je zadnja mapa, ki je bila odprta na tem disku, sicer njegov koren.
+    function ciljiNaDisk(v) {
+        var poti = (v || []).filter(function (x) { return x && x.pot }).map(function (x) { return x.pot })
+        var izid = []
+        if (!poti.length) return izid
+        function dodaj(ime, k) {
+            if (poti.every(function (p) { return korenDiska(p) === k })) return
+            var pot = zadnjaNaDisku[k] || k
+            // Uporabnik vidi tudi mapo, kamor bo datoteka pristala (ne samo disk).
+            izid.push({ ime: pot === k ? ime : ime + " › " + (pot.replace(/\/+$/, "").split("/").pop() || pot), koren: k, pot: pot })
+        }
+        nosilci.forEach(function (x) { if (!x.omrezje && x.pot) dodaj(x.ime, x.pot) })
+        if (koren.dom) dodaj(koren.t("diskDomaca"), koren.dom)
+        return izid
+    }
+    function naDisk(v, cilj, rezi) {
+        var poti = (v || []).filter(function (x) { return x && x.pot }).map(function (x) { return x.pot })
+        if (!poti.length || !cilj) return
+        prenesi(poti, cilj.pot, rezi, cilj.koren)
     }
     function lahkoSpusti(drag, cilj) {
         if (!linux || !cilj) return false
@@ -600,6 +671,17 @@ Steklo {
         text: cilj ? koren.t("posljiNa", { naprava: cilj.ime }) : ""
         visible: vidno && !!cilj && !!paket
         onTriggered: if (cilj && paket) panel.posljiNapravi(cilj, paket)
+    }
+    // »Kopiraj na: <disk>« / »Premakni na: <disk>« (do 3 diski): en korak namesto kopiraj, odpri drug disk, poisci mapo, prilepi.
+    component VnosNaDisk: MeniVnos {
+        property int i: 0
+        property bool rezi: false
+        property bool vidno: false
+        property var paket: []
+        readonly property var cilj: { var c = panel.ciljiNaDisk(paket); return c.length > i ? c[i] : null }
+        text: cilj ? koren.t(rezi ? "premakniNaDisk" : "kopirajNaDisk", { disk: cilj.ime }) : ""
+        visible: vidno && !!cilj
+        onTriggered: if (cilj) panel.naDisk(paket, cilj, rezi)
     }
     property var ciljiPretvorbe: []
     property bool tvMozna: false         // »Pretvori za televizor«: Control + ffmpeg ali naprava, ki zna (pretvorbaZaTvMozna)
@@ -747,6 +829,7 @@ Steklo {
                 function izberiVir(i) {
                     var m = panel.viri[i]
                     if (!m || !m.vir) return
+                    if (m.vir.vrsta === "priklopi") { panel.priklopi(m.disk); return }
                     if (m.vir.vrsta === "naprava") panel.pot = [{ id: m.vir.pot, ime: m.ime }]
                     panel.odpri(m.vir)
                 }
@@ -1166,6 +1249,12 @@ Steklo {
         MeniCrta { visible: meni.lok && panel.linux }
         MeniVnos { text: koren.t("kopiraj"); visible: meni.lok && panel.linux; onTriggered: panel.vOdlozisce(meni.e, false) }
         MeniVnos { text: koren.t("izrezi"); visible: meni.lok && panel.linux; onTriggered: panel.vOdlozisce(meni.e, true) }
+        VnosNaDisk { i: 0; rezi: false; objectName: "vnosKopirajNaDisk0"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
+        VnosNaDisk { i: 1; rezi: false; objectName: "vnosKopirajNaDisk1"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
+        VnosNaDisk { i: 2; rezi: false; objectName: "vnosKopirajNaDisk2"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
+        VnosNaDisk { i: 0; rezi: true; objectName: "vnosPremakniNaDisk0"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
+        VnosNaDisk { i: 1; rezi: true; objectName: "vnosPremakniNaDisk1"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
+        VnosNaDisk { i: 2; rezi: true; objectName: "vnosPremakniNaDisk2"; vidno: meni.lok && panel.linux; paket: panel.zaDejanje(meni.e) }
         MeniVnos { text: koren.t(meni.e && meni.e.mapa ? "prilepiV" : "prilepi"); objectName: "vnosPrilepi"
                    visible: meni.lok && panel.linux && panel.odlozisce.poti.length > 0 && (panel.vir.vrsta === "lokalno" || !!(meni.e && meni.e.mapa))
                    onTriggered: panel.prilepi(meni.e && meni.e.mapa ? meni.e.pot : null) }
@@ -1212,6 +1301,12 @@ Steklo {
         MeniCrta {}
         MeniVnos { text: koren.t("kopirajN", { n: meniVec.n }); objectName: "vnosKopirajVec"; visible: meniVec.lok; onTriggered: panel.vOdloziscePoti(meniVec.v, false) }
         MeniVnos { text: koren.t("izreziN", { n: meniVec.n }); visible: meniVec.lok; onTriggered: panel.vOdloziscePoti(meniVec.v, true) }
+        VnosNaDisk { i: 0; rezi: false; objectName: "vnosKopirajNaDiskVec0"; vidno: meniVec.lok; paket: meniVec.v }
+        VnosNaDisk { i: 1; rezi: false; objectName: "vnosKopirajNaDiskVec1"; vidno: meniVec.lok; paket: meniVec.v }
+        VnosNaDisk { i: 2; rezi: false; objectName: "vnosKopirajNaDiskVec2"; vidno: meniVec.lok; paket: meniVec.v }
+        VnosNaDisk { i: 0; rezi: true; objectName: "vnosPremakniNaDiskVec0"; vidno: meniVec.lok; paket: meniVec.v }
+        VnosNaDisk { i: 1; rezi: true; objectName: "vnosPremakniNaDiskVec1"; vidno: meniVec.lok; paket: meniVec.v }
+        VnosNaDisk { i: 2; rezi: true; objectName: "vnosPremakniNaDiskVec2"; vidno: meniVec.lok; paket: meniVec.v }
         MeniVnos { text: koren.t("prilepi"); visible: meniVec.lok && panel.vir.vrsta === "lokalno" && panel.odlozisce.poti.length > 0; onTriggered: panel.prilepi(null) }
         MeniVnos { text: koren.t("vSmetiN", { n: meniVec.n }); objectName: "vnosSmetiVec"; visible: meniVec.lok; onTriggered: panel.vKosVec(meniVec.v) }
         MeniVnos { text: koren.t(meniVec.vsiPriljubljeni ? "odstraniPriljubljeno" : "dodajPriljubljeno"); objectName: "vnosPriljubljenoVec"

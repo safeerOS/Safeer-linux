@@ -199,7 +199,12 @@ def priklopi(naprava: str) -> dict:
     Vrne {"ok": True, "pot": tocka} ali {"ok": False, "napaka": ...}."""
     if not sys.platform.startswith("linux"):
         return {"ok": False, "napaka": "ni_podprto"}
-    cilj = next((d for d in _diski_linux() if d["naprava"] == str(naprava or "") and not d["priklopljen"]), None)
+    vsi = _diski_linux()
+    # Ze priklopljen (dvojni klik, zavlekel se polkit): ni napaka, disk se samo odpre.
+    ze = next((d for d in vsi if d["naprava"] == str(naprava or "") and d["priklopljen"] and d["pot"]), None)
+    if ze is not None:
+        return {"ok": True, "pot": ze["pot"]}
+    cilj = next((d for d in vsi if d["naprava"] == str(naprava or "") and not d["priklopljen"]), None)
     try:
         from core import root_ukaz
         udisksctl = root_ukaz.sistemski_program("udisksctl")
@@ -213,9 +218,35 @@ def priklopi(naprava: str) -> dict:
         return {"ok": False, "napaka": "napaka"}
     if r.returncode != 0:
         besedilo = (r.stderr + r.stdout).lower()
-        return {"ok": False, "napaka": "zavrnjeno" if "not authorized" in besedilo or "dismissed" in besedilo else "napaka"}
+        if "not authorized" in besedilo or "dismissed" in besedilo:
+            return {"ok": False, "napaka": "zavrnjeno"}
+        # Windows disk po »hitrem zagonu« ali mirovanju: ntfs-3g ga zavrne, dokler Windows ni popolnoma izklopljen.
+        # Jedrni gonilnik ntfs3 isto stanje javi kot »wrong fs type / bad superblock« ali »dirty«.
+        if "windows" in besedilo and ("unclean" in besedilo or "hibernat" in besedilo or "fast restart" in besedilo or "unsafe state" in besedilo) \
+                or str(cilj.get("datotecni_sistem") or "").startswith("ntfs") and ("wrong fs type" in besedilo or "dirty" in besedilo):
+            return {"ok": False, "napaka": "windows"}
+        return {"ok": False, "napaka": "napaka"}
     pot = next((d["pot"] for d in _diski_linux() if d["naprava"] == cilj["naprava"] and d["priklopljen"]), "")
     return {"ok": True, "pot": pot}
+
+
+def nepriklopljeni() -> list:
+    """Nepriklopljeni razdelki z datotecnim sistemom (ne sistemski), vsak z `ime` za stransko vrstico Datotek; klik jih
+    priklopi (priklopi). Brez lsblk ali na Windows: prazen seznam."""
+    if not sys.platform.startswith("linux"):
+        return []
+    izid = []
+    for d in diski():
+        if d.get("priklopljen") or d.get("sistem") or not d.get("naprava"):
+            continue
+        ime = d.get("oznaka") or (("%s · %s" % (d["model"], _gb(d["velikost"]))) if d.get("model") else "") \
+            or ("%s · %s" % (d["naprava"].replace("/dev/", ""), _gb(d["velikost"])))
+        izid.append(dict(d, ime=ime))
+    return izid
+
+
+def _gb(bajti: int) -> str:
+    return "%.0f GB" % (bajti / 1000 ** 3) if bajti >= 10 * 1000 ** 3 else "%.1f GB" % (bajti / 1000 ** 3)
 
 
 # ---------------------------------------------------------------------- Windows: diski

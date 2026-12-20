@@ -5234,6 +5234,7 @@ class SafeerOS(Gtk.Application):
             # Diski s prostim prostorom (tudi nepriklopljeni) in podatki o racunalniku (core/sistem_podatki.py).
             "diski": sistem_podatki.diski,
             "priklopiDisk": lambda: sistem_podatki.priklopi(str(a[0]) if a else ""),
+            "nepriklopljeniDiski": sistem_podatki.nepriklopljeni,   # stranska vrstica Datotek: klik priklopi
             "sistemPodatki": lambda: sistem_podatki.podatki(RAZLICICA),
             # O tem racunalniku v Datotekah: velikost podmap (v niti, z rokom); nov klic ali preklic ustavi prejsnjega.
             "velikostiMap": lambda: sistem_podatki.velikosti_map(str(a[0]) if a else "~"),
