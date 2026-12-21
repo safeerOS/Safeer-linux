@@ -578,8 +578,11 @@ Steklo {
             izid.push({ ime: pot === k ? ime : ime + " › " + (pot.replace(/\/+$/, "").split("/").pop() || pot), koren: k, pot: pot })
         }
         nosilci.forEach(function (x) { if (!x.omrezje && x.pot && x.pisljivo !== false) dodaj(x.ime, x.pot) })
+        var diski = izid
+        izid = []
         if (koren.dom) dodaj(koren.t("diskDomaca"), koren.dom)
-        return izid
+        // Meni ima 3 vnose: domaca mapa ostane vedno med njimi, odvec diskov odpade.
+        return diski.slice(0, izid.length ? 2 : 3).concat(izid)
     }
     function naDisk(v, cilj, rezi) {
         var poti = (v || []).filter(function (x) { return x && x.pot }).map(function (x) { return x.pot })

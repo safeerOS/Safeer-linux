@@ -229,6 +229,12 @@ def priklopi(naprava: str) -> dict:
             return {"ok": False, "napaka": "windows"}
         return {"ok": False, "napaka": "napaka"}
     pot = next((d["pot"] for d in _diski_linux() if d["naprava"] == cilj["naprava"] and d["priklopljen"]), "")
+    if not pot:
+        # Točke ni v ponovnem branju: vzemi jo iz izpisa »Mounted /dev/x at /pot.«; brez nje ni uspeh (mapa se ne bi odprla).
+        m = re.search(r" at (.+?)\.?\s*$", (r.stdout or "").strip())
+        pot = m.group(1) if m else ""
+    if not pot:
+        return {"ok": False, "napaka": "napaka"}
     return {"ok": True, "pot": pot}
 
 

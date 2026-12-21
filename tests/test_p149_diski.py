@@ -93,6 +93,22 @@ class Nepriklopljeni(unittest.TestCase):
         self.assertNotIn("-o", self._klic_priklopa("ext4"))
 
 
+    def _po_priklopu(self, stdout, naknadni_seznam):
+        d = {"naprava": "/dev/sdb4", "priklopljen": False, "pot": "", "datotecni_sistem": "ext4"}
+        ok = mock.Mock(returncode=0, stdout=stdout, stderr="")
+        with mock.patch.object(sistem_podatki, "_diski_linux", side_effect=[[d], naknadni_seznam]), \
+                mock.patch("core.root_ukaz.sistemski_program", return_value="/usr/bin/udisksctl"), \
+                mock.patch.object(sistem_podatki.subprocess, "run", return_value=ok):
+            return sistem_podatki.priklopi("/dev/sdb4")
+
+    def test_uspesen_priklop_brez_poti_ni_tihi_ok(self):
+        # Ponovno branje diska točke ne najde: pot iz izpisa udisksctl; če je ni tudi tam, napaka (ne ok brez poti).
+        iz_izpisa = self._po_priklopu("Mounted /dev/sdb4 at /media/u/Podatki.\n", [])
+        self.assertEqual(iz_izpisa, {"ok": True, "pot": "/media/u/Podatki"})
+        brez = self._po_priklopu("", [])
+        self.assertEqual(brez, {"ok": False, "napaka": "napaka"})
+
+
 class PisljivNosilec(unittest.TestCase):
     def test_nosilec_sporoci_pisljivost(self):
         from core import os_datoteke
@@ -108,6 +124,37 @@ class PisljivNosilec(unittest.TestCase):
 
     def test_qml_ne_ponudi_diska_samo_za_branje(self):
         self.assertIn("x.pisljivo !== false", _beri("assets", "os", "qml", "Datoteke.qml"))
+
+
+class MeniCilji(unittest.TestCase):
+    """Vedenje ciljiNaDisk iz Datoteke.qml, izvedeno v node (funkcije so čist JS)."""
+
+    def _cilji(self, nosilci, dom, poti):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node ni na voljo")
+        qml = _beri("assets", "os", "qml", "Datoteke.qml")
+        i = qml.index("function vsebujePot")
+        j = qml.index("function naDisk")
+        skripta = ("var nosilci = %s, zadnjaNaDisku = {}, koren = {dom: %s, t: function (k) { return k }};\n%s\n"
+                   "console.log(JSON.stringify(ciljiNaDisk(%s.map(function (p) { return {pot: p} }))));"
+                   % (json.dumps(nosilci), json.dumps(dom), qml[i:j], json.dumps(poti)))
+        r = subprocess.run([node, "-e", skripta], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [c["koren"] for c in json.loads(r.stdout)]
+
+    def test_domaca_mapa_je_vedno_med_tremi_cilji(self):
+        tri = [{"ime": "a", "pot": "/mnt/a"}, {"ime": "b", "pot": "/mnt/b"}, {"ime": "c", "pot": "/mnt/c"}]
+        self.assertEqual(self._cilji(tri, "/h", ["/h/x"]), ["/mnt/a", "/mnt/b", "/mnt/c"])   # datoteka je že doma: brez domače mape
+        cilji = self._cilji(tri, "/h", ["/mnt/zunaj/x"])
+        self.assertLessEqual(len(cilji), 3)         # meni ima 3 vnose
+        self.assertIn("/h", cilji)
+
+    def test_disk_samo_za_branje_ni_cilj(self):
+        n = [{"ime": "a", "pot": "/mnt/a", "pisljivo": False}, {"ime": "b", "pot": "/mnt/b", "pisljivo": True}]
+        self.assertEqual(self._cilji(n, "/h", ["/h/x"]), ["/mnt/b"])
 
 
 class Povezave(unittest.TestCase):
