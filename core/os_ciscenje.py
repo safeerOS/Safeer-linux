@@ -94,9 +94,9 @@ def _priklopi(pot: str = "/proc/self/mountinfo") -> Optional[set]:
     try:
         with open(pot, "rb") as d:
             vrstice = d.read().split(b"\n")
-    except OSError:
+        return {os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), v.split(b" ")[4])) for v in vrstice if v}
+    except (OSError, IndexError):
         return None
-    return {os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), v.split(b" ")[4])) for v in vrstice if v}
 
 
 def _bajtov(st) -> int:
@@ -186,8 +186,13 @@ def tekoci_procesi(proc: str = "/proc") -> Optional[set]:
 
 
 def _mapa_skupine(oznaka: str, dom: str) -> str:
-    """Mapa skupine; prazno, ce je ni ali vodi drugam (simbolna povezava kjerkoli v poti)."""
-    pot = os.path.join(dom, SKUPINE[oznaka][0])
+    """Mapa skupine; prazno, ce je ni, vodi drugam (simbolna povezava kjerkoli v poti) ali je kaj od nje do domace
+    mape priklopljeno (mount --bind tuje mape na .cache bi sicer pobrisal njeno vsebino)."""
+    deli = SKUPINE[oznaka][0].split("/")
+    pot = os.path.join(dom, *deli)
+    priklopi = _priklopi() or set()
+    if any(os.path.join(dom, *deli[:i + 1]) in priklopi for i in range(len(deli))):
+        return ""
     return pot if os.path.isdir(pot) and os.path.realpath(pot) == pot else ""
 
 

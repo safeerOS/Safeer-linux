@@ -101,6 +101,15 @@ class Predpomnilniki(Osnova):
             c.pocisti(["pip"], self.dom, procesi=lambda: set())
         self.assertTrue(os.path.exists(tuja[0]))
 
+    def test_priklopljena_mapa_skupine_ali_njen_stars_ostane(self):
+        # mount --bind ~/Dokumenti ~/.cache/pip (ali ~/.cache): otroci niso priklopne tocke, vsebina je pa tuja
+        tuja = self.pisi(".cache/pip/http/a", mb=1)
+        self.staraj(tuja)
+        for vez in (".cache/pip", ".cache"):
+            with mock.patch.object(c, "_priklopi", lambda: {os.path.join(os.path.realpath(self.dom), vez)}):
+                c.pocisti(["pip"], self.dom, procesi=lambda: set())
+            self.assertTrue(os.path.exists(tuja), vez)
+
     def test_priklopi_iz_mountinfo(self):
         p = self.pisi("mi", "36 35 98:0 /mnt1 /home/u/.cache/a\\040b rw - ext3 /dev/root rw\n".encode())
         self.assertEqual(c._priklopi(p), {"/home/u/.cache/a b"})
@@ -108,6 +117,7 @@ class Predpomnilniki(Osnova):
         p = self.pisi("mi2", b"36 35 98:0 /a\rb\x0bc /home/u/.cache/dst\r rw - ext3 /dev/root rw\n")
         self.assertEqual(c._priklopi(p), {"/home/u/.cache/dst\r"})
         self.assertIsNone(c._priklopi(os.path.join(self.dom, "ni")))
+        self.assertIsNone(c._priklopi(self.pisi("mi3", b"36 35 98:0\n")))       # okrnjena vrstica: ne vemo
 
     def test_program_zagnan_med_pregledom(self):
         chrome = self.pisi(".cache/google-chrome/a", mb=2)
