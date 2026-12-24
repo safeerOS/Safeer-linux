@@ -33,6 +33,7 @@ import signal
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import sys
@@ -926,10 +927,29 @@ def gpu_lestvica_mozna(ffmpeg: str, vaapi: Optional[str]) -> bool:
                                # (izmerjeno 11. 10. 2026: >6 GB v preizkusih z laznim ffmpeg).
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
                                stdin=subprocess.DEVNULL)
-            _GPU[kljuc] = r.returncode == 0
+            _GPU[kljuc] = r.returncode == 0 and not _gpu_polni_razpon(ffmpeg, vaapi)
         except Exception:  # noqa: BLE001 - brez preizkusa ostane pomanjsava na procesorju
             _GPU[kljuc] = False
     return _GPU[kljuc]
+
+
+def _gpu_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
+    """Ali scale_vaapi iz bele naredi polni razpon (Y=255). Tok nima oznake, zato ga TV bere kot omejenega in zmecka
+    temne barve (izmerjeno 24. 12. 2026, i965: 9,14,24 -> 0,0,7; out_range=limited gonilnik prezre). Ce izida ni mogoce
+    prebrati, ostane graficna kot prej."""
+    with tempfile.TemporaryDirectory() as mapa:
+        izhod = os.path.join(mapa, "y.nv12")
+        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-vaapi_device", vaapi,
+                        "-f", "lavfi", "-i", "color=white:size=640x360:rate=30,format=bgr0", "-frames:v", "1",
+                        "-vf", "hwupload,%s,hwdownload,format=nv12" % SCALE_VAAPI.format(sirina=320, visina=180),
+                        "-f", "rawvideo", izhod],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, stdin=subprocess.DEVNULL)
+        try:
+            with open(izhod, "rb") as d:
+                y = d.read(1)
+        except OSError:
+            return False
+    return bool(y) and y[0] > 245
 
 
 #: Izid preizkusa roba na graficni (procamp_vaapi + overlay_vaapi) po (ffmpeg, naprava).

@@ -689,11 +689,26 @@ class PomanjsavaNaGraficni(unittest.TestCase):
             os.environ.pop("SAFEER_ZASLON_GPU", None)
             self.assertTrue(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI))
             self.assertTrue(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI))
-        self.assertEqual(len(klici), 1)
+        self.assertEqual(len(klici), 2)                                 # zmoznost + razpon, drugi klic iz spomina
         ukaz = " ".join(klici[0])
         self.assertIn("format=bgr0", ukaz)                              # kot x11grab
         self.assertIn("hwupload,scale_vaapi=320:180:format=nv12:mode=default", ukaz)   # kot v seji
         self.assertEqual(klici[0][-3:], ["-f", "null", "-"])
+
+    def test_graficna_s_polnim_razponom_se_ne_uporabi(self):
+        # 24. 12. 2026, i965: scale_vaapi iz bele naredi Y=255 brez oznake; TV to bere kot omejen razpon (temne barve
+        # zmeckane: 9,14,24 -> 0,0,7). Takrat pretvori procesor. Omejen izid (235) graficno pusti.
+        for y, mozna in ((255, False), (235, True)):
+            def tek(ukaz, **kw):
+                if "rawvideo" in ukaz:
+                    with open(ukaz[-1], "wb") as d:
+                        d.write(bytes([y]) * 16)
+                return subprocess.CompletedProcess(ukaz, 0, b"", b"")
+            link_zaslon._GPU.clear()
+            with mock.patch.object(link_zaslon.subprocess, "run", tek), \
+                    mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
+                self.assertEqual(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI), mozna, y)
+        link_zaslon._GPU.clear()
 
     def test_napaka_pomeni_procesor(self):
         with mock.patch.object(link_zaslon.subprocess, "run",

@@ -4,6 +4,7 @@
 - **Čiščenje:** v »O tem računalniku« Safeer pokaže, koliko zasedajo predpomnilniki programov, ki jih nisi uporabil več kot 44 ur, Smeti in prenosi, starejši od 90 dni. Predpomnilniki se trajno izbrišejo šele po tvoji potrditvi; programi, ki tečejo, ostanejo nedotaknjeni.
 - **Podvojene datoteke:** poišče enake datoteke (od 1 MB) v tvojih mapah. Izbrane gredo v Smeti, en izvod vedno ostane.
 - **Obvestilo o prostoru:** osveži se vsako minuto in ne opozarja več, kadar je prostega vsaj 15 GB.
+- **Deljenje zaslona na starejši Intelovi grafiki:** temne barve na TV niso več zmečkane; sliko tam pretvori procesor.
 - **Vmesnik:** skriti elementi ostanejo skriti.
 - **Navidezni zaslon:** storitev, ki daje pravico za dodatni zaslon (evdi), teče v peskovniku. Velja po ponovnem zagonu namestitvene skripte.
 
@@ -11,5 +12,6 @@
 - **Cleanup:** About this computer shows the size of program caches unused for more than 44 hours, the Trash and downloads older than 90 days. Caches are deleted permanently only after you confirm; caches of running programs are left alone.
 - **Duplicate files:** finds identical files (1 MB and larger) in your folders. Selected ones go to the Trash, one copy always stays.
 - **Low space notice:** refreshes every minute and no longer warns when at least 15 GB is free.
+- **Screen sharing on older Intel graphics:** dark colours are no longer crushed on the TV; the picture is converted on the processor there.
 - **Interface:** hidden elements stay hidden.
 - **Extra screen:** the service that grants access for the virtual screen (evdi) is sandboxed. Takes effect after running the setup script again.
