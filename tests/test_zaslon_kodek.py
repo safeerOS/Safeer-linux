@@ -622,9 +622,11 @@ class PomanjsavaNaGraficni(unittest.TestCase):
 
     def setUp(self):
         link_zaslon._GPU.clear()
+        link_zaslon._GPU_POLNI.clear()
 
     def tearDown(self):
         link_zaslon._GPU.clear()
+        link_zaslon._GPU_POLNI.clear()
 
     def _vf(self, u):
         return u[u.index("-vf") + 1]
@@ -668,6 +670,7 @@ class PomanjsavaNaGraficni(unittest.TestCase):
             with mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "0"}):
                 self.assertFalse(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI))
         link_zaslon._GPU.clear()
+        link_zaslon._GPU_POLNI.clear()
         # Izhoda preizkusa ne zbiramo v pomnilnik (lazni ffmpeg, ki pise brez konca, je porabil >6 GB).
         with mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}), \
                 mock.patch.object(link_zaslon.subprocess, "run",
@@ -678,6 +681,7 @@ class PomanjsavaNaGraficni(unittest.TestCase):
         self.assertIs(kw.get("stdout"), link_zaslon.subprocess.DEVNULL)
         self.assertIs(kw.get("stderr"), link_zaslon.subprocess.DEVNULL)
         link_zaslon._GPU.clear()
+        link_zaslon._GPU_POLNI.clear()
 
     def test_preizkus_na_obliki_x11grab_in_izid_si_zapomni(self):
         klici = []
@@ -705,30 +709,26 @@ class PomanjsavaNaGraficni(unittest.TestCase):
                         d.write(bytes([y]) * 16)
                 return subprocess.CompletedProcess(ukaz, 0, b"", b"")
             link_zaslon._GPU.clear()
-            with mock.patch.object(link_zaslon.subprocess, "run", tek), \
-                    mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
-                self.assertEqual(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI), mozna, y)
-        link_zaslon._GPU.clear()
-
-    def test_polni_razpon_gledalcu_ki_ga_zna(self):
-        # Gledalec s caps "full-range" (dekodirnik nastavi iz glave) ostane na graficni; drugi kot doslej.
-        for y, polni in ((255, True), (235, False)):
-            def tek(ukaz, **kw):
-                if "rawvideo" in ukaz:
-                    with open(ukaz[-1], "wb") as d:
-                        d.write(bytes([y]) * 16)
-                return subprocess.CompletedProcess(ukaz, 0, b"", b"")
-            link_zaslon._GPU.clear()
             link_zaslon._GPU_POLNI.clear()
             with mock.patch.object(link_zaslon.subprocess, "run", tek), \
                     mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
-                self.assertTrue(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI, polni=True), y)
-                self.assertEqual(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI), not polni, y)
-            gpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI, gpu=True)
-            cpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI)
-            self.assertEqual(link_zaslon.ukaz_polni_razpon(gpu), polni, y)
-            self.assertFalse(link_zaslon.ukaz_polni_razpon(cpu), y)     # procesor da omejen razpon: brez oznake
+                self.assertEqual(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI), mozna, y)
+                self.assertEqual(link_zaslon.graficna_polni_razpon("ffmpeg", self.VAAPI), not mozna, y)   # brez KMS
         link_zaslon._GPU.clear()
+        link_zaslon._GPU_POLNI.clear()
+
+    def test_zascita_kms_velja_tudi_brez_preizkusa_graficne(self):
+        # KMS gre skozi scale_vaapi tudi pri SAFEER_ZASLON_GPU=0; razpona, ki ga ni mogoce preveriti, ne posljemo.
+        def bela(ukaz, **kw):
+            with open(ukaz[-1], "wb") as d:
+                d.write(b"\xff" * 16)
+            return subprocess.CompletedProcess(ukaz, 0, b"", b"")
+        for tek in (bela, mock.Mock(side_effect=subprocess.TimeoutExpired("ffmpeg", 20)),
+                    mock.Mock(return_value=subprocess.CompletedProcess([], 1, b"", b""))):
+            link_zaslon._GPU_POLNI.clear()
+            with mock.patch.object(link_zaslon.subprocess, "run", tek), \
+                    mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "0"}):
+                self.assertTrue(link_zaslon.graficna_polni_razpon("ffmpeg", self.VAAPI))
         link_zaslon._GPU_POLNI.clear()
 
     def test_napaka_pomeni_procesor(self):

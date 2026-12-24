@@ -548,24 +548,6 @@ def test_zacni_brez_kms_kadar_graficna_da_polni_razpon(monkeypatch):
     assert args[5] is None
 
 
-def test_zacni_polni_razpon_samo_po_caps(monkeypatch):
-    for zmoznosti, pricakovano in ((None, False), (["kazalec"], False), (["full-range"], True)):
-        vidno = []
-        monkeypatch.setattr(lz, "_zaslon_geometrija", lambda d: IZVOR_4K)
-        _zacni(monkeypatch, zmoznosti=zmoznosti)
-        with monkeypatch.context() as m:
-            z = Zaslon(ffmpeg="ffmpeg", vklopljeno=True)
-            z._plosek = _Prazen()
-            z._plosek.mozno = lambda: False
-            m.setattr(lz, "gpu_lestvica_mozna", lambda f, v, polni=False: vidno.append(polni) or False)
-            try:
-                z.zacni("tv", zmoznosti=zmoznosti)
-                z._nit.join(5)
-            finally:
-                z.ustavi()
-        assert vidno and set(vidno) == {pricakovano}, zmoznosti
-
-
 def _streci_z_bralnikom(monkeypatch, kodek, velika, prek=False, sestavi=None):
     z = Zaslon()
     z._kakovost, z._omrezje = "najvisja", "4g"
