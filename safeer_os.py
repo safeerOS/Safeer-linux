@@ -92,7 +92,7 @@ try:   # X11: delovno obmocje zaslona (GdkX11.X11Monitor.get_workarea) in cas st
 except (ValueError, ImportError):
     GdkX11 = None
 
-from core import (os_datoteke, sistem_podatki, os_govor, lina_povezava, os_katalog, os_knjiznica, os_lupa, os_oblak_igre, os_okna, os_omrezje, os_programi, os_scit, os_sistem,  # noqa: E402
+from core import (os_ciscenje, os_datoteke, sistem_podatki, os_govor, lina_povezava, os_katalog, os_knjiznica, os_lupa, os_oblak_igre, os_okna, os_omrezje, os_programi, os_scit, os_sistem,  # noqa: E402
                   os_media_besedila, os_mediji, os_posodobitve, os_predvajalnik, os_sporocila, os_spletne, os_stabilnost,
                   os_torrent, os_torrent_tok, os_zapiski, os_zvok, knjiznica_kroga, os_ponudniki_programov, os_github_programi)
 from core import budnost, gostitelj, odlozisce_varuh, os_iskalnik, os_odpri_z, os_pretvorba_datotek  # noqa: E402
@@ -5239,6 +5239,11 @@ class SafeerOS(Gtk.Application):
             # O tem racunalniku v Datotekah: velikost podmap (v niti, z rokom); nov klic ali preklic ustavi prejsnjega.
             "velikostiMap": lambda: sistem_podatki.velikosti_map(str(a[0]) if a else "~"),
             "velikostiMapPreklici": sistem_podatki.preklici_velikosti_map,
+            # Ciscenje v »O tem racunalniku« (core/os_ciscenje.py); trajni izbris je posebej spodaj, s potrditvijo.
+            "ciscenjePregled": os_ciscenje.pregled,
+            "ciscenjePodvojene": os_ciscenje.podvojene,
+            "ciscenjePreklici": os_ciscenje.preklici,
+            "ciscenjePodvojeneSmeti": lambda: os_ciscenje.podvojene_v_smeti(a[0] if a and isinstance(a[0], list) else []),
             "izvrziNosilec": lambda: os_datoteke.izvrzi(str(a[0]) if a else ""),
             "lastnostiDatoteke": lambda: os_datoteke.lastnosti(str(a[0]) if a else ""),
             "programiZaDatoteko": lambda: os_odpri_z.programi_za(str(a[0]) if a else ""),
@@ -5498,6 +5503,25 @@ class SafeerOS(Gtk.Application):
                 threading.Thread(target=delo_smeti, name="safeer-smeti", daemon=True).start()
             self._potrdi_izpraznitev_smeti(odlocitev)
             return
+        if metoda == "ciscenjePocisti":
+            # Trajni izbris predpomnilnikov: potrditev v sistemskem oknu (stran je ne more preskociti), brisanje v ozadju.
+            oznake = [str(x) for x in (a[0] if a and isinstance(a[0], list) else []) if str(x) in os_ciscenje.SKUPINE]
+
+            def delo_ciscenje():
+                try:
+                    self._odgovori(pogled, id_, True, dict(os_ciscenje.pocisti(oznake), potrjeno=True))
+                except Exception as e:  # noqa: BLE001
+                    print("[SafeerOS] ciscenje:", e)
+                    self._odgovori(pogled, id_, False, str(e))
+
+            def odlocitev_ciscenje(potrjeno: bool) -> None:
+                if not potrjeno:
+                    self._odgovori(pogled, id_, True, {"ok": True, "potrjeno": False})
+                    return
+                threading.Thread(target=delo_ciscenje, name="safeer-ciscenje", daemon=True).start()
+            naslov, opis, preklic, potrdi = self.BESEDILA_CISCENJE.get(_jezik(), self.BESEDILA_CISCENJE["en"])
+            self._potrdi(naslov, opis.format(n=", ".join(oznake)), preklic, potrdi, odlocitev_ciscenje, bool(oznake))
+            return
         if metoda in asinhrono:
             poslano = []
 
@@ -5555,7 +5579,7 @@ class SafeerOS(Gtk.Application):
 
     #: Metode mostu, po katerih je indeks imen datotek (core/os_iskalnik.py) zastarel.
     SPREMINJAJO_DATOTEKE = frozenset({"novaMapa", "novaDatoteka", "preimenujDatoteko", "vSmeti", "vSmetiVec", "prilepiDatoteke",
-                                      "obnoviIzSmeti", "razveljaviDatoteke", "nadaljujTukaj",
+                                      "obnoviIzSmeti", "razveljaviDatoteke", "nadaljujTukaj", "ciscenjePodvojeneSmeti",
                                       "prenesiDatotekoNaprave"})
 
     def _agent(self, kaj: str, vrednost=None):
@@ -5635,17 +5659,24 @@ class SafeerOS(Gtk.Application):
         "it": ("Svuotare il cestino?", "Elementi nel cestino: {n}. Saranno eliminati definitivamente e non potranno essere ripristinati.", "Annulla", "Svuota cestino"),
     }
 
-    def _potrdi_izpraznitev_smeti(self, odlocitev: Callable[[bool], None]) -> None:
-        """Vprasa v sistemskem (GTK) oknu; privzeti gumb je Preklici. Prazne Smeti: nic za vprasati.
-        GTK4: Gtk.AlertDialog je asinhron - odlocitev(True/False) pride, ko uporabnik izbere."""
-        n = os_datoteke.smeti()["skupaj"]
-        if not n:
+    BESEDILA_CISCENJE = {
+        "sl": ("Počistim predpomnilnike?", "{n}: kar ni bilo uporabljeno 44 ur, bo trajno izbrisano. Programi jih po potrebi ustvarijo ali prenesejo znova.", "Prekliči", "Počisti"),
+        "en": ("Clear caches?", "{n}: files unused for 44 hours will be deleted permanently. Programs recreate or download them again when needed.", "Cancel", "Clear"),
+        "de": ("Zwischenspeicher leeren?", "{n}: seit 44 Stunden Unbenutztes wird endgültig gelöscht. Programme erstellen oder laden sie bei Bedarf neu.", "Abbrechen", "Leeren"),
+        "es": ("¿Limpiar las cachés?", "{n}: lo que no se usa desde hace 44 horas se eliminará definitivamente. Los programas las vuelven a crear o descargar cuando hace falta.", "Cancelar", "Limpiar"),
+        "fr": ("Vider les caches ?", "{n} : ce qui n’a pas servi depuis 44 heures sera supprimé définitivement. Les programmes les recréent ou les retéléchargent au besoin.", "Annuler", "Vider"),
+        "it": ("Pulire le cache?", "{n}: ciò che non è usato da 44 ore sarà eliminato definitivamente. I programmi le ricreano o le riscaricano quando serve.", "Annulla", "Pulisci"),
+    }
+
+    def _potrdi(self, naslov: str, opis: str, preklic: str, potrdi: str, odlocitev: Callable[[bool], None],
+                vprasaj: bool = True) -> None:
+        """Potrditev v sistemskem (GTK4, asinhronem) oknu; privzeti gumb je Preklici."""
+        if not vprasaj:
             odlocitev(False)
             return
-        naslov, opis, preklic, potrdi = self.BESEDILA_SMETI.get(_jezik(), self.BESEDILA_SMETI["en"])
         okno = Gtk.AlertDialog()
         okno.set_message(naslov)
-        okno.set_detail(opis.format(n=n))
+        okno.set_detail(opis)
         okno.set_buttons([preklic, potrdi])
         okno.set_cancel_button(0)
         okno.set_default_button(0)
@@ -5658,6 +5689,16 @@ class SafeerOS(Gtk.Application):
                 i = 0
             odlocitev(i == 1)
         okno.choose(self.get_active_window(), None, izbrano)
+
+    def _potrdi_izpraznitev_smeti(self, odlocitev: Callable[[bool], None]) -> None:
+        """Vprasa v sistemskem (GTK) oknu; privzeti gumb je Preklici. Prazne Smeti: nic za vprasati.
+        GTK4: Gtk.AlertDialog je asinhron - odlocitev(True/False) pride, ko uporabnik izbere."""
+        n = os_datoteke.smeti()["skupaj"]
+        if not n:
+            odlocitev(False)
+            return
+        naslov, opis, preklic, potrdi = self.BESEDILA_SMETI.get(_jezik(), self.BESEDILA_SMETI["en"])
+        self._potrdi(naslov, opis.format(n=n), preklic, potrdi, odlocitev)
 
     # ------------------------------------------------------------------ dejanja
     def _zacetek(self) -> dict:

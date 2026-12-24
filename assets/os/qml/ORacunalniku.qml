@@ -220,6 +220,8 @@ Item {
                 }
             }
 
+            Ciscenje { visible: plosca.stanje === "ok"; onOdpriMapo: function (pot) { plosca.odpriMapo(pot) } }
+
             // ---------------- velikost map (podmape mape, iz katere je uporabnik prisel)
             Naslov { text: koren.t("racMape").toUpperCase() }
             RowLayout {

@@ -199,8 +199,9 @@ def isci(niz: str, dom: Optional[str] = None, rok: float = 1.5) -> List[dict]:
     return zadetki
 
 
-#: Malo prostora: manj kot 10 % diska ali manj kot 5 GB (kar nastopi prej).
+#: Malo prostora: manj kot 5 GB, ali manj kot 10 % diska in hkrati manj kot 15 GB (kot core/sistem_podatki.py).
 MALO_DELEZ = 0.10
+MALO_DELEZ_MEJA = 15 * 1024 ** 3
 MALO_BAJTOV = 5 * 1024 ** 3
 #: Najmanjsa datoteka, ki jo ponudimo za shranjevanje na drugo napravo.
 NAJMANJ_VELIKA = 100 * 1024 ** 2
@@ -213,7 +214,7 @@ def prostor(dom: Optional[str] = None) -> dict:
     except OSError:
         return {"skupaj": 0, "prosto": -1, "malo": False}
     skupaj, prosto = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
-    return {"skupaj": skupaj, "prosto": prosto, "malo": prosto < MALO_BAJTOV or (skupaj > 0 and prosto < skupaj * MALO_DELEZ)}
+    return {"skupaj": skupaj, "prosto": prosto, "malo": prosto < MALO_BAJTOV or (prosto < skupaj * MALO_DELEZ and prosto < MALO_DELEZ_MEJA)}
 
 
 def najvecje(dom: Optional[str] = None, koliko: int = 12, rok: float = 1.5) -> List[dict]:

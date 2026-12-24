@@ -785,6 +785,8 @@ Steklo {
     // Tipkanje v seznamu skoci na prvo ime s temi zacetnimi crkami.
     property string tipkano: ""
     Timer { id: pozabiTipkano; interval: 800; onTriggered: panel.tipkano = "" }
+    // Prostor se spreminja tudi mimo Datotek: brez ponovne meritve bi obvestilo kazalo stanje ob zagonu.
+    Timer { interval: 60000; running: panel.linux; repeat: true; onTriggered: panel.preveriProstor() }
     function skociNa(crka) {
         tipkano += crka.toLowerCase(); pozabiTipkano.restart()
         for (var i = 0; i < prikazani.length; i++)

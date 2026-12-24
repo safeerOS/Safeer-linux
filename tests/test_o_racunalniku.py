@@ -325,6 +325,19 @@ class MostInBesedila(unittest.TestCase):
         for k in sorted(kljuci):
             self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)
 
+    def test_ciscenje_most_in_besedila(self):
+        vir = open(os.path.join(KOREN, "safeer_os.py"), encoding="utf-8").read()
+        ozadje = vir[vir.index("ozadje = {"):]
+        for m in ("ciscenjePregled", "ciscenjePodvojene", "ciscenjePreklici", "ciscenjePodvojeneSmeti"):
+            self.assertIn('"%s": ' % m, ozadje)
+        self.assertIn('if metoda == "ciscenjePocisti":', vir)
+        js = open(os.path.join(KOREN, "assets", "os", "besedila-namizja.js"), encoding="utf-8").read()
+        qml = open(os.path.join(KOREN, "assets", "os", "qml", "Ciscenje.qml"), encoding="utf-8").read()
+        kljuci = {k for k in set(re.findall(r'koren\.t\((?:[^)]*?\? )?"(cis\w+)"', qml))} | {"cisNiVse"}
+        self.assertGreater(len(kljuci), 15)
+        for k in sorted(kljuci):
+            self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)
+
     def test_vmesnik_v_datotekah(self):
         dat = open(os.path.join(KOREN, "assets", "os", "qml", "Datoteke.qml"), encoding="utf-8").read()
         self.assertIn('vir: { vrsta: "racunalnik", pot: "@racunalnik" }', dat)
@@ -419,6 +432,41 @@ class ORacunalnikuQml(tq.NamizjeQml):
         self._js('datoteke.odpri({ vrsta: "nedavno", pot: "" })')
         self.assertTrue(self._klicano("velikostiMapPreklici", []))
         self.assertFalse(o.property("visible"))
+
+    def test_ciscenje(self):
+        self.odgovori["ciscenjePregled"] = {
+            "ok": True, "lahko": True, "ur": 44, "smeti": 3e8,
+            "skupine": [{"id": "chrome", "velikost": 1.3e9, "skupaj": 1.3e9, "tece": True},
+                        {"id": "firefox", "velikost": 4.4e8, "skupaj": 7e8, "tece": False}],
+            "prenosi": {"pot": self.DOM + "/Prenosi", "stevilo": 3, "velikost": 2e9, "dni": 90}}
+        self.odgovori["ciscenjePodvojene"] = {
+            "ok": True, "popolno": True, "preklicano": False, "odvec": 5e6,
+            "skupine": [{"velikost": 5e6, "poti": [self.DOM + "/Dokumenti/a.iso", self.DOM + "/Prenosi/a.iso"]}]}
+        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4.4e8, "preskoceno": []}
+        self.odgovori["ciscenjePodvojeneSmeti"] = {"ok": True, "idji": ["1"], "narejeno": [self.DOM + "/Prenosi/a.iso"], "preskoceno": []}
+        self._namizje()
+        self.koren.setProperty("width", 1920)
+        self.koren.setProperty("height", 2200)
+        self._js('datoteke.odpri({ vrsta: "racunalnik", pot: "@racunalnik" })')
+        o = self._obj("oRacunalniku")
+        self.assertTrue(self._pocakaj(lambda: o.property("stanje") == "ok"))
+        c = self._obj("ciscenje")
+        self._obj("cisPreglej").klik.emit()
+        self._obj("cisIsci").klik.emit()
+        self.assertTrue(self._pocakaj(lambda: self._js("p !== null && d !== null", c)))
+        pot = self.DOM + "/Prenosi/a.iso"
+        self._js('zaSmeti = ({"%s": true}); izbrane = ({firefox: true})' % pot, c)
+        # Drugega (zadnjega) izvoda ni mogoce oznaciti.
+        self.assertFalse(self._js('smeOznaciti(d.skupine[0], "%s")' % (self.DOM + "/Dokumenti/a.iso"), c))
+        self.assertTrue(self._pocakaj(lambda: self._obj("cisVSmeti").property("visible")))
+        if os.environ.get("SAFEER_POSNETEK"):
+            from PySide6.QtTest import QTest
+            QTest.qWait(1500)
+            self.koren.window().grabWindow().save(os.environ["SAFEER_POSNETEK"])
+        self._obj("cisVSmeti").klik.emit()
+        self.assertTrue(self._klicano("ciscenjePodvojeneSmeti", [[pot]]))
+        self._obj("cisPocisti").klik.emit()
+        self.assertTrue(self._klicano("ciscenjePocisti", [["firefox"]]))
 
     def test_napaka_mostu(self):
         self.odgovori["sistemPodatki"] = None

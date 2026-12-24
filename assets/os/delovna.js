@@ -1517,17 +1517,23 @@
   var opozoriloProstora = null;
   function preveriProstor() {
     klic("prostorDiska").then(function (p) {
+      var besedilo = p && p.malo ? t("maloProstora", { prosto: velikost(p.prosto) }) : "";
+      // Ista vsebina ostane: bralnik zaslona je ne sme ponavljati vsako minuto.
+      if (opozoriloProstora && opozoriloProstora.isConnected && opozoriloProstora.firstChild.textContent === besedilo) return;
       if (opozoriloProstora) { opozoriloProstora.remove(); opozoriloProstora = null; }
-      if (!p || !p.malo) return;
+      if (!besedilo) return;
       var o = el("div", "dat-opozorilo"); o.setAttribute("role", "status"); opozoriloProstora = o;
       o.style.cssText = "display:flex;gap:.8em;align-items:center;padding:.55em .8em;margin-bottom:.45em;border-radius:10px;background:rgba(255,190,90,.14);border:1px solid rgba(255,190,90,.45)";
-      var b = el("span", "", t("maloProstora", { prosto: velikost(p.prosto) })); b.style.flex = "1";
+      var b = el("span", "", besedilo); b.style.flex = "1";
       var g = el("button", "", t("pokaziNajvecje")); g.type = "button";
       g.addEventListener("click", function () { odpriVir({ vrsta: "najvecje" }); });
       o.appendChild(b); o.appendChild(g);
       var glavno = document.querySelector(".dat-glavno"); if (glavno) glavno.insertBefore(o, glavno.firstChild);
     }).catch(function () {});
   }
+
+  // Prostor se spreminja tudi mimo Datotek: brez ponovne meritve bi obvestilo kazalo stanje ob zagonu.
+  setInterval(preveriProstor, 60000);
 
   // Datoteko shrani naprava v Safeer Linku z najvec prostora. Izvirnik izbrise sele uporabnik,
   // ko vidi, na kateri napravi in v kateri mapi je preverjena kopija.
