@@ -250,6 +250,11 @@ class UmikPoHttp(_SKrogom):
             koda, telo = _post(vrata, "/cast/devices/leave", {}, zeton)
         self.assertEqual(koda, 409, telo)
         self.assertTrue(self.krog.je_clan(TAB))
+        # Ista naprava z id-jem iz kljuca, krog pa jo pozna pod starim: tudi to je zavrnjen umik (24. 12. 2026).
+        zeton = hub.zeton_lastne_naprave(link_krog.id_iz_kljuca(k_tab) + "-control", "Tablica")
+        with mock.patch.object(self.krog, "umakni", return_value=False):
+            koda, telo = _post(vrata, "/cast/devices/leave", {}, zeton)
+        self.assertEqual(koda, 409, telo)
         zeton = hub.zeton_lastne_naprave(TAB, "Tablica")
         koda, telo = _post(vrata, "/cast/devices/leave", {}, zeton)
         self.assertEqual((koda, telo.get("left")), (200, True))

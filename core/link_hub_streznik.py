@@ -1285,7 +1285,7 @@ class Hub:
                 except Exception:
                     pass
         self.objavi_naprave()
-        if device_id in ostali:
+        if device_id in ostali or (ostali and krog.clan(device_id) is None):   # drugo: krog jo pozna pod starejsim id-jem
             # Naprava z zetonom ostaja v krogu: odhod zavrnjen (kot Android). Zetoni, seje in povezave so ze odvzeti,
             # zato se mora naprava seznaniti znova (enako kot doslej pri popolnoma zavrnjenem umiku).
             return []
