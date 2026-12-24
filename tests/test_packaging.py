@@ -1744,6 +1744,18 @@ class MintInstallTests(unittest.TestCase):
             with self.subTest(skripta=ime):
                 subprocess.run(['bash','-n',str(self.MAPA/ime)],check=True)
 
+    def test_prejsnja_izdaja_brez_paketov_ki_se_izkljucujejo(self):
+        """Prejsnja izdaja se namesti kot pri uporabniku namizja: aplikacija in Safeer Player se z namizjem
+        izkljucujeta (Conflicts), zato ju preizkus nadgradnje ne sme namestiti hkrati (CI 24. 12. 2026)."""
+        skripta=(self.MAPA/'v_vsebniku.sh').read_text()
+        izbira=skripta[skripta.index('  PREJ=()\n  for p in /prejsnji'):skripta.index('  echo "   namescam: ')]
+        with tempfile.TemporaryDirectory() as d:
+            for ime in ('safeer-browser','safeer-os','safeer-os-app','safeer-player'):
+                (Path(d)/(ime+'_1_amd64.deb')).touch()
+            r=subprocess.run(['bash','-c','set -euo pipefail\n'+izbira.replace('/prejsnji',d)+'echo "${PREJ[*]##*/}"'],
+                             check=True,capture_output=True,text=True)
+        self.assertEqual(r.stdout.split(),['safeer-browser_1_amd64.deb','safeer-os_1_amd64.deb'])
+
     def test_every_deb_we_build_is_installed_and_removed_on_mint(self):
         """Nov paket .deb ne sme mimo preizkusa: vsak `Package:` iz skript build_*deb.sh mora biti v njem."""
         zgrajeni=set()
