@@ -69,3 +69,58 @@ def test_neposredna_pot_od_zunaj_preveri_tudi_naslov(tmp_path, monkeypatch):
 
     o._sprejemaj(Streznik(), 0x1F90, False)
     assert o.zadnja_napaka == "tuj_uporabnik" and not sprejeti
+
+
+class _EnaPovezava:
+    """Poslusalec, ki sprejme eno povezavo z 127.0.0.1:0xA1B2, nato konca zanko lastnika `o`."""
+    def __init__(self, o, tcp):
+        self.o, self.tcp, self.n = o, tcp, 0
+
+    def accept(self):
+        self.n += 1
+        if self.n > 1:
+            self.o._tece = False
+            raise OSError("konec")
+        return self.tcp, ("127.0.0.1", 0xA1B2)
+
+
+def _neposredna_sprejme(monkeypatch):
+    import socket
+    from core import link_neposredno
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
+    o = link_neposredno.LokalniOdZunaj.__new__(link_neposredno.LokalniOdZunaj)
+    o._tece, o.zadnja_napaka, sprejeti = True, "", []
+    a, b = socket.socketpair()
+    b.close()
+
+    class Nit:
+        def __init__(self, target=None, args=(), **k):
+            self.args = args
+
+        def start(self):
+            sprejeti.append(self.args[1])
+    monkeypatch.setattr(link_neposredno.threading, "Thread", Nit)
+    o._sprejemaj(_EnaPovezava(o, a), 0x1F90, False)
+    a.close()
+    return bool(sprejeti), o.zadnja_napaka
+
+
+def test_neznan_uporabnik_ne_gre_ne_v_rele_ne_v_neposredno_pot(tmp_path, monkeypatch):
+    """Najdba S1 (24. 12. 2026): tabela jedra je berljiva, vrstice te povezave pa ni - lastnik ni dokazan."""
+    _tabeli(tmp_path, monkeypatch)
+    assert _rele(monkeypatch)._nas_proces(("127.0.0.1", 0xA1B2)) is False
+    assert _neposredna_sprejme(monkeypatch) == (False, "tuj_uporabnik")
+
+
+def test_vrstica_ki_jo_prvo_branje_izpusti_ni_zavrnitev(tmp_path, monkeypatch):
+    """Branje tabele ni atomarno: nasa povezava, ki je prvic ni v izpisu, gre skozi ob drugem branju."""
+    _tabeli(tmp_path, monkeypatch)
+    odgovori = [None, 1000]
+    monkeypatch.setattr(link_rele, "_uid_lokalne_povezave", lambda *a, **k: odgovori.pop(0))
+    assert _rele(monkeypatch)._nas_proces(("127.0.0.1", 0xA1B2)) is True
+
+
+def test_sistem_brez_tabele_deluje_kot_prej(tmp_path, monkeypatch):
+    monkeypatch.setattr(link_rele, "_TABELE_TCP", ((str(tmp_path / "ni"), False),))
+    assert _rele(monkeypatch)._nas_proces(("127.0.0.1", 0xA1B2)) is True
+    assert _neposredna_sprejme(monkeypatch)[0] is True

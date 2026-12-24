@@ -7,6 +7,8 @@
 - **Deljenje zaslona na starejši Intelovi grafiki:** temne barve na TV niso več zmečkane; sliko tam pretvori procesor.
 - **Vmesnik:** skriti elementi ostanejo skriti.
 - **Navidezni zaslon:** storitev, ki daje pravico za dodatni zaslon (evdi), teče v peskovniku. Velja po ponovnem zagonu namestitvene skripte.
+- **Safeer Link:** krajevna povezava, za katero ni znano, kateri uporabnik računalnika jo je odprl, je zavrnjena.
+- **Zajem zaslona (KMS):** ustavi se takoj, ko na zaslonu ni več aktivne seje (prej po približno 3 sekundah).
 
 ## English
 - **Cleanup:** About this computer shows the size of program caches unused for more than 44 hours, the Trash and downloads older than 90 days. Caches are deleted permanently only after you confirm; caches of running programs are left alone.
@@ -15,3 +17,5 @@
 - **Screen sharing on older Intel graphics:** dark colours are no longer crushed on the TV; the picture is converted on the processor there.
 - **Interface:** hidden elements stay hidden.
 - **Extra screen:** the service that grants access for the virtual screen (evdi) is sandboxed. Takes effect after running the setup script again.
+- **Safeer Link:** a local connection is refused when the user who opened it cannot be determined.
+- **Screen capture (KMS):** stops at once when no session is on the screen (before: after about 3 seconds).

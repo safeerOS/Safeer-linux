@@ -1151,13 +1151,11 @@ class LokalniOdZunaj:
             if not self._tece:
                 _zapri(tcp)
                 return
-            if hasattr(os, "getuid") and isinstance(naslov, tuple):
+            if not link_rele.je_nas_proces(naslov, vrata):
                 # Drug uporabnik tega racunalnika ne sme uporabljati poti, podpisane z nasim kljucem.
-                uid = link_rele._uid_lokalne_povezave(int(naslov[1]), vrata, naslov_odjemalca=str(naslov[0]))
-                if uid is not None and uid != os.getuid():
-                    self.zadnja_napaka = "tuj_uporabnik"
-                    _zapri(tcp)
-                    continue
+                self.zadnja_napaka = "tuj_uporabnik"
+                _zapri(tcp)
+                continue
             threading.Thread(target=self._povezava, args=(tcp, naslov, samo_neposredno), name="safeer-od-zunaj-kanal",
                              daemon=True).start()
 

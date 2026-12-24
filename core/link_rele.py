@@ -767,6 +767,20 @@ def _uid_lokalne_povezave(vrata_odjemalca: int, nasa_vrata: int, tabela: str = "
     return None
 
 
+def je_nas_proces(naslov, nasa_vrata: int) -> bool:
+    """Ali je krajevno povezavo z `naslov` (iz accept) odprl proces istega uporabnika. Kadar tabela jedra je, povezave v
+    njej pa ni, lastnik ni dokazan in povezava ne gre (kot link_internet_posrednik, 24. 12. 2026); branje ni atomarno,
+    zato pogledamo dvakrat. Brez uid (Windows) ali brez tabele velja kot prej: vrata so le na 127.0.0.1, hub pa zahteva
+    TLS s pripetim odtisom."""
+    if not hasattr(os, "getuid") or not isinstance(naslov, tuple) or len(naslov) < 2:
+        return True
+    for _ in range(2):
+        uid = _uid_lokalne_povezave(int(naslov[1]), nasa_vrata, naslov_odjemalca=str(naslov[0]))
+        if uid is not None:
+            return uid == os.getuid()
+    return not any(os.access(pot, os.R_OK) for pot, _v6 in _TABELE_TCP)
+
+
 class LokalniRele:
     """127.0.0.1:vrata, ki vodijo do huba `cilj` prek link.safeer.si (za naprave zunaj domacega omrezja).
 
@@ -817,12 +831,7 @@ class LokalniRele:
             _zacni_kanal(self._mesta, lambda t=tcp, o=oddaja: self._kanal(t, o), zavrni)
 
     def _nas_proces(self, naslov) -> bool:
-        """Na Linuxu sprejmemo samo povezave procesov istega uporabnika (uid). Drugje (Windows) ali kadar
-        tabele ni, velja kot prej: vrata so le na 127.0.0.1, hub pa zahteva TLS s pripetim odtisom."""
-        if not hasattr(os, "getuid") or not isinstance(naslov, tuple) or len(naslov) < 2:
-            return True
-        uid = _uid_lokalne_povezave(int(naslov[1]), self.vrata, naslov_odjemalca=str(naslov[0]))
-        return uid is None or uid == os.getuid()
+        return je_nas_proces(naslov, self.vrata)
 
     def kanal(self, tcp: socket.socket, oddaja: bool = False) -> None:
         """Ena krajevna povezava skozi en kanal releja (blokira do konca povezave). `oddaja`: velika oddaja."""

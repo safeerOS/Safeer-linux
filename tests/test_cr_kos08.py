@@ -102,6 +102,20 @@ def test_ena_neuspela_poizvedba_seje_ne_ustavi_zajema():
     assert u(None, "x11", 1000, 0)[0] is True                 # seja brez lastnika: takoj
 
 
+def _loginctl(monkeypatch, koda, izpis=""):
+    import subprocess
+    monkeypatch.setattr(link_kms_pomocnik.subprocess, "run",
+                        lambda ukaz, **k: subprocess.CompletedProcess(ukaz, koda, izpis, ""))
+
+
+def test_brez_aktivne_seje_zajem_ustavi_takoj(monkeypatch):
+    """Najdba S2 (24. 12. 2026): loginctl izrecno pove, da aktivne seje ni - to ni neuspela poizvedba (~3 s zajema)."""
+    _loginctl(monkeypatch, 0)
+    assert link_kms_pomocnik._ustavi_zajem(*link_kms_pomocnik._lastnik_aktivne_seje(), 1000, 0)[0] is True
+    _loginctl(monkeypatch, 1)                                 # loginctl ni odgovoril: se vedno prezivi
+    assert link_kms_pomocnik._ustavi_zajem(*link_kms_pomocnik._lastnik_aktivne_seje(), 1000, 0) == (False, 1)
+
+
 def test_zanka_zajema_uporablja_presojo_z_neuspehi():
     vir = open(link_kms_pomocnik.__file__, encoding="utf-8").read()
     assert "ustavi, neuspehi = _ustavi_zajem(lastnik, tip, uid, neuspehi)" in vir

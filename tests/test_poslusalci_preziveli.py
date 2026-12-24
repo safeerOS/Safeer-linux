@@ -71,7 +71,7 @@ class PoslusalciPrezivijo(unittest.TestCase):
         z._tece = True
         niti = _Niti()
         with mock.patch.object(link_neposredno.threading, "Thread", niti), \
-                mock.patch.object(link_rele, "_uid_lokalne_povezave", return_value=None):
+                mock.patch.object(link_rele, "je_nas_proces", return_value=True):
             z._sprejemaj(_Streznik(), 1, False)
         self.assertEqual(niti.ciljev, [z._povezava])
 

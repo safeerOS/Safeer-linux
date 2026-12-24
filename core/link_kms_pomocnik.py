@@ -66,13 +66,18 @@ def _klicatelj(povezava: socket.socket) -> Tuple[int, int, int]:
     return struct.unpack("3i", podatki)
 
 
+#: Tip seje, kadar loginctl izrecno odgovori, da na zaslonu ni aktivne seje (prazen tip = odgovora ni bilo).
+BREZ_SEJE = "brez seje"
+
+
 def _lastnik_aktivne_seje() -> Tuple[Optional[int], str]:
     """(UID, tip seje) uporabnika, cigar seja je ta trenutek na zaslonu (seat0)."""
     try:
-        seja = subprocess.run([LOGINCTL, "show-seat", "seat0", "-p", "ActiveSession", "--value"],
-                              text=True, capture_output=True, timeout=3).stdout.strip()
+        odgovor = subprocess.run([LOGINCTL, "show-seat", "seat0", "-p", "ActiveSession", "--value"],
+                                 text=True, capture_output=True, timeout=3)
+        seja = odgovor.stdout.strip()
         if not seja:
-            return None, ""
+            return None, BREZ_SEJE if odgovor.returncode == 0 else ""
         # Brez --value: vrstice "Kljuc=vrednost", vrstni red ni pomemben.
         izpis = subprocess.run([LOGINCTL, "show-session", seja, "-p", "User", "-p", "Type"],
                                text=True, capture_output=True, timeout=3).stdout
