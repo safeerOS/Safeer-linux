@@ -3,6 +3,10 @@
 /* Barve (:root) so v tokens.css - en vir za vse strani in namizje QML; index.html jo nalozi pred to datoteko. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
+/* Atribut hidden mora skriti VSAK element: vgrajeno pravilo brskalnika izgubi proti avtorskim pravilom
+   (.gumb { display:inline-flex }, .hitre { display:grid }, .panel ...), zato je bila npr. kartica
+   #domPosodobitev vidna tudi brez posodobitve (9. 10. 2026). Kot v delovna.css. */
+[hidden] { display: none !important; }
 body {
   background: var(--ozadje);
   color: var(--besedilo);
@@ -226,7 +230,6 @@ h2 .dodatno + .dodatno { margin-left: 14px; }
 .media-prazno b { color:var(--besedilo); font-size:17px; }
 .media-prazno span { font-size:13px; }.media-prazno .gumb { margin-top:9px; }
 .media-vec { margin:15px auto 0; display:block; }
-.media-vec[hidden] { display:none; }
 .media-vire-glava,.media-odkrij-glava { margin-top:29px; }
 .media-viri { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px; }
 .media-vir { display:flex; align-items:center; gap:12px; min-width:0; padding:13px; text-align:left; border:1px solid var(--rob); border-radius:14px; background:var(--kartica); }
@@ -250,7 +253,6 @@ h2 .dodatno + .dodatno { margin-left: 14px; }
 .media-tok-obrazec input:focus,.media-tok-obrazec select:focus { border-color:var(--zelena); }
 .media-tok-obrazec .gumbi { display:flex; justify-content:flex-end; gap:10px; margin-top:16px; }
 #slojDodaj .dodaj-medijska-vrsta { display:block; margin:4px 0 12px; color:var(--medlo); font-size:13px; }
-#slojDodaj .dodaj-medijska-vrsta[hidden] { display:none; }
 #slojDodaj .dodaj-medijska-vrsta select { display:block; width:100%; margin-top:6px; padding:11px 13px; border:1px solid var(--rob); border-radius:10px; color:var(--besedilo); background:#132631; }
 .media-odkrij { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; padding-bottom:22px; }
 .media-predlog { min-width:0; min-height:100px; padding:12px; text-align:left; border:1px solid var(--rob); border-radius:14px; background:rgba(18,31,39,.7); }
@@ -484,7 +486,6 @@ h2 .dodatno + .dodatno { margin-left: 14px; }
 /* Meni mehurcka (desni klik, tipka Meni): kopiraj izbrano / celo sporocilo, odpri povezavo. */
 .spor-meni { position: fixed; z-index: 15; display: flex; flex-direction: column; min-width: 200px; padding: 6px; border-radius: 12px;
   background: rgba(14, 21, 31, .98); border: 1px solid var(--rob); box-shadow: var(--senca); }
-.spor-meni[hidden] { display: none; }
 .spor-meni button { height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; white-space: nowrap; font-size: 15px; }
 .spor-meni button:hover, .spor-meni button:focus { background: rgba(138, 199, 255, .16); outline: 0; }
 .sporocila-vnos { display:flex; gap:10px; padding:14px; border-top:1px solid var(--rob); }
@@ -546,7 +547,6 @@ h2 .dodatno + .dodatno { margin-left: 14px; }
 }
 .stikalo:hover { border-color: var(--zelena); }
 .stikalo[aria-busy="true"] { opacity: .6; cursor: progress; }
-.stikalo[hidden] { display: none; }
 .stikalo svg { color: var(--zelena); }
 .stikalo div { flex: 1; }
 .stikalo small { display: block; color: var(--medlo); font-size: 14px; margin-top: 3px; }
@@ -891,7 +891,6 @@ div.vrstica { cursor: default; }
 .kanal-cip i { width:8px; height:8px; border-radius:50%; background:var(--zelena); }
 .kanal-cip.napaka i { background:#f2b84b; }
 .kanal-cip small { color:var(--medlo); }
-.kanal-carovnik [hidden] { display:none !important; }
 .kanal-carovnik .gumbi { display:flex; gap:10px; justify-content:flex-end; flex-direction:row; }
 .kanal-carovnik .dva { display:flex; gap:10px; flex-direction:row; }
 .kanal-carovnik .filtri { flex-direction:row; }
@@ -1004,9 +1003,7 @@ select option { background: #132631; color: #e8f1ef; }
 .media-mapa small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .media-mape-plosca .gumbi { display:flex; justify-content:flex-end; gap:10px; }
 .media-naprave-seznam { max-height:min(56vh, 520px); overflow:auto; }
-.media-naprave-plosca [hidden] { display:none !important; }
 .magnet-plosca { width:720px; max-height:calc(100vh - 48px); overflow:auto; }
-.magnet-plosca [hidden] { display:none !important; }
 .magnet-vnos { display:flex; gap:10px; margin:6px 0 12px; }
 .magnet-vnos input { flex:1; min-width:0; height:40px; padding:0 12px; border-radius:10px; border:1px solid var(--rob); background:rgba(255,255,255,.06); color:inherit; font:inherit; font-size:13px; }
 .magnet-vnos input:focus { outline:none; border-color:var(--zelena); }
