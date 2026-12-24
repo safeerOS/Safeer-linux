@@ -13,6 +13,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -187,6 +188,9 @@ class SejaZajemPade(unittest.TestCase):
             self.z.zacni("tv-test")
         self.assertEqual(napaka.exception.razlog, "izhod_234")
         self.assertEqual(self._zagonov(), 3)
+        rok = time.monotonic() + 5              # gledalec izve za konec, preden nit seje pospravi za sabo
+        while self.z.stanje()["tece"] and time.monotonic() < rok:
+            time.sleep(0.02)
         self.assertFalse(self.z.stanje()["tece"])
 
 

@@ -30,6 +30,7 @@ class SejaLina(unittest.TestCase):
             mock.patch.object(link_zaslon, "vaapi_naprava", return_value="/dev/dri/renderD128"),
             mock.patch.object(link_zaslon, "hevc_vaapi_mozen", return_value=False),
             mock.patch.object(link_zaslon, "gpu_lestvica_mozna", return_value=True),
+            mock.patch.object(link_zaslon, "graficna_polni_razpon", return_value=False),   # sicer KMS zavrne ze razpon
             mock.patch.object(link_zaslon, "rob_gpu_mozen", return_value=False),
             mock.patch.object(link_zaslon, "privzeti_monitor", return_value="monitor.zvok"),
             mock.patch.object(link_zaslon, "kms_na_voljo", return_value=True),

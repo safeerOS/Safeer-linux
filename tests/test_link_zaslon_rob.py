@@ -173,6 +173,7 @@ class Seja(unittest.TestCase):
             mock.patch.object(link_zaslon, "vaapi_naprava", return_value=VAAPI),
             mock.patch.object(link_zaslon, "hevc_vaapi_mozen", return_value=False),
             mock.patch.object(link_zaslon, "gpu_lestvica_mozna", return_value=True),
+            mock.patch.object(link_zaslon, "graficna_polni_razpon", return_value=False),   # lazni ffmpeg izida ne da
             # Privzeto graficna roba ne zna (stara pot); test_rob_na_graficni ga vklopi.
             mock.patch.object(link_zaslon, "rob_gpu_mozen", return_value=False),
             mock.patch.object(link_zaslon, "privzeti_monitor", return_value=None),

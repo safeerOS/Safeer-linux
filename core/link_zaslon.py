@@ -951,7 +951,7 @@ def graficna_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
 def _gpu_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
     """Ali scale_vaapi iz bele naredi polni razpon (Y=255). Tok nima oznake, zato ga TV bere kot omejenega in zmecka
     temne barve (izmerjeno 24. 12. 2026, i965: 9,14,24 -> 0,0,7; out_range=limited gonilnik prezre). Neuspel
-    preizkus velja za polni razpon; ce ffmpeg uspe, izida pa ni mogoce prebrati, ostane graficna kot prej."""
+    preizkus ali izid, ki ga ni mogoce prebrati, velja za polni razpon."""
     with tempfile.TemporaryDirectory() as mapa:
         izhod = os.path.join(mapa, "y.nv12")
         r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-vaapi_device", vaapi,
@@ -965,8 +965,8 @@ def _gpu_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
             with open(izhod, "rb") as d:
                 y = d.read(1)
         except OSError:
-            return False
-    return bool(y) and y[0] > 245
+            return True
+    return not y or y[0] > 245
 
 
 #: Izid preizkusa roba na graficni (procamp_vaapi + overlay_vaapi) po (ffmpeg, naprava).

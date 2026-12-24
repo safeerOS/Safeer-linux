@@ -25,3 +25,37 @@ b0418fc4 opuscen: polni barvni razpon - TV (OMX.MTK AVC) oznako prezre in zmecka
 cc284ca7 opuscen: polni barvni razpon - TV (OMX.MTK AVC) oznako prezre in zmecka temne barve (meritev 24. 12. 2026: 9,14,24 -> 0,0,10)
 fbdac53b opuscen: polni barvni razpon - TV (OMX.MTK AVC) oznako prezre in zmecka temne barve (meritev 24. 12. 2026: 9,14,24 -> 0,0,10)
 74267013 opuscen: polni barvni razpon - TV (OMX.MTK AVC) oznako prezre in zmecka temne barve (meritev 24. 12. 2026: 9,14,24 -> 0,0,10)
+78fe336f odlozen: posodobitev actions/checkout 7.0.1 gre po izdaji 1.0.150 (lastnik 24. 12. 2026)
+89e5d15e odlozen: posodobitev actions/setup-node 7.2.0 gre po izdaji 1.0.150 (lastnik 24. 12. 2026)
+0fa656e5 opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+5c74dd6a opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+697eaa35 opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+aac051a9 opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+bb46ffbf opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+d496a478 opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+df364bc2 opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+e9e1ec34 opuscen: zacasen preizkus na veji preizkus-zaslon-seja-3011 (iskanje vzroka v CI), ni namenjen izdaji
+1819a402 opuscen: polni barvni razpon (z BT.709) - TV oznako prezre in zmecka temne barve (meritev 24. 12. 2026)
+045bcad7 nadomescen: utrjena enota evdi je v izdaji (a3017036), vse dodane vrstice so v HEAD
+3518e0d2 nadomescen: utrjena enota evdi v koncni obliki (a3017036, stevilski lastnik namesto imena)
+91472a42 nadomescen: preizkus enote evdi v koncni obliki (a3017036, stevilski lastnik)
+e6b3ba23 nadomescen: preizkus enote evdi v koncni obliki (a3017036)
+1acac77f nadomescen: preizkus sifriranega zrcala je v izdaji (66/66 vrstic)
+d15c4787 nadomescen: meja odgovora 1 MiB je v izdaji (MEJA_ODGOVORA, 51/51 vrstic)
+e704d483 nadomescen: meja odgovora 1 MiB je v izdaji (MEJA_ODGOVORA, 51/51 vrstic)
+8a144c1b nadomescen: NAJMANJSA_HITROST je v izdaji, popravljena z read1 (17. 12. 2026)
+cf41a74b nadomescen: NAJMANJSA_HITROST je v izdaji, popravljena z read1 (17. 12. 2026)
+2e745b53 nadomescen: meja 8 GiB bi zavrnila veljavne datoteke; izdaja preverja prostor na disku (_dovolj_prostora)
+6c08d104 nadomescen: meja 8 GiB bi zavrnila veljavne datoteke; izdaja preverja prostor na disku (_dovolj_prostora)
+e4d3a928 nadomescen: powershell s polno potjo prek shutil.which (core/link_hub_streznik.py, 16. 12. 2026)
+910a3b8e opuscen (17. 12. 2026): usenet_pravila in varna_svg imata strozjo lastno zavrnitev DOCTYPE/ENTITY, razlog v kodi
+71dd4055 opuscen (17. 12. 2026): varen_url je utrditev; naslovi so stalni https ali jih preveri klicatelj
+da50b294 opuscen (17. 12. 2026): nadaljevanje 71dd4055 (varen_url, dpkg_pot)
+735a8e1f opuscen: popravek CI za 910a3b8e in da50b294, ki ju v izdaji ni
+c2a37035 opuscen: popravek CI za da50b294, ki ga v izdaji ni
+2b902f09 odlozen: utrditev dpkg-query in privzete poti razvojne moznosti --posnetek (/tmp/safeer-os.png); ni odprta najdba
+f85b0f30 opuscen (13. 12. 2026): Datoteke imajo novejso obliko, razlogi v b94e7371
+b94e7371 opuscen: prazen commit, samo zapis odlocitve o f85b0f30
+04d61d0a nadomescen: rob docka bere os_dock.rob_docka in delovno obmocje zaslona, posebno orodje ni potrebno
+9289d460 odlozen: vidna sprememba teme (odmik pulta, ikone 30 px, stalnih 50 px zgoraj) brez lastnikove odlocitve
+f8d0dc02 odlozen: samo preizkus HSTS (obcasno zasedena vrata v CI), izdelka ne spremeni

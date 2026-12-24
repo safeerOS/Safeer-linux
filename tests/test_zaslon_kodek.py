@@ -672,7 +672,9 @@ class PomanjsavaNaGraficni(unittest.TestCase):
         link_zaslon._GPU.clear()
         link_zaslon._GPU_POLNI.clear()
         # Izhoda preizkusa ne zbiramo v pomnilnik (lazni ffmpeg, ki pise brez konca, je porabil >6 GB).
+        # Razpon ima svoj preizkus spodaj, tu je omejen.
         with mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}), \
+                mock.patch.object(link_zaslon, "_gpu_polni_razpon", return_value=False), \
                 mock.patch.object(link_zaslon.subprocess, "run",
                                   return_value=mock.Mock(returncode=0)) as run:
             self.assertTrue(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI))
@@ -688,6 +690,9 @@ class PomanjsavaNaGraficni(unittest.TestCase):
 
         def tek(ukaz, **kw):
             klici.append(ukaz)
+            if "rawvideo" in ukaz:
+                with open(ukaz[-1], "wb") as d:
+                    d.write(bytes([235]) * 16)                          # omejen razpon
             return subprocess.CompletedProcess(ukaz, 0, b"", b"")
         with mock.patch.object(link_zaslon.subprocess, "run", tek), mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SAFEER_ZASLON_GPU", None)
@@ -723,8 +728,14 @@ class PomanjsavaNaGraficni(unittest.TestCase):
             with open(ukaz[-1], "wb") as d:
                 d.write(b"\xff" * 16)
             return subprocess.CompletedProcess(ukaz, 0, b"", b"")
+
+        def prazna(ukaz, **kw):
+            open(ukaz[-1], "wb").close()
+            return subprocess.CompletedProcess(ukaz, 0, b"", b"")
         for tek in (bela, mock.Mock(side_effect=subprocess.TimeoutExpired("ffmpeg", 20)),
-                    mock.Mock(return_value=subprocess.CompletedProcess([], 1, b"", b""))):
+                    mock.Mock(return_value=subprocess.CompletedProcess([], 1, b"", b"")),
+                    mock.Mock(return_value=subprocess.CompletedProcess([], 0, b"", b"")),    # uspeh brez datoteke
+                    prazna):
             link_zaslon._GPU_POLNI.clear()
             with mock.patch.object(link_zaslon.subprocess, "run", tek), \
                     mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "0"}):
@@ -740,8 +751,9 @@ class PomanjsavaNaGraficni(unittest.TestCase):
 
     def test_zajem_brez_slike_vrne_procesor(self):
         def mozna():
-            with mock.patch.object(link_zaslon.subprocess, "run",
-                                   return_value=subprocess.CompletedProcess([], 0, b"", b"")):
+            with mock.patch.object(link_zaslon, "_gpu_polni_razpon", return_value=False), \
+                    mock.patch.object(link_zaslon.subprocess, "run",
+                                      return_value=subprocess.CompletedProcess([], 0, b"", b"")):
                 return link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI)
         gpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI, gpu=True)
         cpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI)
