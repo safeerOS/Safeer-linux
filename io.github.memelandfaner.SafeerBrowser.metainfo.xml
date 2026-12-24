@@ -48,6 +48,7 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.150" date="2026-12-24"><description><p>Maintenance release together with Safeer OS 0.4.111.</p></description></release>
     <release version="1.0.149" date="2026-12-20"><description><p>Maintenance release together with Safeer OS 0.4.110.</p></description></release>
     <release version="1.0.148" date="2026-12-20"><description><p>Maintenance release together with Safeer OS 0.4.108.</p></description></release>
     <release version="1.0.147" date="2026-12-20"><description><p>Maintenance release together with Safeer OS 0.4.107.</p></description></release>
