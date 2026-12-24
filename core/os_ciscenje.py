@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import stat
 import threading
 import time
@@ -66,7 +67,7 @@ def _velikost(pot: str) -> int:
     return skupaj
 
 
-def _vnosi(pot: str, naprava: int) -> list:
+def _vnosi(pot: str, naprava: int, priklopi: set) -> list:
     """(pot, stanje) vseh datotek in povezav pod `pot`; povezavam ne sledimo. En prehod (velik predpomnilnik)."""
     izid, vrsta = [], [pot]
     while vrsta:
@@ -74,6 +75,8 @@ def _vnosi(pot: str, naprava: int) -> list:
             with os.scandir(vrsta.pop()) as vnosi:
                 for v in vnosi:
                     try:
+                        if v.path in priklopi:
+                            continue
                         if v.is_dir(follow_symlinks=False):
                             if os.stat(v.path, follow_symlinks=False).st_dev == naprava:    # priklopov ne brisemo
                                 vrsta.append(v.path)
@@ -86,6 +89,16 @@ def _vnosi(pot: str, naprava: int) -> list:
     return izid
 
 
+def _priklopi(pot: str = "/proc/self/mountinfo") -> Optional[set]:
+    """Vse priklopne tocke (tudi mount --bind z istega diska, ki ga st_dev ne loci); None, ce jih ne moremo prebrati."""
+    try:
+        with open(pot, "rb") as d:
+            vrstice = d.read().split(b"\n")
+    except OSError:
+        return None
+    return {os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), v.split(b" ")[4])) for v in vrstice if v}
+
+
 def _bajtov(st) -> int:
     return getattr(st, "st_blocks", 0) * 512 or st.st_size
 
@@ -95,10 +108,10 @@ def _uporaba(st) -> float:
     return st.st_mtime if stat.S_ISLNK(st.st_mode) else max(st.st_atime, st.st_mtime)
 
 
-def _enote(mapa: str, globina: int, naprava: int):
+def _enote(mapa: str, globina: int, naprava: int, priklopi: set):
     """Kosi predpomnilnika, o katerih se odloca skupaj (globina 0 = vsaka datoteka posebej)."""
     if not globina:
-        yield from ([v] for v in _vnosi(mapa, naprava))
+        yield from ([v] for v in _vnosi(mapa, naprava, priklopi))
         return
     try:
         imena = os.listdir(mapa)
@@ -106,6 +119,8 @@ def _enote(mapa: str, globina: int, naprava: int):
         return
     for ime in imena:
         pot = os.path.join(mapa, ime)
+        if pot in priklopi:
+            continue
         if os.path.isdir(pot) and not os.path.islink(pot):
             try:
                 if os.stat(pot, follow_symlinks=False).st_dev != naprava:       # priklopov ne brisemo
@@ -113,9 +128,9 @@ def _enote(mapa: str, globina: int, naprava: int):
             except OSError:
                 continue
             if globina > 1:
-                yield from _enote(pot, globina - 1, naprava)
+                yield from _enote(pot, globina - 1, naprava, priklopi)
             else:
-                yield _vnosi(pot, naprava)
+                yield _vnosi(pot, naprava, priklopi)
         else:
             try:
                 yield [(pot, os.lstat(pot))]
@@ -132,11 +147,14 @@ def _meri(oznaka: str, mapa: str, zdaj: float) -> tuple:
     except (OSError, AttributeError):
         belezi = False
     stari, prosto, skupaj = [], 0, 0
+    priklopi = _priklopi()
+    if priklopi is None:        # ne vemo, kaj je priklopljeno: ne brisemo
+        belezi, priklopi = False, set()
     try:
         naprava = os.stat(mapa).st_dev
     except OSError:
         return stari, prosto, skupaj
-    for enota in _enote(mapa, CEL_VNOS.get(oznaka, 0), naprava):
+    for enota in _enote(mapa, CEL_VNOS.get(oznaka, 0), naprava, priklopi):
         velikost = sum(_bajtov(st) for _p, st in enota)
         skupaj += velikost
         if belezi and enota and all(_uporaba(st) <= meja for _p, st in enota):
@@ -223,7 +241,11 @@ def pocisti(oznake, dom: Optional[str] = None, procesi: Callable[[], Optional[se
             preskoceno.append(oznaka)
             continue
         # shortcut: trde povezave (uv) lahko pokazejo vec, kot se v resnici sprosti; natancno bi stel nlink.
-        for enota in _meri(oznaka, mapa, time.time())[0]:
+        stari = _meri(oznaka, mapa, time.time())[0]
+        if _tece(oznaka, procesi()):        # pregled velikega predpomnilnika traja: program se je lahko vmes zagnal
+            preskoceno.append(oznaka)
+            continue
+        for enota in stari:
             for pot, st in enota:
                 try:
                     os.remove(pot)          # datoteka ali simbolna povezava, nikoli njen cilj
@@ -366,8 +388,11 @@ def _v_smeti(poti) -> dict:
         if not izvod:
             continue
         for pot in za_smeti:
-            if (os.path.islink(pot) or not os.path.isfile(pot) or any(os.path.exists(o) and os.path.samefile(pot, o) for o in ostanejo)
-                    or _zgoscena(pot, nikoli) != izvod):
+            try:
+                if (os.path.islink(pot) or not os.path.isfile(pot) or any(os.path.exists(o) and os.path.samefile(pot, o) for o in ostanejo)
+                        or _zgoscena(pot, nikoli) != izvod):
+                    continue
+            except OSError:          # datoteka je medtem izginila
                 continue
             r = os_datoteke.v_smeti(pot)
             if r.get("ok"):

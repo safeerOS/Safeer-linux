@@ -89,6 +89,34 @@ class Predpomnilniki(Osnova):
             c.pocisti(["pip", "uv", "gradle"], self.dom, procesi=lambda: set())
         self.assertEqual([p for p in tuja if not os.path.exists(p)], [])
 
+    def test_vezan_priklop_z_istega_diska_ostane(self):
+        # mount --bind istega diska ima isti st_dev; pozna ga samo seznam priklopov.
+        tuja = [self.pisi(".cache/pip/http/a", mb=1), self.pisi(".cache/uv/archive-v0/vez/a", mb=1)]
+        self.staraj(*tuja)
+        vezi = {os.path.dirname(p) for p in tuja}
+        with mock.patch.object(c, "_priklopi", lambda: vezi, create=True):
+            c.pocisti(["pip", "uv"], self.dom, procesi=lambda: set())
+        self.assertEqual([p for p in tuja if not os.path.exists(p)], [])
+        with mock.patch.object(c, "_priklopi", lambda: None, create=True):      # seznama ni: ne brisemo
+            c.pocisti(["pip"], self.dom, procesi=lambda: set())
+        self.assertTrue(os.path.exists(tuja[0]))
+
+    def test_priklopi_iz_mountinfo(self):
+        p = self.pisi("mi", "36 35 98:0 /mnt1 /home/u/.cache/a\\040b rw - ext3 /dev/root rw\n".encode())
+        self.assertEqual(c._priklopi(p), {"/home/u/.cache/a b"})
+        # jedro ne pobegne \r in \x0b: ime izvorne mape ne sme zamakniti polj
+        p = self.pisi("mi2", b"36 35 98:0 /a\rb\x0bc /home/u/.cache/dst\r rw - ext3 /dev/root rw\n")
+        self.assertEqual(c._priklopi(p), {"/home/u/.cache/dst\r"})
+        self.assertIsNone(c._priklopi(os.path.join(self.dom, "ni")))
+
+    def test_program_zagnan_med_pregledom(self):
+        chrome = self.pisi(".cache/google-chrome/a", mb=2)
+        self.staraj(chrome)
+        stanja = iter([set(), {"chrome"}])
+        r = c.pocisti(["chrome"], self.dom, procesi=lambda: next(stanja, {"chrome"}))
+        self.assertTrue(os.path.exists(chrome))
+        self.assertEqual(r["preskoceno"], ["chrome"])
+
     def test_uv_cel_vnos(self):
         a = self.pisi(".cache/uv/archive-v0/paket/a", mb=1)
         b = self.pisi(".cache/uv/archive-v0/paket/b", mb=1)
@@ -189,6 +217,13 @@ class Podvojene(Osnova):
         with mock.patch.object(c.os_datoteke, "v_smeti", return_value={"ok": True, "idji": []}):
             r = c.podvojene_v_smeti([self.b, b2])
         self.assertEqual((r["narejeno"], r["preskoceno"]), ([b2], [self.b]))
+
+    def test_izginotje_med_primerjavo_ne_sesuje(self):
+        poti = self.poti()
+        with mock.patch.object(c.os.path, "samefile", side_effect=FileNotFoundError):
+            r = c.podvojene_v_smeti([self.b])
+        self.assertEqual((r["narejeno"], r["preskoceno"]), ([], [self.b]))
+        self.assertTrue(all(map(os.path.exists, poti)))
 
     def test_spremenjen_izvod_ali_neznana_pot(self):
         poti = self.poti()
