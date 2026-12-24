@@ -872,6 +872,10 @@ def nacin_hitrosti(qp: int, z_mejo: bool) -> List[str]:
 #: ze odpovedal (`gpu_odpovedal`).
 _GPU: Dict[str, bool] = {}
 _GPU_ODPOVED = "odpoved"
+#: Ali scale_vaapi na (ffmpeg, naprava) da polni razpon (i965). Tak tok gre samo gledalcu s caps ZMOZNOST_POLNI_RAZPON,
+#: z glavo "full_range": TV oznako v toku prezre, zato mu razpon pove glava.
+_GPU_POLNI: Dict[str, bool] = {}
+ZMOZNOST_POLNI_RAZPON = "full-range"
 #: Pomanjsava na graficni (enaka v preizkusu in v seji): izmerjeno 10. 10. 2026 - glej ukaz_ffmpeg.
 SCALE_VAAPI = "scale_vaapi={sirina}:{visina}:format=nv12:mode=default"
 
@@ -906,7 +910,7 @@ def gpu_odpovedal() -> None:
     _GPU[_GPU_ODPOVED] = True
 
 
-def gpu_lestvica_mozna(ffmpeg: str, vaapi: Optional[str]) -> bool:
+def gpu_lestvica_mozna(ffmpeg: str, vaapi: Optional[str], polni: bool = False) -> bool:
     """Ali zna graficna kartica sliko zaslona sama pretvoriti in pomanjsati (hwupload,scale_vaapi): enkraten kratek
     preizkus z ffmpeg na enaki obliki slike, kot jo da x11grab (bgr0); izid si zapomnimo.
 
@@ -927,10 +931,25 @@ def gpu_lestvica_mozna(ffmpeg: str, vaapi: Optional[str]) -> bool:
                                # (izmerjeno 11. 10. 2026: >6 GB v preizkusih z laznim ffmpeg).
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
                                stdin=subprocess.DEVNULL)
-            _GPU[kljuc] = r.returncode == 0 and not _gpu_polni_razpon(ffmpeg, vaapi)
+            _GPU_POLNI[kljuc] = r.returncode == 0 and _gpu_polni_razpon(ffmpeg, vaapi)
+            _GPU[kljuc] = r.returncode == 0
         except Exception:  # noqa: BLE001 - brez preizkusa ostane pomanjsava na procesorju
             _GPU[kljuc] = False
-    return _GPU[kljuc]
+    return _GPU[kljuc] and (polni or not _GPU_POLNI.get(kljuc))
+
+
+def graficna_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
+    """Ali scale_vaapi na tej napravi da polni razpon (preizkus enkrat na proces)."""
+    gpu_lestvica_mozna(ffmpeg, vaapi)
+    return bool(_GPU_POLNI.get("%s|%s" % (ffmpeg, vaapi)))
+
+
+def ukaz_polni_razpon(ukaz) -> bool:
+    """Ali tok tega ukaza nosi polni razpon: sliko pretvori scale_vaapi, ta pa na tej napravi da polni razpon."""
+    u = [str(d) for d in ukaz or ()]
+    if not ukaz_pomanjsa_gpu(u) or "-vaapi_device" not in u[:-1]:
+        return False
+    return bool(_GPU_POLNI.get("%s|%s" % (u[0], u[u.index("-vaapi_device") + 1])))
 
 
 def _gpu_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
@@ -2677,7 +2696,9 @@ class Zaslon:
         # drugim x11grab s kazalcem v sliki, da kazalec na TV ne izgine.
         if (self.kms and link_kazalec.ZMOZNOST in {str(z) for z in (zmoznosti or [])}
                 and not rob and not na_drugem and not wayland and not lina and kodek_x11 == "h264" and vaapi_x11
-                and tuple(odmik) == (0, 0) and kms_na_voljo() and kms_monitorji() == 1 and seja_aktivna() is True):
+                and tuple(odmik) == (0, 0) and kms_na_voljo() and kms_monitorji() == 1 and seja_aktivna() is True
+                # kmsgrab gre skozi isti scale_vaapi: kjer ta da polni razpon (i965), ostane x11grab.
+                and not graficna_polni_razpon(self.ffmpeg, vaapi_x11)):
             kms = {"sirina": sirina, "visina": visina, "fps": int(k["fps"]), "kodek": "h264",
                    "qp": int(k["qp"])}
         with self._kljucavnica:
@@ -2806,7 +2827,8 @@ class Zaslon:
                 # Starejsi gledalec: ukaz kot doslej (brez novega argumenta).
                 kaz = {} if kazalec_v_sliki else {"kazalec_v_sliki": False}
                 # Graficna pretvori barve (in po potrebi pomanjsa) - zamik in poraba glej ukaz_ffmpeg.
-                gpu = gpu_lestvica_mozna(self.ffmpeg, vaapi)
+                polni = ZMOZNOST_POLNI_RAZPON in self._zmoznosti
+                gpu = gpu_lestvica_mozna(self.ffmpeg, vaapi, polni=polni)
                 # Rob na graficni (procamp+overlay), ce jo gonilnik zna - sicer procesor (21 s proti 6,8 s CPU / 600 slik).
                 if rob and gpu and rob_gpu_mozen(self.ffmpeg, vaapi):
                     kaz = dict(kaz, rob_gpu=True)
@@ -2834,7 +2856,7 @@ class Zaslon:
                     # 4:4:4 samo brez prevzorcenja - rob sliko vedno pomanjsa (ukaz_ffmpeg ga tedaj izklopi).
                     barve = profil.get("kodek") == "hevc444" and izvorna and bool(vaapi) and not rob
                     kod = "hevc" if barve else kodek
-                    gpu_p = gpu_lestvica_mozna(self.ffmpeg, vaapi)
+                    gpu_p = gpu_lestvica_mozna(self.ffmpeg, vaapi, polni=polni)
                     return (ukaz_ffmpeg(display, s, v, izvor[0], izvor[1], fps_p, str(raven["bitrate"]), vaapi,
                                         self.ffmpeg, int(raven["qp"]), kodek=kod, gop=gop, gpu=gpu_p,
                                         barve444=barve, **kaz, **na_monitor, **z_robom, **nv),
@@ -3082,6 +3104,8 @@ class Zaslon:
                 glava["qp"] = 0
             if self._kazalec_x11 is not None:
                 glava["kazalec"] = True
+            if kms_slika is None and ukaz_polni_razpon(ukaz):
+                glava["full_range"] = True
             navidezno = self._cilj == "apps"
             glava["profil"] = dict(profil, opis=link_zaslon_profil.opis(
                 profil, glava["w"], glava["h"], glava["fps"], navidezno=navidezno,

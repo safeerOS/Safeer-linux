@@ -458,7 +458,7 @@ def test_streci_glava_po_kodeku_seje():
 
 # ------------------------------------------------------------------ zacni (brez TLS, brez niti)
 
-def _zacni(monkeypatch, vaapi=VAAPI, hevc=True, kms=False, **kw):
+def _zacni(monkeypatch, vaapi=VAAPI, hevc=True, kms=False, polni=False, **kw):
     lz._HEVC_MOZEN.clear()
     zagoni = []
 
@@ -477,6 +477,7 @@ def _zacni(monkeypatch, vaapi=VAAPI, hevc=True, kms=False, **kw):
     monkeypatch.setattr(lz, "_zaslon_geometrija", lambda d: IZVOR_4K)
     monkeypatch.setattr(lz, "_deljeni_monitor", lambda: None)
     monkeypatch.setattr(lz, "gpu_lestvica_mozna", lambda *a, **k: False)    # preizkus graficne je odvisen od racunalnika
+    monkeypatch.setattr(lz, "graficna_polni_razpon", lambda *a: polni)
     monkeypatch.setattr(lz, "vaapi_naprava", lambda *a, **k: vaapi)
     monkeypatch.setattr(lz, "privzeti_monitor", lambda: None)
     monkeypatch.setattr(lz, "hevc_vaapi_mozen", lambda f, n, w, h: bool(n) and hevc)
@@ -536,6 +537,33 @@ def test_zacni_kms_samo_h264(monkeypatch):
     assert args[5] is None
     z, _, args = _zacni(monkeypatch, kms=True, kodeki=["hevc"], najvecja={"hevc": [3840, 2160]}, zmoznosti=["kazalec"])
     assert args[5] is None and z._kodek == "hevc"
+
+
+def test_zacni_brez_kms_kadar_graficna_da_polni_razpon(monkeypatch):
+    # kmsgrab gre skozi isti scale_vaapi: kjer ta da polni razpon (i965), bi TV zmeckal temne barve - x11grab.
+    monkeypatch.setattr(lz, "kms_na_voljo", lambda: True)
+    monkeypatch.setattr(lz, "kms_monitorji", lambda: 1)
+    monkeypatch.setattr(lz, "seja_aktivna", lambda: True)
+    _, _, args = _zacni(monkeypatch, kms=True, polni=True, zmoznosti=["kazalec"])
+    assert args[5] is None
+
+
+def test_zacni_polni_razpon_samo_po_caps(monkeypatch):
+    for zmoznosti, pricakovano in ((None, False), (["kazalec"], False), (["full-range"], True)):
+        vidno = []
+        monkeypatch.setattr(lz, "_zaslon_geometrija", lambda d: IZVOR_4K)
+        _zacni(monkeypatch, zmoznosti=zmoznosti)
+        with monkeypatch.context() as m:
+            z = Zaslon(ffmpeg="ffmpeg", vklopljeno=True)
+            z._plosek = _Prazen()
+            z._plosek.mozno = lambda: False
+            m.setattr(lz, "gpu_lestvica_mozna", lambda f, v, polni=False: vidno.append(polni) or False)
+            try:
+                z.zacni("tv", zmoznosti=zmoznosti)
+                z._nit.join(5)
+            finally:
+                z.ustavi()
+        assert vidno and set(vidno) == {pricakovano}, zmoznosti
 
 
 def _streci_z_bralnikom(monkeypatch, kodek, velika, prek=False, sestavi=None):

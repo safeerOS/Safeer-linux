@@ -710,6 +710,27 @@ class PomanjsavaNaGraficni(unittest.TestCase):
                 self.assertEqual(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI), mozna, y)
         link_zaslon._GPU.clear()
 
+    def test_polni_razpon_gledalcu_ki_ga_zna(self):
+        # Gledalec s caps "full-range" (dekodirnik nastavi iz glave) ostane na graficni; drugi kot doslej.
+        for y, polni in ((255, True), (235, False)):
+            def tek(ukaz, **kw):
+                if "rawvideo" in ukaz:
+                    with open(ukaz[-1], "wb") as d:
+                        d.write(bytes([y]) * 16)
+                return subprocess.CompletedProcess(ukaz, 0, b"", b"")
+            link_zaslon._GPU.clear()
+            link_zaslon._GPU_POLNI.clear()
+            with mock.patch.object(link_zaslon.subprocess, "run", tek), \
+                    mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
+                self.assertTrue(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI, polni=True), y)
+                self.assertEqual(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI), not polni, y)
+            gpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI, gpu=True)
+            cpu = link_zaslon.ukaz_ffmpeg(":0", 1920, 1080, 2560, 1440, 60, "8M", self.VAAPI)
+            self.assertEqual(link_zaslon.ukaz_polni_razpon(gpu), polni, y)
+            self.assertFalse(link_zaslon.ukaz_polni_razpon(cpu), y)     # procesor da omejen razpon: brez oznake
+        link_zaslon._GPU.clear()
+        link_zaslon._GPU_POLNI.clear()
+
     def test_napaka_pomeni_procesor(self):
         with mock.patch.object(link_zaslon.subprocess, "run",
                                return_value=subprocess.CompletedProcess([], 1, b"", b"Failed to upload frame")):
