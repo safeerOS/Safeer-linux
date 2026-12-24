@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 import test_qml_enakost as tq
 
@@ -337,6 +338,22 @@ class MostInBesedila(unittest.TestCase):
         self.assertGreater(len(kljuci), 15)
         for k in sorted(kljuci):
             self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)
+
+    def test_potrditev_ciscenja_navede_imena_programov(self):
+        import safeer_os as so
+        razred = next(v for v in vars(so).values() if isinstance(v, type) and "_obdelaj_klic" in vars(v))
+        lazni = mock.MagicMock()
+        lazni.BESEDILA_CISCENJE = razred.BESEDILA_CISCENJE
+        with mock.patch.object(so, "_jezik", return_value="sl"):
+            razred._obdelaj_klic(lazni, None, 1, "ciscenjePocisti", [["go", "chrome", "slicice"]])
+        self.assertTrue(lazni._potrdi.call_args[0][1].startswith("Go, Google Chrome, Sličice: "),
+                        lazni._potrdi.call_args[0][1])
+
+    def test_potrditvena_polja_imajo_viden_okvir(self):
+        qml = open(os.path.join(KOREN, "assets", "os", "qml", "Ciscenje.qml"), encoding="utf-8").read()
+        izbira = qml[qml.index("component Izbira:"):qml.index("component Opis:")]
+        self.assertIn("indicator: Rectangle", izbira)
+        self.assertIn("border.color:", izbira)
 
     def test_vmesnik_v_datotekah(self):
         dat = open(os.path.join(KOREN, "assets", "os", "qml", "Datoteke.qml"), encoding="utf-8").read()

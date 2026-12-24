@@ -15,8 +15,6 @@ ColumnLayout {
     property bool berem: false
     property bool iscem: false
     property int zahteva: 0
-    readonly property var imena: ({ chrome: "Google Chrome", chromium: "Chromium", firefox: "Firefox", opera: "Opera",
-        brave: "Brave", edge: "Microsoft Edge", npm: "npm", pip: "pip", uv: "uv", go: "Go", gradle: "Gradle" })
     Layout.fillWidth: true; spacing: 6
 
     function preglej() {
@@ -60,6 +58,12 @@ ColumnLayout {
     component Izbira: CheckBox {
         id: izbira
         Layout.fillWidth: true; spacing: 8; opacity: enabled ? 1 : 0.55
+        indicator: Rectangle {
+            implicitWidth: 18; implicitHeight: 18; y: (izbira.height - height) / 2; radius: 4
+            color: izbira.checked ? koren.paleta.poudarek : "transparent"
+            border.width: izbira.visualFocus ? 2 : 1; border.color: izbira.visualFocus ? koren.paleta.fokus : koren.crta(0.4)
+            Text { anchors.centerIn: parent; text: "✓"; visible: izbira.checked; color: koren.paleta.poudarekTemna; font.pixelSize: koren.px(12); font.bold: true }
+        }
         contentItem: Text { leftPadding: izbira.indicator.width + izbira.spacing; text: izbira.text; color: koren.paleta.besedilo
                             font.pixelSize: koren.px(12); wrapMode: Text.WrapAnywhere; verticalAlignment: Text.AlignVCenter }
     }
@@ -87,7 +91,7 @@ ColumnLayout {
             required property var modelData
             enabled: cis.p.lahko && !modelData.tece
             checked: !!cis.izbrane[modelData.id]
-            text: (cis.imena[modelData.id] || koren.t("cisSlicice")) + " · " + koren.velikost(modelData.velikost)
+            text: (modelData.ime || koren.t("cisSlicice")) + " · " + koren.velikost(modelData.velikost)
                   + (modelData.tece ? " · " + koren.t("cisTece") : "")
             onToggled: cis.izbrane = cis.preklopi(cis.izbrane, modelData.id, checked)
         }

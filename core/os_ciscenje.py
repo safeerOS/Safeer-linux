@@ -29,6 +29,9 @@ SKUPINE = {
     "go": (".cache/go-build", ("go",)),
     "gradle": (".gradle/caches", ("GradleDaemon", "gradle", "gradlew")),
 }
+#: Imena programov za vmesnik in potrditev; slicic ni (prevedeno ime ima klicatelj).
+IMENA = {"chrome": "Google Chrome", "chromium": "Chromium", "firefox": "Firefox", "opera": "Opera", "brave": "Brave",
+         "edge": "Microsoft Edge", "npm": "npm", "pip": "pip", "uv": "uv", "go": "Go", "gradle": "Gradle"}
 #: Lastnik, 24. 12. 2026: predpomnilnik, ki ga uporabnik uporablja, ostane. Sistem (relatime) cas dostopa osvezi
 #: najvec enkrat na 24 ur, zato je 44 ur varno nad to mejo.
 NEUPORABLJENO_UR = 44
@@ -201,7 +204,7 @@ def pregled(dom: Optional[str] = None, procesi: Callable[[], Optional[set]] = te
         mapa = _mapa_skupine(oznaka, dom)
         _stari, velikost, skupaj = _meri(oznaka, mapa, time.time()) if mapa else ([], 0, 0)
         if velikost >= 1024 * 1024:
-            skupine.append({"id": oznaka, "velikost": velikost, "skupaj": skupaj, "tece": _tece(oznaka, teko)})
+            skupine.append({"id": oznaka, "ime": IMENA.get(oznaka, ""), "velikost": velikost, "skupaj": skupaj, "tece": _tece(oznaka, teko)})
     skupine.sort(key=lambda s: -s["velikost"])
     smeti = os.path.join(os_datoteke._mapa_smeti(), "files")
     return {"ok": True, "skupine": skupine, "smeti": _velikost(smeti), "prenosi": _stari_prenosi(dom, time.time()),

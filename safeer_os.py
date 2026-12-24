@@ -5519,8 +5519,8 @@ class SafeerOS(Gtk.Application):
                     self._odgovori(pogled, id_, True, {"ok": True, "potrjeno": False})
                     return
                 threading.Thread(target=delo_ciscenje, name="safeer-ciscenje", daemon=True).start()
-            naslov, opis, preklic, potrdi = self.BESEDILA_CISCENJE.get(_jezik(), self.BESEDILA_CISCENJE["en"])
-            self._potrdi(naslov, opis.format(n=", ".join(oznake)), preklic, potrdi, odlocitev_ciscenje, bool(oznake))
+            naslov, opis, preklic, potrdi, slicice = self.BESEDILA_CISCENJE.get(_jezik(), self.BESEDILA_CISCENJE["en"])
+            self._potrdi(naslov, opis.format(n=", ".join(os_ciscenje.IMENA.get(o, slicice) for o in oznake)), preklic, potrdi, odlocitev_ciscenje, bool(oznake))
             return
         if metoda in asinhrono:
             poslano = []
@@ -5660,12 +5660,12 @@ class SafeerOS(Gtk.Application):
     }
 
     BESEDILA_CISCENJE = {
-        "sl": ("Počistim predpomnilnike?", "{n}: kar ni bilo uporabljeno 44 ur, bo trajno izbrisano. Programi jih po potrebi ustvarijo ali prenesejo znova.", "Prekliči", "Počisti"),
-        "en": ("Clear caches?", "{n}: files unused for 44 hours will be deleted permanently. Programs recreate or download them again when needed.", "Cancel", "Clear"),
-        "de": ("Zwischenspeicher leeren?", "{n}: seit 44 Stunden Unbenutztes wird endgültig gelöscht. Programme erstellen oder laden sie bei Bedarf neu.", "Abbrechen", "Leeren"),
-        "es": ("¿Limpiar las cachés?", "{n}: lo que no se usa desde hace 44 horas se eliminará definitivamente. Los programas las vuelven a crear o descargar cuando hace falta.", "Cancelar", "Limpiar"),
-        "fr": ("Vider les caches ?", "{n} : ce qui n’a pas servi depuis 44 heures sera supprimé définitivement. Les programmes les recréent ou les retéléchargent au besoin.", "Annuler", "Vider"),
-        "it": ("Pulire le cache?", "{n}: ciò che non è usato da 44 ore sarà eliminato definitivamente. I programmi le ricreano o le riscaricano quando serve.", "Annulla", "Pulisci"),
+        "sl": ("Počistim predpomnilnike?", "{n}: kar ni bilo uporabljeno 44 ur, bo trajno izbrisano. Programi jih po potrebi ustvarijo ali prenesejo znova.", "Prekliči", "Počisti", "Sličice"),
+        "en": ("Clear caches?", "{n}: files unused for 44 hours will be deleted permanently. Programs recreate or download them again when needed.", "Cancel", "Clear", "Thumbnails"),
+        "de": ("Zwischenspeicher leeren?", "{n}: seit 44 Stunden Unbenutztes wird endgültig gelöscht. Programme erstellen oder laden sie bei Bedarf neu.", "Abbrechen", "Leeren", "Vorschaubilder"),
+        "es": ("¿Limpiar las cachés?", "{n}: lo que no se usa desde hace 44 horas se eliminará definitivamente. Los programas las vuelven a crear o descargar cuando hace falta.", "Cancelar", "Limpiar", "Miniaturas"),
+        "fr": ("Vider les caches ?", "{n} : ce qui n’a pas servi depuis 44 heures sera supprimé définitivement. Les programmes les recréent ou les retéléchargent au besoin.", "Annuler", "Vider", "Miniatures"),
+        "it": ("Pulire le cache?", "{n}: ciò che non è usato da 44 ore sarà eliminato definitivamente. I programmi le ricreano o le riscaricano quando serve.", "Annulla", "Pulisci", "Miniature"),
     }
 
     def _potrdi(self, naslov: str, opis: str, preklic: str, potrdi: str, odlocitev: Callable[[bool], None],
