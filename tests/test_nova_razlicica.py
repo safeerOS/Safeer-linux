@@ -554,6 +554,47 @@ class ShraniInObnovi(unittest.TestCase):
             getattr(lazna._spletni_namizje, klic).assert_called_once_with("https://www.24ur.com/")
             getattr(lazna._spletni_namizje, drugi).assert_not_called()
 
+    def test_ploscica_splet_brez_niza_ne_prepise_odprte_strani(self):
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = True
+        with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje"):
+            self.os_.SafeerOS._splet_na_namizju(lazna, "", domov=True)
+        lazna._spletni_namizje.odpri_zacetno.assert_called_once_with()
+        lazna._spletni_namizje.odpri.assert_not_called()
+
+    @unittest.skipIf(os_splet is None, "brez WebKit")
+    def test_zacetna_stran_v_novem_zavihku_ce_je_trenutni_zaseden(self):
+        koren = tempfile.mkdtemp()
+        domaca = "file://" + os.path.join(koren, "ui", "splet.html")
+        for pogled, nov in ((SimpleNamespace(get_uri=lambda: "https://www.24ur.com/"), True),
+                            (SimpleNamespace(get_uri=lambda: "", _safeer_spi_uri="https://uspan.example/"), True),
+                            (SimpleNamespace(get_uri=lambda: domaca), False),
+                            (SimpleNamespace(get_uri=lambda: "about:blank"), True),     # prazno okno za prijavo
+                            (None, True)):
+            s = mock.Mock(koren=koren, _zascita_zagona=None)
+            s.trenutni.return_value = pogled
+            s.domaci_uri.return_value = domaca
+            os_splet.VdelaniSplet.odpri_zacetno(s)
+            if nov:
+                s.nov_zavihek.assert_called_once_with()
+                s._nalozi_zasciteno.assert_not_called()
+            else:
+                s.nov_zavihek.assert_not_called()
+                s._nalozi_zasciteno.assert_called_once_with(pogled, domaca)
+
+    @unittest.skipIf(os_splet is None, "brez WebKit")
+    def test_ploscica_ne_zavrze_strani_ki_caka_na_zascito(self):
+        """Zavihek se kaze zacetno stran, zahtevana pa caka na zascito: nova nalozitev bi jo zavrgla."""
+        koren = tempfile.mkdtemp()
+        domaca = "file://" + os.path.join(koren, "ui", "splet.html")
+        pogled = SimpleNamespace(get_uri=lambda: domaca)
+        zascita = SimpleNamespace(cakajoci=lambda: [(pogled, "https://www.24ur.com/")])
+        s = mock.Mock(koren=koren, _zascita_zagona=zascita)
+        s.trenutni.return_value = pogled
+        os_splet.VdelaniSplet.odpri_zacetno(s)
+        s.nov_zavihek.assert_called_once_with()
+        s._nalozi_zasciteno.assert_not_called()
+
     def test_splet_v_vidnem_glavnem_oknu_ni_oznacen_kot_zaprt(self):
         """Brez delovne povrsine je Splet v glavnem oknu; plosce na namizju ni, uporabnik pa zavihke gleda."""
         app = self._app("premor")

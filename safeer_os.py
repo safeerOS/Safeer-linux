@@ -3426,8 +3426,10 @@ class SafeerOS(Gtk.Application):
             self._spletni_namizje.odpri_aplikacijo(url)
         elif nov_zavihek and url:
             self._spletni_namizje.odpri_povezavo(url)       # obnova zavihkov in povezave: odprte strani ne prepise
-        else:
+        elif url:
             self._spletni_namizje.odpri(url)
+        else:
+            self._spletni_namizje.odpri_zacetno()           # ploscica Splet: odprte strani ne prepise
         _v_ospredje(okno)
         try:
             self._spletni_namizje.trenutni().grab_focus()

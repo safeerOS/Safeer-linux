@@ -1283,6 +1283,15 @@ def ustvari_zacasno_mapo_avtomatizacije(okolje=None) -> str:
     return pot
 
 
+def _prost(splet, pogled) -> bool:
+    """Zavihek z naso zacetno stranjo, ki ga sme zamenjati naslednja stran."""
+    zascita_zagona = getattr(splet, "_zascita_zagona", None)
+    # Ob hladnem zagonu je zavihek, ki se caka na zascito, se prazen - a ni prost (sicer ostane samo zadnji naslov).
+    caka = zascita_zagona is not None and any(p is pogled for p, _u in zascita_zagona.cakajoci())
+    return (pogled is not None and not caka                 # uspan zavihek ima prazen get_uri, a ni prost
+            and ozadje_strani.nasa_stran(splet_spanje.naslov_pogleda(pogled), os.path.join(splet.koren, "ui")))
+
+
 class VdelaniSplet:
     """GTK4 gradnik z zavihki (WebKitGTK 6.0); namenoma ni okno in zato ne more zapustiti Safeer OS.
 
@@ -2913,6 +2922,15 @@ class VdelaniSplet:
                 return True
         return self.odpri_povezavo(normalen)
 
+    def odpri_zacetno(self) -> None:
+        """Zacetna stran s ploscice ali iz iskanja brez niza: odprte strani ne zamenja."""
+        pogled = self.trenutni()
+        # Strozje kot _prost: about:blank je lahko okno za prijavo, ki ga je odprla stran (Grok, 25. 12. 2026).
+        if _prost(self, pogled) and je_domaca_stran(splet_spanje.naslov_pogleda(pogled), self.koren):
+            self._nalozi_zasciteno(pogled, self.domaci_uri())
+        else:
+            self.nov_zavihek()
+
     def odpri_povezavo(self, naslov: str, lokalno: bool = False) -> bool:
         """Povezava od drugod (sporočilo): strani, ki jo ima uporabnik odprto, ne zamenja. V zavihku z našo začetno
         stranjo se odpre tam, sicer v novem zavihku. lokalno=True (samo Safeer Browser: datoteka iz »Odpri z« ali
@@ -2920,11 +2938,7 @@ class VdelaniSplet:
         normalen = (lokalni_naslov(naslov) if lokalno else "") or normalize_web_url(naslov)
         if not normalen: return False
         pogled = self.trenutni()
-        zascita_zagona = getattr(self, "_zascita_zagona", None)
-        # Ob hladnem zagonu je zavihek, ki se caka na zascito, se prazen - a ni prost (sicer ostane samo zadnji naslov).
-        caka = zascita_zagona is not None and any(p is pogled for p, _u in zascita_zagona.cakajoci())
-        if (pogled is not None and not caka                     # uspan zavihek ima prazen get_uri, a ni prost
-                and ozadje_strani.nasa_stran(splet_spanje.naslov_pogleda(pogled), os.path.join(self.koren, "ui"))):
+        if _prost(self, pogled):
             self._nalozi_zasciteno(pogled, VdelaniSplet._https_pred(pogled, normalen)); return True
         if lokalno:
             self.nov_zavihek(normalen, lokalno=True); return True
