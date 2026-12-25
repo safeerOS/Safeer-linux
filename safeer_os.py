@@ -3380,7 +3380,7 @@ class SafeerOS(Gtk.Application):
             povratni([])
 
     def _splet_na_namizju(self, niz: str, vrh: float = 0, domov: bool = False, aplikacija: bool = False,
-                          tiho: bool = False) -> bool:
+                          tiho: "bool | str" = False, nov_zavihek: bool = False) -> bool:
         """Iskanje po spletu iz zgornjega polja delovne povrsine: rezultati v plosci na namizju (isti vgrajeni
         brskalnik z vsemi moznostmi kot Splet v Safeer OS: zavihki, naslov, Scit, meni), ne v drugem programu.
         `vrh`: spodnji rob iskalnega polja (CSS px), plosca je tik pod njim. Brez peskovnika: privzeti brskalnik.
@@ -3424,6 +3424,8 @@ class SafeerOS(Gtk.Application):
         # CodeRabbit 9. 11. 2026: ploscica spletne aplikacije tudi tu ne prepise odprte strani (kot v glavnem oknu, B1).
         if aplikacija and url:
             self._spletni_namizje.odpri_aplikacijo(url)
+        elif nov_zavihek and url:
+            self._spletni_namizje.odpri_povezavo(url)       # obnova zavihkov in povezave: odprte strani ne prepise
         else:
             self._spletni_namizje.odpri(url)
         _v_ospredje(okno)
@@ -4766,7 +4768,10 @@ class SafeerOS(Gtk.Application):
         plosca = self._plosca_spleta
         if not any(o is not None and o.get_visible() and not _pomanjsano(o) for o in (plosca, glavno)):
             stanje["pomanjsana"].append("splet")
-            if plosca is not None and not plosca.get_visible():
+            # Zaprt Splet le, ce so vsi zavihki v skriti plosci (ta je lahko brez njih: kanali Sporocil, zadetki lupe).
+            v_plosci = nova_razlicica.zavihki([self._spletni_namizje])
+            if (plosca is not None and not plosca.get_visible()
+                    and v_plosci and not nova_razlicica.zavihki([self._spletni])):
                 stanje["pomanjsana"].append("splet-zaprt")      # zaprt Splet po obnovi ostane zaprt
         servis = self._medijski_predvajalnik
         if servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
@@ -6153,7 +6158,8 @@ class SafeerOS(Gtk.Application):
             self.okno.minimize()
         return True
 
-    def _splet(self, naslov: str, nov_zavihek: bool = False, aplikacija: bool = False, tiho: bool = False) -> bool:
+    def _splet(self, naslov: str, nov_zavihek: bool = False, aplikacija: bool = False,
+               tiho: "bool | str" = False) -> bool:
         """Odpre naslov v zavihku znotraj glavnega okna; brez procesa ali dodatnega okna.
 
         Samo http in https (velikost črk v shemi ni pomembna - telefonske tipkovnice pišejo »Https://«). Naslov, ki ga
@@ -6170,7 +6176,7 @@ class SafeerOS(Gtk.Application):
             # Splet v svojem oknu v tem procesu, ne skrita lupina. Prej je sel vsak klic v privzeti brskalnik
             # (pregled celovitosti 15. 10. 2026); ta ostane samo brez peskovnika WebKit (_splet_na_namizju) ali na
             # izrecno zahtevo uporabnika (»Odpri v brskalniku«).
-            dodatno = {"tiho": tiho} if tiho else {}
+            dodatno = {"tiho": tiho} if tiho else {"nov_zavihek": True} if nov_zavihek and not aplikacija else {}
             return bool(naslov) and self._splet_na_namizju(naslov, aplikacija=aplikacija, **dodatno)
         if tiho:
             return bool(naslov and self._peskovnik_na_voljo() and self._ustvari_spletni()

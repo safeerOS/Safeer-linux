@@ -385,7 +385,8 @@ def zavihki(splet_objekti: Iterable) -> List[str]:
     for splet in splet_objekti:
         for z in list(getattr(splet, "zavihki", None) or []):
             try:
-                uri = str(z["pogled"].get_uri() or "")
+                # Uspan zavihek ima prazen get_uri, naslov hrani sam (splet_spanje.naslov_pogleda; brez uvoza: paketi).
+                uri = str(getattr(z["pogled"], "_safeer_spi_uri", "") or z["pogled"].get_uri() or "")
             except Exception:  # noqa: BLE001
                 continue
             if uri.lower().startswith(("http://", "https://")) and uri not in izid:

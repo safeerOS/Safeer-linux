@@ -20,6 +20,12 @@ from core import nova_razlicica as nr  # noqa: E402
 from core.os_predvajalnik import Predvajalnik  # noqa: E402
 
 
+try:
+    from core import os_splet
+except (ImportError, ValueError):
+    os_splet = None
+
+
 class LazniGLib:
     """Brez zanke: casovnike shranimo in jih sprozimo rocno."""
 
@@ -483,6 +489,70 @@ class ShraniInObnovi(unittest.TestCase):
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._splet.assert_called_once_with("https://a.example/", True, tiho="zaprt")
+
+    def test_zaprt_samo_ce_so_vsi_zavihki_v_zaprti_plosci(self):
+        """Skrita plosca brez zavihkov (kanali Sporocil, lupa) ali Splet v pomanjsanem glavnem oknu: ne v zaprto."""
+        def splet(*naslovi):
+            return SimpleNamespace(zavihki=[{"pogled": SimpleNamespace(get_uri=lambda u=u: u)} for u in naslovi])
+
+        pomanjsano = self.os_.Gdk.ToplevelState.MINIMIZED
+        povrsina = SimpleNamespace(get_state=lambda: pomanjsano)
+        for plosca, glavni, zaprt in (([], ["https://a.example/"], False), (["https://b.example/"], [], True),
+                                      (["https://b.example/"], ["https://a.example/"], False), ([], [], False)):
+            app = self._app("premor")
+            app._spletni, app._spletni_namizje = splet(*glavni), splet(*plosca)
+            app._plosca_spleta = SimpleNamespace(get_visible=lambda: False)
+            app.okno = SimpleNamespace(get_visible=lambda: True, get_surface=lambda: povrsina)
+            app._spletni_nacin = True
+            oznake = self.os_.SafeerOS._stanje_za_obnovo(app)["pomanjsana"]
+            self.assertIn("splet", oznake)
+            self.assertEqual("splet-zaprt" in oznake, zaprt, (plosca, glavni))
+
+    @unittest.skipIf(os_splet is None, "WebKitGTK 6.0 ni na voljo")
+    def test_vsi_zavihki_ob_hladnem_zagonu(self):
+        """Zascita zagona drzi naslov v cakanju, zavihek je se prazen: naslednja povezava ga ne sme prepisati."""
+        from core import zascita
+        zascita_zagona = zascita.ZascitaZagona(ura=lambda: 0.0)
+        pogledi = [mock.Mock(_safeer_https=None, **{"get_uri.return_value": ""})]     # zacetna stran (se prazna)
+        s = SimpleNamespace(koren=KOREN, _zascita_zagona=zascita_zagona, trenutni=lambda: pogledi[-1])
+
+        def nov_zavihek(naslov, lokalno=False):
+            pogledi.append(mock.Mock(_safeer_https=None, **{"get_uri.return_value": ""}))
+            os_splet.VdelaniSplet._nalozi_zasciteno(s, pogledi[-1], naslov)
+
+        s.nov_zavihek = nov_zavihek
+        s._nalozi_zasciteno = lambda p, u: os_splet.VdelaniSplet._nalozi_zasciteno(s, p, u)
+        for naslov in ("https://a.example/", "https://b.example/", "https://c.example/"):
+            self.assertTrue(os_splet.VdelaniSplet.odpri_povezavo(s, naslov))
+        self.assertEqual([u for _p, u in zascita_zagona.cakajoci()],
+                         ["https://a.example/", "https://b.example/", "https://c.example/"])
+
+    def test_uspan_zavihek_ostane_v_stanju_in_ni_prost(self):
+        """Uspan zavihek ima prazen get_uri, naslov je v _safeer_spi_uri (core/splet_spanje.naslov_pogleda)."""
+        from core import nova_razlicica
+        uspan = mock.Mock(_safeer_spi_uri="https://spi.example/", _safeer_https=None, **{"get_uri.return_value": ""})
+        splet = SimpleNamespace(zavihki=[{"pogled": uspan}])
+        self.assertEqual(nova_razlicica.zavihki([splet]), ["https://spi.example/"])
+        if os_splet is None:
+            return
+        s = SimpleNamespace(koren=KOREN, _zascita_zagona=None, trenutni=lambda: uspan, nov_zavihek=mock.Mock(),
+                            _nalozi_zasciteno=mock.Mock())
+        self.assertTrue(os_splet.VdelaniSplet.odpri_povezavo(s, "https://b.example/"))
+        s.nov_zavihek.assert_called_once_with("https://b.example/")
+        s._nalozi_zasciteno.assert_not_called()
+
+    def test_obnova_v_ospredju_ne_prepise_zavihka(self):
+        lazna = mock.Mock(okno=None)
+        lazna._splet_na_namizju.return_value = True
+        self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True))
+        lazna._splet_na_namizju.assert_called_once_with("https://www.24ur.com/", aplikacija=False, nov_zavihek=True)
+        for nov, klic, drugi in ((True, "odpri_povezavo", "odpri"), (False, "odpri", "odpri_povezavo")):
+            lazna = mock.MagicMock()
+            lazna._peskovnik_na_voljo.return_value = True
+            with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje"):
+                self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", nov_zavihek=nov)
+            getattr(lazna._spletni_namizje, klic).assert_called_once_with("https://www.24ur.com/")
+            getattr(lazna._spletni_namizje, drugi).assert_not_called()
 
     def test_splet_v_vidnem_glavnem_oknu_ni_oznacen_kot_zaprt(self):
         """Brez delovne povrsine je Splet v glavnem oknu; plosce na namizju ni, uporabnik pa zavihke gleda."""
