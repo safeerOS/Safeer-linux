@@ -444,6 +444,19 @@ class ShraniInObnovi(unittest.TestCase):
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
         nova.okna_razdelkov["zapiski"][0].minimize.assert_called_once_with()
 
+    def test_stanje_starejse_razlicice_odpre_okno_pomanjsano(self):
+        """Zivo 25. 12. 2026: 1.0.149 seznama pomanjsanih ne zapise; pomanjsana Sporocila so se po posodobitvi na novo
+        razlicico se enkrat odprla cez namizje. Brez podatka je mirno namizje: obnovljena okna cakajo pomanjsana."""
+        from core import nova_razlicica
+        nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.110", "pid": 1, "splet": [], "v": "0.4.86",
+                                                   "okna": ["zapiski", "predvajalnik"]})
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
+            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+        nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
+        nova.okna_razdelkov["zapiski"][0].minimize.assert_called_once_with()
+        nova.okno_predvajalnik.minimize.assert_called_once_with()      # Medijski center (Safeer Player) enako
+
     def test_izrecen_zagon_med_predvajanjem_nadaljuje(self):
         self.os_.SafeerOS._znova_v_novo(self._app("predvaja"))
         nova = mock.Mock()

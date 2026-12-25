@@ -4821,7 +4821,8 @@ class SafeerOS(Gtk.Application):
                     okno = self.okna_razdelkov[ime][0]
                 else:
                     continue
-                if ime in (stanje.get("pomanjsana") or []):
+                # Stanje razlicice do 0.4.110 seznama nima: obnovljeno okno takrat caka pomanjsano.
+                if ime in (stanje.get("pomanjsana", (ime,)) or ()):
                     okno.minimize()             # sicer bi se po posodobitvi odprlo cez namizje in zakrilo zadetke lupe
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova okna:", ime, e, flush=True)
