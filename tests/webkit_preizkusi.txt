@@ -20,3 +20,5 @@ tests/test_wayland_hidpi_zivo.py
 tests/test_webkit_hsts_podviri.py
 # 11. 12. 2026, CI 48711833949: QML preizkus plosce Datoteke nalozi namizje (test_qml_dodatki._namizje) lenobno.
 tests/test_qml_datoteke_pogled.py
+# 25. 12. 2026, CI 51785929272: QML preizkusi datotek nalozijo namizje (test_qml_dodatki._namizje) lenobno.
+tests/test_qml_datoteke_trdnost.py

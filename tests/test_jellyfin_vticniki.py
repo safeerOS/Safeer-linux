@@ -165,8 +165,8 @@ class LazniJellyfin:
         self.vticniki = [dict(v, Status="Active") for v in self.vticniki
                          if v["Status"] not in ("Deleted", "Superceded", "Superseded")]
         self.zaganja = self.razlicica >= "10.11"
+        self.zagonov += 1                     # pred zagonom: sicer preizkus prehiti stevec (padec na obremenjenem PC)
         self._zazeni()
-        self.zagonov += 1
         if self.zaganja:
             time.sleep(0.4)                   # 10.11+: strežnik ze poslusa, a do konca zagona vrne 503
             self.zaganja = False

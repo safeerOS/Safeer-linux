@@ -1688,6 +1688,11 @@ def _v_ospredje(okno) -> None:
     okno.present_with_time(cas)
 
 
+def _pomanjsano(okno) -> bool:
+    povrsina = okno.get_surface()
+    return povrsina is not None and bool(povrsina.get_state() & Gdk.ToplevelState.MINIMIZED)
+
+
 class _Tipka:
     """Tipka iz GTK4 EventControllerKey s polji kot Gdk.EventKey v GTK3 (keyval, state, time)."""
     __slots__ = ("keyval", "state", "time")
@@ -4732,11 +4737,12 @@ class SafeerOS(Gtk.Application):
     def _stanje_za_obnovo(self, napredek: bool = False) -> dict:
         """Zavihki Spleta, odprta okna Safeer OS in predvajanje (lokalna datoteka, polozaj) - za novo razlicico in za
         ponovni zagon po sesutju ali zamrznitvi (varuh). napredek=True zapise tudi »Nadaljuj z ogledom«."""
-        predvajalnik = self.okno_predvajalnik is not None and self.okno_predvajalnik.get_visible()
+        okna = {ime: par[0] for ime, par in self.okna_razdelkov.items() if par[0].get_visible()}
+        if self.okno_predvajalnik is not None and self.okno_predvajalnik.get_visible():
+            okna["predvajalnik"] = self.okno_predvajalnik
         stanje = {"iz": RAZLICICA, "pid": os.getpid(),
                   "splet": nova_razlicica.zavihki([self._spletni, self._spletni_namizje]),
-                  "okna": [ime for ime, par in self.okna_razdelkov.items() if par[0].get_visible()]
-                  + (["predvajalnik"] if predvajalnik else [])}
+                  "okna": list(okna), "pomanjsana": [ime for ime, okno in okna.items() if _pomanjsano(okno)]}
         servis = self._medijski_predvajalnik
         if servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
             try:
@@ -4809,8 +4815,14 @@ class SafeerOS(Gtk.Application):
             try:
                 if ime == "predvajalnik":
                     self._odpri_predvajalnik()
+                    okno = self.okno_predvajalnik
                 elif ime in RAZDELKI_V_SVOJEM_OKNU and (ime != "sporocila" or sporocila_vklop.sporocila_vklopljena()):
                     self._odpri_okno_razdelka(ime)
+                    okno = self.okna_razdelkov[ime][0]
+                else:
+                    continue
+                if ime in (stanje.get("pomanjsana") or []):
+                    okno.minimize()             # sicer bi se po posodobitvi odprlo cez namizje in zakrilo zadetke lupe
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova okna:", ime, e, flush=True)
         for naslov in stanje.get("splet") or []:

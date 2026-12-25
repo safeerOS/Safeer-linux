@@ -406,7 +406,7 @@ class ShraniInObnovi(unittest.TestCase):
                                  stanje=stanje_predvajalnika, podatki=lambda: {"pozicija": 754.6, "trajanje": 5400})
         zavihek = {"pogled": SimpleNamespace(get_uri=lambda: "https://www.24ur.com/")}
         # Odprta okna Safeer OS (lupina v svojem procesu: obnova tudi po sesutju) - Zapiski odprti, Nastavitve skrite.
-        okna = {"zapiski": (SimpleNamespace(get_visible=lambda: True), None),
+        okna = {"zapiski": (SimpleNamespace(get_visible=lambda: True, get_surface=lambda: None), None),
                 "nastavitve": (SimpleNamespace(get_visible=lambda: False), None)}
         app = mock.Mock(_ponovni_zagon=False, _koncano=False, _nova_razlicica="0.4.86", _medijski_predvajalnik=servis,
                         _spletni=SimpleNamespace(zavihki=[zavihek]), _spletni_namizje=None, okna_razdelkov=okna,
@@ -421,14 +421,28 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertTrue(app._ponovni_zagon)
         app._koncaj.assert_called_once()
         app._shrani_medijski_napredek.assert_called_once()        # »Nadaljuj z ogledom« dobi zadnji polozaj
-        nova = mock.Mock()
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+        nova.okna_razdelkov["zapiski"][0].minimize.assert_not_called()
         nova._splet.assert_called_once_with("https://www.24ur.com/", True)
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
         args, kw = nova._predvajaj_neposredno.call_args
         self.assertEqual(args[0], self.film.as_uri())
         self.assertEqual((kw["zacetek"], kw["v_premoru"], kw["prikazi"], kw["vrsta"]), (754, True, False, "video"))
+
+    def test_pomanjsano_okno_ostane_pomanjsano(self):
+        """Zivo 25. 12. 2026: pomanjsana Sporocila so se po posodobitvi odprla cez namizje in zakrila zadetke lupe."""
+        app = self._app("premor")
+        pomanjsano = self.os_.Gdk.ToplevelState.MINIMIZED
+        app.okna_razdelkov["zapiski"] = (SimpleNamespace(
+            get_visible=lambda: True, get_surface=lambda: SimpleNamespace(get_state=lambda: pomanjsano)), None)
+        self.os_.SafeerOS._znova_v_novo(app)
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
+            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+        nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
+        nova.okna_razdelkov["zapiski"][0].minimize.assert_called_once_with()
 
     def test_izrecen_zagon_med_predvajanjem_nadaljuje(self):
         self.os_.SafeerOS._znova_v_novo(self._app("predvaja"))

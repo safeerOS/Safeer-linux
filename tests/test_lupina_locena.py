@@ -391,7 +391,7 @@ class Povezano(unittest.TestCase):
         # Prevzeta pred nitmi in ne gre naprej programom (core/okolje_procesa.PREVZETE).
         self.assertIn('okolje_procesa.prevzemi("SAFEER_OBNOVA")', s)
         self.assertIn('stanje.get("pid") != prejsnji', s)
-        self.assertIn('"okna": [ime for ime, par in self.okna_razdelkov.items() if par[0].get_visible()]', s)
+        self.assertIn('"okna": list(okna), "pomanjsana": ', s)
 
     def test_besedila_obvestila_v_vseh_jezikih(self):
         js = _beri("assets", "os", "besedila-namizja.js")
