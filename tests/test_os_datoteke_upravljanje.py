@@ -175,14 +175,13 @@ class TestSmeti(Osnova):
 
     def test_izprazni_mape_s_priklopom_ne_odpre(self):
         # V mapi, ki je sla v Smeti, je lahko priklopljen drug disk ali mapa (sshfs, mount --bind): vsebina ni v Smeteh.
-        from core import os_ciscenje
         self.v_smeteh("projekt/disk/dokument", "drugo/a")
         files = os.path.join(D._mapa_smeti(), "files")
         disk = os.path.join(files, "projekt", "disk")
         os.chmod(disk, 0o555)
         try:
             for priklopi in ({"/", os.path.realpath(disk)}, None):
-                with mock.patch.object(os_ciscenje, "_priklopi", return_value=priklopi):
+                with mock.patch.object(D, "_priklopi", return_value=priklopi):
                     r = D.izprazni_smeti()
                 self.assertTrue(os.path.exists(os.path.join(disk, "dokument")), priklopi)
                 self.assertEqual(os.stat(disk).st_mode & 0o777, 0o555)

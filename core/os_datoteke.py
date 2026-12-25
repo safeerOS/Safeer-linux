@@ -896,13 +896,26 @@ def obnovi_iz_smeti(id_: str) -> dict:
     return {"ok": True, "pot": cilj}
 
 
+def _priklopi(pot: str = "/proc/self/mountinfo") -> Optional[set]:
+    """Vse priklopne tocke (tudi mount --bind z istega diska, ki ga st_dev ne loci); None, ce jih ne moremo prebrati."""
+    try:
+        with open(pot, "rb") as d:
+            vrstice = d.read().split(b"\n")
+        return {os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), v.split(b" ")[4])) for v in vrstice if v}
+    except (OSError, IndexError):
+        return None
+
+
+def _pod(pot: str, priklopi: set) -> bool:
+    return any(pot == p or pot.startswith(p.rstrip("/") + "/") for p in priklopi)
+
+
 def _izbrisi_mapo(pot: str) -> bool:
     """Izbrise vse, kar se da: ena mapa brez pravic (npr. ostanek programa, zagnanega s sudo) ne zadrzi ostalih.
     Lastnim mapam, ki so le brez pravice pisanja (npr. ~/go/pkg/mod), jo prej vrnemo; tujim je ne moremo.
     Mapa, v kateri je kaj priklopljeno (sshfs, mount --bind), ostane cela (False): tista vsebina ni v Smeteh."""
-    from core import os_ciscenje        # ta modul uvozi nas: uvoz na vrhu bi bil krozen
-    priklopi = os_ciscenje._priklopi()
-    if not priklopi or any(os_ciscenje._pod(p, {os.path.realpath(pot)}) for p in priklopi):
+    priklopi = _priklopi()
+    if not priklopi or any(_pod(p, {os.path.realpath(pot)}) for p in priklopi):
         return False
     def odpri(mapa: str) -> None:
         with contextlib.suppress(OSError):

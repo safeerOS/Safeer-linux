@@ -10,13 +10,13 @@ import functools
 import hashlib
 import os
 import secrets
-import re
 import stat
 import threading
 import time
 from typing import Callable, Optional
 
 from core import os_datoteke
+from core.os_datoteke import _pod, _priklopi
 
 #: oznaka -> (mapa pod domaco, imena procesov, pri katerih je ne brisemo)
 SKUPINE = {
@@ -112,16 +112,6 @@ def _zaprta(pot: str) -> bool:
     return any(os.path.isdir(m) and not os.access(m, os.R_OK | os.X_OK) for m in (pot, os.path.dirname(pot)))
 
 
-def _priklopi(pot: str = "/proc/self/mountinfo") -> Optional[set]:
-    """Vse priklopne tocke (tudi mount --bind z istega diska, ki ga st_dev ne loci); None, ce jih ne moremo prebrati."""
-    try:
-        with open(pot, "rb") as d:
-            vrstice = d.read().split(b"\n")
-        return {os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]), v.split(b" ")[4])) for v in vrstice if v}
-    except (OSError, IndexError):
-        return None
-
-
 def _bajtov(st) -> int:
     return getattr(st, "st_blocks", 0) * 512 or st.st_size
 
@@ -167,10 +157,6 @@ def _enote(mapa: str, globina: int, naprava: int, priklopi: set, ustavi: Callabl
 
 def _meja(zdaj: float) -> float:
     return zdaj - DEJANSKO_UR * 3600
-
-
-def _pod(pot: str, priklopi: set) -> bool:
-    return any(pot == p or pot.startswith(p.rstrip("/") + "/") for p in priklopi)
 
 
 def _meri(oznaka: str, mapa: str, zdaj: float, priklopi: set, ustavi: Callable[[], bool] = _nikoli) -> tuple:

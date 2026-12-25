@@ -2,6 +2,7 @@
 
 ## Slovenščina
 - **Čiščenje:** v »O tem računalniku« Safeer pokaže, koliko zasedajo predpomnilniki programov, ki jih nisi uporabil več kot 68 ur, Smeti in prenosi, starejši od 90 dni. Predpomnilniki se trajno izbrišejo šele po tvoji potrditvi; programi, ki tečejo, ostanejo nedotaknjeni.
+- **Praznjenje Smeti:** mapa, ki je ni mogoče izbrisati, ne zadrži več ostalih. Okno pove, koliko je ostalo in zakaj. Mapa, v kateri je ob začetku praznjenja priklopljen drug disk, ostane cela.
 - **Podvojene datoteke:** poišče enake datoteke (od 1 MB) v tvojih mapah. Izbrane gredo v Smeti, en izvod vedno ostane.
 - **Obvestilo o prostoru:** osveži se vsako minuto in ne opozarja več, kadar je prostega vsaj 15 GB.
 - **Deljenje zaslona na starejši Intelovi grafiki:** temne barve na TV niso več zmečkane; sliko tam pretvori procesor.
@@ -12,6 +13,7 @@
 
 ## English
 - **Cleanup:** About this computer shows the size of program caches unused for more than 68 hours, the Trash and downloads older than 90 days. Caches are deleted permanently only after you confirm; caches of running programs are left alone.
+- **Emptying the Trash:** a folder that cannot be deleted no longer holds up the rest. The window says how much is left and why. A folder that has another drive mounted inside when emptying starts is left whole.
 - **Duplicate files:** finds identical files (1 MB and larger) in your folders. Selected ones go to the Trash, one copy always stays.
 - **Low space notice:** refreshes every minute and no longer warns when at least 15 GB is free.
 - **Screen sharing on older Intel graphics:** dark colours are no longer crushed on the TV; the picture is converted on the processor there.
