@@ -875,6 +875,10 @@ _GPU_ODPOVED = "odpoved"
 #: Ali scale_vaapi na (ffmpeg, naprava) da polni razpon (i965). TV ga bere kot omejenega, tudi z oznako v toku in z
 #: MediaFormat color-range (izmerjeno 24. 12. 2026), zato tak tok ne gre nikomur.
 _GPU_POLNI: Dict[str, bool] = {}
+#: Preizkus graficne je enkrat potekel (obremenjen racunalnik): se en poskus ob naslednji seji, nato velja do zagona.
+_GPU_POTEKEL: set = set()
+#: Preizkusa tecete zaporedno; klic, ki je cakal na preizkus, ki je potekel, svojega ne steje se enkrat.
+_GPU_ZAKLEP = threading.RLock()
 #: Pomanjsava na graficni (enaka v preizkusu in v seji): izmerjeno 10. 10. 2026 - glej ukaz_ffmpeg.
 SCALE_VAAPI = "scale_vaapi={sirina}:{visina}:format=nv12:mode=default"
 
@@ -919,6 +923,14 @@ def gpu_lestvica_mozna(ffmpeg: str, vaapi: Optional[str]) -> bool:
     if not ffmpeg or not vaapi or _GPU.get(_GPU_ODPOVED) or not gpu_vklopljena():
         return False
     kljuc = "%s|%s" % (ffmpeg, vaapi)
+    potekel = kljuc in _GPU_POTEKEL
+    with _GPU_ZAKLEP:
+        if kljuc not in _GPU and potekel != (kljuc in _GPU_POTEKEL):
+            return False
+        return _gpu_lestvica(kljuc, ffmpeg, vaapi)
+
+
+def _gpu_lestvica(kljuc: str, ffmpeg: str, vaapi: str) -> bool:
     if kljuc not in _GPU:
         try:
             r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-vaapi_device", vaapi,
@@ -930,7 +942,15 @@ def gpu_lestvica_mozna(ffmpeg: str, vaapi: Optional[str]) -> bool:
                                # (izmerjeno 11. 10. 2026: >6 GB v preizkusih z laznim ffmpeg).
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
                                stdin=subprocess.DEVNULL)
-            _GPU[kljuc] = r.returncode == 0 and not graficna_polni_razpon(ffmpeg, vaapi)
+            polni = r.returncode == 0 and graficna_polni_razpon(ffmpeg, vaapi)
+            if polni and kljuc not in _GPU_POLNI:
+                return False                 # preizkus razpona je potekel: izid se ni dokoncen
+            _GPU[kljuc] = r.returncode == 0 and not polni
+        except subprocess.TimeoutExpired:
+            if kljuc in _GPU_POTEKEL:
+                _GPU[kljuc] = False
+            _GPU_POTEKEL.add(kljuc)
+            return False
         except Exception:  # noqa: BLE001 - brez preizkusa ostane pomanjsava na procesorju
             _GPU[kljuc] = False
     return _GPU[kljuc]
@@ -943,6 +963,11 @@ def graficna_polni_razpon(ffmpeg: str, vaapi: str) -> bool:
     if kljuc not in _GPU_POLNI:
         try:
             _GPU_POLNI[kljuc] = _gpu_polni_razpon(ffmpeg, vaapi)
+        except subprocess.TimeoutExpired:
+            if ("razpon", kljuc) not in _GPU_POTEKEL:
+                _GPU_POTEKEL.add(("razpon", kljuc))      # svoj poskus, neodvisen od preizkusa lestvice
+                return True
+            _GPU_POLNI[kljuc] = True
         except Exception:  # noqa: BLE001 - rok ali zagon ffmpeg
             _GPU_POLNI[kljuc] = True
     return _GPU_POLNI[kljuc]

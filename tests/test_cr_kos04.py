@@ -124,4 +124,4 @@ def test_qml_izbira_naprave_ime_kot_golo_besedilo():
     qml = _beri("qml/IzbiraNaprave.qml")
     assert "Text { text: izbira.displayText; textFormat: Text.PlainText;" in qml
     assert "contentItem: Text { text: modelData.ime; textFormat: Text.PlainText;" in qml
-    assert len(re.findall(r"\bText \{ text: (?!\"▾\")", qml)) == qml.count("textFormat: Text.PlainText")
+    assert len(re.findall(r"\bText \{", qml)) == qml.count("textFormat: Text.PlainText")

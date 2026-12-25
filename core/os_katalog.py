@@ -1691,7 +1691,7 @@ class Katalog:
         stanje = d.get("stanje")
         cas, trajanje = _sekunde(d.get("cas")), _sekunde(d.get("trajanje"))
         if cas is not None:
-            yt["pozicija"], yt["trajanje"] = cas, trajanje or 0
+            yt["pozicija"], yt["trajanje"] = yt.get("caka_skok", cas), trajanje or 0     # cakajoci premik ostane viden
             self.nazadnje.pozicija(str(yt.get("id") or ""), cas)     # »Nadaljuj« seznama na Domov
         zivo = d.get("zivo") is True and not yt.get("zivo")
         if stanje == 1 and (not yt["igra"] or zivo):
@@ -1700,6 +1700,9 @@ class Katalog:
                 self.police.stej(yt["kljuc"])
             yt["igra"] = True
             yt["zivo"] = yt.get("zivo") or d.get("zivo") is True
+            cilj = yt.pop("caka_skok", None)
+            if cilj is not None and not yt["zivo"]:
+                self._youtube_ukaz("seekTo", min(cilj, float(yt.get("trajanje") or cilj)))       # premik, izbran med nalaganjem
             if yt.pop("caka", "") == "pauseVideo":
                 # Premor, pritisnjen med nalaganjem: predvajalnik je zdaj pripravljen, ukaz se izvede.
                 self._youtube_ukaz("pauseVideo")
@@ -1722,7 +1725,8 @@ class Katalog:
         predvaja = yt["igra"] or (not yt["ze_igral"] and yt.get("caka") != "pauseVideo")
         return {"stanje": "predvaja" if predvaja else "premor", "naslov": yt.get("naslov") or "",
                 "izvajalec": yt.get("izvajalec") or "", "slika": yt.get("slika") or "", "izvor": "YouTube", "vrsta": "medij",
-                "pozicija": yt.get("pozicija") or 0, "trajanje": 0 if yt.get("zivo") else yt.get("trajanje") or 0}
+                "pozicija": yt.get("pozicija") or 0, "trajanje": 0 if yt.get("zivo") else yt.get("trajanje") or 0,
+                "nalaga": not yt["igra"] and not yt["ze_igral"]}
 
     def yt_odlozi(self, ukaz: str) -> bool:
         """Premor ali nadaljevanje, preden skladba prvic zaigra (stran se se nalaga in ukaza ne bi sprejela): zadnji
@@ -1732,6 +1736,14 @@ class Katalog:
             return False
         yt["caka"] = ukaz
         self.dogodek("mediaYt", {"id": yt["id"], "igra": ukaz == "playVideo"})
+        return True
+
+    def yt_odlozi_skok(self, sekunde: float) -> bool:
+        """Premik, preden skladba prvic zaigra: pocaka na pripravljen predvajalnik, zadnji velja. False: ze igra."""
+        yt = self._yt
+        if yt is None or yt["igra"] or yt["ze_igral"]:
+            return False
+        yt["caka_skok"] = yt["pozicija"] = sekunde
         return True
 
     def yt_skok(self, sekunde: float) -> None:
@@ -1922,10 +1934,11 @@ class Katalog:
             # Skladba s seznama predvajanja: vgradni predvajalnik YouTuba v lahkem medijskem pogledu.
             ident = str(item.get("id") or ident)
             naslov = naslov_za_predvajalnik(item)
-            url = naslov_vgradnje(item["youtube"], self._vzemi_nadaljevanje(ident, item))
+            zacetek = self._vzemi_nadaljevanje(ident, item)
+            url = naslov_vgradnje(item["youtube"], zacetek)
             # Naslov, izvajalec in slika: za pripomocek »Predvaja se« na namizju in sistem (MPRIS), ki ne poznata strani.
             moj_yt = self._yt = {"id": ident, "igra": False, "ze_igral": False, "kljuc": kljuc, "posnetek": str(item["youtube"]),
-                                 "ime": naslov, "stran": False,
+                                 "ime": naslov, "stran": False, "pozicija": zacetek or 0,
                                  "naslov": str(item.get("naslov") or "")[:300], "izvajalec": str(item.get("izvajalec") or "")[:200],
                                  "slika": str(item.get("slika") or "")[:2048]}
             if not url or not self._v_glavni_pocakaj(lambda: self._zahteva_velja(moja) and self._youtube(url, naslov)):

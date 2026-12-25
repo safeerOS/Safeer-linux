@@ -31,7 +31,7 @@ Item {
     Keys.onBackPressed: zapri()
     Accessible.role: Accessible.Dialog
     Accessible.name: koren.t("prilagodi").replace(" …", "")
-    function nastavi(sprememba) { koren.klic("nastaviVidezNamizja", [sprememba], function (v) { koren.uporabiVidez(v) }) }
+    function nastavi(sprememba) { koren.klic("nastaviVidezNamizja", [sprememba], function (v) { koren.uporabiVidez(v) }, function () { koren.obvesti(koren.t("niUspelo")) }) }
     // Videz sistema (safeer-cinnamon): po spremembi preberemo videz znova (paleta, kontrast, velikost besedila).
     function sistem(kaj, vrednost) {
         koren.klic("videzCinnamonNastavi", [kaj, vrednost], function () { koren.klic("videzNamizja", [], function (v) { koren.uporabiVidez(v) }) })
@@ -57,8 +57,8 @@ Item {
         Column {
             id: vsebina
             width: okvir.width - 48; spacing: 16
-            Text { text: koren.t("prilagodi").replace(" …", ""); color: koren.paleta.besedilo; font.pixelSize: koren.px(20); font.bold: true }
-            Text { text: koren.t("ozadje"); color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
+            Text { textFormat: Text.PlainText; text: koren.t("prilagodi").replace(" …", ""); color: koren.paleta.besedilo; font.pixelSize: koren.px(20); font.bold: true }
+            Text { textFormat: Text.PlainText; text: koren.t("ozadje"); color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
             Flow {
                 width: parent.width; spacing: 12
                 Repeater {
@@ -82,7 +82,7 @@ Item {
                             MouseArea { id: mo; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: prilagodi.nastavi({ ozadje: modelData.kljuc }) }
                         }
-                        Text { anchors.top: slicica.bottom; anchors.topMargin: 6; width: 152; elide: Text.ElideRight
+                        Text { textFormat: Text.PlainText; anchors.top: slicica.bottom; anchors.topMargin: 6; width: 152; elide: Text.ElideRight
                                horizontalAlignment: Text.AlignHCenter; text: modelData.ime; font.pixelSize: koren.px(12)
                                color: parent.izbrano ? koren.paleta.poudarek : koren.paleta.besedilo }
                     }
@@ -98,17 +98,17 @@ Item {
                         Keys.onReturnPressed: izbiraSlike.open()
                         Keys.onEnterPressed: izbiraSlike.open()
                         Keys.onSpacePressed: izbiraSlike.open()
-                        Text { anchors.centerIn: parent; text: "+"; color: koren.paleta.besedilo; font.pixelSize: koren.px(30) }
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "+"; color: koren.paleta.besedilo; font.pixelSize: koren.px(30) }
                         MouseArea { id: ml; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: izbiraSlike.open() }
                     }
-                    Text { y: 92; width: 152; horizontalAlignment: Text.AlignHCenter; text: koren.t("lastnaSlika")
+                    Text { textFormat: Text.PlainText; y: 92; width: 152; horizontalAlignment: Text.AlignHCenter; text: koren.t("lastnaSlika")
                            color: koren.paleta.besedilo; font.pixelSize: koren.px(12) }
                 }
             }
             Row {
                 spacing: 14; width: parent.width
-                Text { text: koren.t("zameglitevNapis"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); width: 170; anchors.verticalCenter: parent.verticalCenter }
+                Text { textFormat: Text.PlainText; text: koren.t("zameglitevNapis"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); width: 170; anchors.verticalCenter: parent.verticalCenter }
                 Slider { id: dZam; width: parent.width - 190; from: 0; to: 1; value: koren.zameglitev
                          Accessible.name: koren.t("zameglitevNapis")
                          onMoved: { koren.zameglitev = value; if (!pressed) shraniTipke.restart() }
@@ -116,19 +116,19 @@ Item {
             }
             Row {
                 spacing: 14; width: parent.width
-                Text { text: koren.t("prosojnostNapis"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); width: 170; anchors.verticalCenter: parent.verticalCenter }
+                Text { textFormat: Text.PlainText; text: koren.t("prosojnostNapis"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); width: 170; anchors.verticalCenter: parent.verticalCenter }
                 Slider { id: dPro; width: parent.width - 190; from: 0.2; to: 0.9; value: koren.prosojnost
                          Accessible.name: koren.t("prosojnostNapis")
                          onMoved: { koren.prosojnost = value; if (!pressed) shraniTipke.restart() }
                          onPressedChanged: if (!pressed) prilagodi.nastavi({ prosojnost: value }) }
             }
-            Text { width: parent.width; wrapMode: Text.WordWrap; text: koren.t("temaOpis"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; text: koren.t("temaOpis"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
             // Kot meni plosc na delovni povrsini (Linux): velikost besedila in manj prosojnosti za ves sistem (safeer-cinnamon),
             // iskanje po spletu v privzetem brskalniku in sistemske nastavitve namizja (en klik stran - lastnik, 12. 10. 2026).
             Flow {
                 visible: koren.platforma === "linux" && !!koren.videz.cinnamon
                 width: parent.width; spacing: 8
-                Text { text: koren.t("velikostBesedila"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); height: koren.px(30); verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
+                Text { textFormat: Text.PlainText; text: koren.t("velikostBesedila"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); height: koren.px(30); verticalAlignment: Text.AlignVCenter; rightPadding: 6 }
                 Repeater {
                     model: [100, 125, 150, 175, 200]
                     delegate: Gumb {
@@ -159,7 +159,7 @@ Item {
                        Accessible.role: Accessible.CheckBox; Accessible.checked: koren.videz.sporocila !== false
                        onKlik: prilagodi.nastavi({ sporocila: koren.videz.sporocila === false }) }
             }
-            Text { visible: koren.platforma === "linux"; text: koren.t("sistemNaslov"); color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
+            Text { textFormat: Text.PlainText; visible: koren.platforma === "linux"; text: koren.t("sistemNaslov"); color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
             Flow {
                 visible: koren.platforma === "linux"
                 width: parent.width; spacing: 8

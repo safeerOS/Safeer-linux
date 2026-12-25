@@ -10,11 +10,14 @@ Okno {
     width: Math.min(440, parent ? parent.width - 24 : 440)
     property var l: ({})
     readonly property var vrsteZnane: ["mapa", "slika", "video", "zvok", "dokument", "arhiv", "splet", "program"]
+    property int zahteva: 0      // pozen odgovor za prejsnjo datoteko ne sme zamenjati novejsega
     function pokazi(pot) {
+        var st = ++zahteva
         koren.klic("lastnostiDatoteke", [pot], function (r) {
+            if (st !== zahteva) return
             if (!r || !r.ok) { koren.obvesti(koren.t("niUspelo")); return }
             okno.l = r; okno.open(); zapri.forceActiveFocus()
-        }, function () { koren.obvesti(koren.t("niUspelo")) })
+        }, function () { if (st === zahteva) koren.obvesti(koren.t("niUspelo")) })
     }
     function vrstice() {
         var l = okno.l, v = []
@@ -34,7 +37,7 @@ Okno {
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 8
-        Text { text: koren.t("lastnosti"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
+        Text { textFormat: Text.PlainText; text: koren.t("lastnosti"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
         Text { objectName: "lastnostiIme"; text: okno.l.ime || ""; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
                color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
         GridLayout {

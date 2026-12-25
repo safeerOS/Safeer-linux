@@ -12,6 +12,26 @@ class Pomnilnik(unittest.TestCase):
         self.assertTrue(pomnilnik.omeji_arene(2))
         self.assertTrue(pomnilnik.obrezuj() in (True, False))
 
+    def test_po_zagonu_ciscenje_ne_bere_vec_zacetnih_predmetov(self):
+        """25. 12. 2026: polno ciscenje se dotakne vsakega predmeta; ce so strani izrinjene, jih bere z diska in namizje
+        obstane. Predmeti od zagona (moduli, Qt) zivijo do konca - ciscenje jih ne pregleduje vec (izmerjeno 1155 -> 20
+        branj z diska)."""
+        import subprocess
+        import sys
+        koda = ("import gc, json, http.server\n"
+                "from core import pomnilnik\n"
+                "pomnilnik.obrezuj_po_zagonu()\n"
+                "a = []; a.append(a); del a\n"          # nove krozne smeti se se vedno poberejo
+                "print(gc.get_freeze_count() > 1000, len(gc.get_objects()) < 500, gc.collect() >= 1)\n")
+        r = subprocess.run([sys.executable, "-c", koda], capture_output=True, text=True, timeout=30,
+                           cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.assertEqual(r.stdout.split(), ["True"] * 3, r.stderr)
+
+    def test_lupina_po_zagonu_uporabi_zamrznjene_predmete(self):
+        pot = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core", "lupina_proces.py")
+        with open(pot, encoding="utf-8") as f:
+            self.assertIn("singleShot(5000, pomnilnik.obrezuj_po_zagonu)", f.read())
+
     def test_periodicno_samo_po_delu(self):
         """Periodicno obrezovanje (90 s) samo, ce je proces od zadnjega zrasel za prag (19. 10. 2026: v mirovanju je
         stalo do 21 ms glavne niti na klic, ko ni bilo nic vrniti)."""

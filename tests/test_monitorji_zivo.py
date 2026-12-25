@@ -65,7 +65,7 @@ finally:
 @unittest.skipUnless(all(shutil.which(p) for p in POTREBNO), "brez Xvfb, xrandr, xwininfo ali dbus-run-session")
 class PriklopMonitorja(unittest.TestCase):
     def test_namizje_sledi_primarnemu_monitorju(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             import wayland_okolje
             okolje = wayland_okolje.cisto_okolje()
             okolje.update({"XDG_CONFIG_HOME": os.path.join(d, "c"), "XDG_CACHE_HOME": os.path.join(d, "k"),

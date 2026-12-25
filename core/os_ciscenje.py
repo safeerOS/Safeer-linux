@@ -16,7 +16,7 @@ import time
 from typing import Callable, Optional
 
 from core import os_datoteke
-from core.os_datoteke import _pod, _priklopi
+from core.os_datoteke import _bajtov, _pod, _priklopi
 
 #: oznaka -> (mapa pod domaco, imena procesov, pri katerih je ne brisemo)
 SKUPINE = {
@@ -103,17 +103,13 @@ def _vnosi(pot: str, naprava: int, priklopi: set, ustavi: Callable[[], bool] = _
                         luknje.append(v.path)
         except OSError:
             luknje.append(mapa)
-    luknje += vrsta         # rok ali preklic: teh map nismo prebrali
+    luknje += vrsta[:1]     # rok ali preklic: vsega nismo prebrali; ena luknja dovolj pove, tisoce bi dolgo preverjali
     return izid
 
 
 def _zaprta(pot: str) -> bool:
     """Ali smo pri `pot` obstali zaradi pravic (mapa ali njena nadrejena ni berljiva), ne zaradi priklopa ali izbrisa."""
     return any(os.path.isdir(m) and not os.access(m, os.R_OK | os.X_OK) for m in (pot, os.path.dirname(pot)))
-
-
-def _bajtov(st) -> int:
-    return getattr(st, "st_blocks", 0) * 512 or st.st_size
 
 
 def _uporaba(st) -> float:
@@ -137,6 +133,7 @@ def _enote(mapa: str, globina: int, naprava: int, priklopi: set, ustavi: Callabl
             return
         pot = os.path.join(mapa, ime)
         if pot in priklopi:
+            nevidno.append(pot)
             continue
         if os.path.isdir(pot) and not os.path.islink(pot):
             try:
@@ -160,14 +157,14 @@ def _meja(zdaj: float) -> float:
 
 
 def _meri(oznaka: str, mapa: str, zdaj: float, priklopi: set, ustavi: Callable[[], bool] = _nikoli) -> tuple:
-    """(neuporabljeni kosi, njihova velikost, velikost vsega, ali za del nimamo pravic). Kos je neuporabljen, ce NICESAR
+    """(neuporabljeni kosi, njihova velikost, velikost vsega, ali za del nimamo pravic, ali je del priklopljen). Kos je neuporabljen, ce NICESAR
     v njem ni nihce bral ali spremenil DEJANSKO_UR. `priklopi`: seznam, prebran pred preverbo mape. Z `ustavi` je izid samo za prikaz."""
     meja = _meja(zdaj)
     try:        # disk, ki ne belezi uporabe: ne vemo, torej ne brisemo
         belezi = not os.statvfs(mapa).f_flag & getattr(os, "ST_NOATIME", 1024)
         naprava = os.stat(mapa).st_dev
     except (OSError, AttributeError):
-        return [], 0, 0, False
+        return [], 0, 0, False, False
     globina, stari, skupaj, luknje, nevidno = CEL_VNOS.get(oznaka, 0), [], 0, [], []
     for enota in _enote(mapa, globina, naprava, priklopi, ustavi, luknje, nevidno):
         skupaj += sum(_bajtov(st) for _p, st in enota)
@@ -186,7 +183,7 @@ def _meri(oznaka: str, mapa: str, zdaj: float, priklopi: set, ustavi: Callable[[
     nasi = [enota for enota in stari if all(sme(os.path.dirname(p)) for p, _st in enota)
             and (not globina or sme(nad(enota[0][0])))]
     zaprto = len(nasi) < len(stari) or any(_zaprta(p) for p in nevidno if p not in priklopi)
-    return nasi, sum(_bajtov(st) for enota in nasi for _p, st in enota), skupaj, zaprto
+    return nasi, sum(_bajtov(st) for enota in nasi for _p, st in enota), skupaj, zaprto, any(p in priklopi for p in nevidno)
 
 
 def _odpri_mape(zacetek: int, deli: list) -> list:
@@ -299,6 +296,18 @@ def _mapa_skupine(oznaka: str, dom: str, priklopi: Optional[set]) -> str:
     return pot if os.path.isdir(pot) and os.path.realpath(pot) == pot else ""
 
 
+def _ovira(oznaka: str, dom: str, priklopi: set) -> tuple:
+    """Zakaj mape skupine ni mogoce cistiti: (priklopljena mapa, "") ali ("", zaprta mapa) na poti do nje."""
+    deli = SKUPINE[oznaka][0].split("/")
+    for i in range(len(deli)):
+        pot = os.path.join(dom, *deli[:i + 1])
+        if pot in priklopi:
+            return pot, ""
+        if i + 1 < len(deli) and os.path.isdir(pot) and not os.access(pot, os.X_OK):
+            return "", pot
+    return "", ""
+
+
 def _tece(oznaka: str, procesi: Optional[set]) -> bool:
     imena = SKUPINE[oznaka][1]
     return bool(imena) and (procesi is None or any(i in procesi for i in imena))
@@ -326,41 +335,55 @@ def pregled(dom: Optional[str] = None, procesi: Callable[[], Optional[set]] = te
     """Kaj se da pocistiti (samo branje); po `rok` sekundah vrne, kar je nasel (popolno = False)."""
     dom, teko, konec = _dom(dom), procesi(), time.monotonic() + rok
     ustavi = lambda: time.monotonic() > konec  # noqa: E731
-    skupine, zaprto = [], []
+    skupine, zaprto, priklopljeno = [], [], []
+
+    def dodaj(seznam: list, oznaka: str, pot: str) -> None:       # ~/.cache je skupna vec skupinam: povemo jo enkrat
+        cela = pot == os.path.join(dom, SKUPINE[oznaka][0])
+        vnos = {"id": oznaka, "ime": IMENA.get(oznaka, "")} if cela else {"id": "", "ime": "~/" + os.path.relpath(pot, dom)}
+        if vnos not in seznam:
+            seznam.append(vnos)
     for oznaka in SKUPINE:
         priklopi = _priklopi()
         mapa = _mapa_skupine(oznaka, dom, priklopi)
-        _stari, velikost, skupaj, brez_pravic = _meri(oznaka, mapa, time.time(), priklopi, ustavi) if mapa else ([], 0, 0, False)
-        if brez_pravic:
-            zaprto.append({"id": oznaka, "ime": IMENA.get(oznaka, "")})
+        velikost = skupaj = 0
+        priklop, zaprta = ("", "") if mapa or not priklopi else _ovira(oznaka, dom, priklopi)
+        if mapa:
+            _stari, velikost, skupaj, brez_pravic, del_priklopa = _meri(oznaka, mapa, time.time(), priklopi, ustavi)
+            priklop, zaprta = del_priklopa and mapa, brez_pravic and mapa
+        if priklop:
+            dodaj(priklopljeno, oznaka, priklop)
+        if zaprta:
+            dodaj(zaprto, oznaka, zaprta)
         if velikost >= 1024 * 1024:
             skupine.append({"id": oznaka, "ime": IMENA.get(oznaka, ""), "velikost": velikost, "skupaj": skupaj, "tece": _tece(oznaka, teko)})
     skupine.sort(key=lambda s: -s["velikost"])
     smeti = os.path.join(os_datoteke._mapa_smeti(), "files")
     velikost_smeti = _velikost(smeti, ustavi)
     return {"ok": True, "popolno": not ustavi() and bool(_priklopi()), "skupine": skupine, "smeti": velikost_smeti,
-            "zaprto": zaprto, "prenosi": _stari_prenosi(dom, time.time()), "lahko": not os.path.exists("/.flatpak-info"),
+            "zaprto": zaprto, "priklopljeno": priklopljeno, "prenosi": _stari_prenosi(dom, time.time()), "lahko": not os.path.exists("/.flatpak-info"),
             "ur": DEJANSKO_UR}
 
 
 def pocisti(oznake, dom: Optional[str] = None, procesi: Callable[[], Optional[set]] = tekoci_procesi) -> dict:
     """TRAJNO izbrise neuporabljeno iz izbranih predpomnilnikov. Klicatelj mora prej dobiti potrditev v sistemskem oknu.
-    `ostalo`: del neuporabljenega je ostal (program tece, medtem spremenjeno ali brez pravic)."""
+    `ostalo`: del neuporabljenega je ostal (program tece, medtem spremenjeno ali brez pravic); `ostaloBajtov`: koliko
+    (kar je ostalo zaradi pravic, ni bilo obljubljeno in ne steje)."""
     if os.path.exists("/.flatpak-info"):      # v peskovniku ne vidimo tekocih programov gostitelja
-        return {"ok": False, "napaka": "peskovnik", "sproscenih": 0, "preskoceno": list(oznake), "ostalo": True}
+        return {"ok": False, "napaka": "peskovnik", "sproscenih": 0, "preskoceno": list(oznake), "ostalo": True, "ostaloBajtov": 0}
     dom, teko = _dom(dom), procesi()
-    sproscenih, preskoceno, ostalo = 0, [], False
+    sproscenih, ostalo_bajtov, preskoceno, ostalo = 0, 0, [], False
     for oznaka in oznake:
         priklopi = _priklopi()
         mapa = _mapa_skupine(oznaka, dom, priklopi) if oznaka in SKUPINE else ""
-        if not mapa or _tece(oznaka, teko):
+        if not mapa:
             preskoceno.append(oznaka)
             continue
         # shortcut: trde povezave (uv) lahko pokazejo vec, kot se v resnici sprosti; natancno bi stel nlink.
         zdaj = time.time()
-        stari, _velikost_starih, _skupaj, brez_pravic = _meri(oznaka, mapa, zdaj, priklopi)
+        stari, velikost, _skupaj, brez_pravic, _priklopljeno = _meri(oznaka, mapa, zdaj, priklopi)
         ostalo = ostalo or brez_pravic
-        if _tece(oznaka, procesi()):        # pregled velikega predpomnilnika traja: program se je lahko vmes zagnal
+        ostalo_bajtov += velikost
+        if _tece(oznaka, teko) or _tece(oznaka, procesi()):     # pregled velikega predpomnilnika traja: program se je lahko vmes zagnal
             preskoceno.append(oznaka)
             continue
         try:
@@ -378,10 +401,13 @@ def pocisti(oznake, dom: Optional[str] = None, procesi: Callable[[], Optional[se
                     naslednja = time.monotonic() + PREVERI_PROGRAM_S
                 izbrisano = _izbrisi_enoto(mapa, mape[-1], enota, _meja(zdaj), CEL_VNOS.get(oznaka, 0))
                 sproscenih += izbrisano
-                ostalo = ostalo or izbrisano < sum(_bajtov(st) for _p, st in enota)
+                ostalo_bajtov -= izbrisano
+                ostalo = (ostalo or izbrisano < sum(_bajtov(st) for _p, st in enota)
+                          or any(not _bajtov(st) and os.path.lexists(p) for p, st in enota))      # prazna datoteka ne sprosti nic
         finally:
             _zapri(mape)
-    return {"ok": not preskoceno, "sproscenih": sproscenih, "preskoceno": preskoceno, "ostalo": ostalo or bool(preskoceno)}
+    return {"ok": not preskoceno, "sproscenih": sproscenih, "preskoceno": preskoceno, "ostalo": ostalo or bool(preskoceno),
+            "ostaloBajtov": ostalo_bajtov}
 
 
 # ---------------------------------------------------------------------- podvojene datoteke

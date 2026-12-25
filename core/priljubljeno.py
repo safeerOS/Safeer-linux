@@ -72,8 +72,8 @@ def _prazno() -> dict:
 
 
 def _cista_pot(pot: Any) -> str:
-    p = str(pot or "").strip()
-    if not p or "\0" in p:
+    p = str(pot or "")           # brez strip(): presledek na koncu je del imena datoteke
+    if not p.strip() or "\0" in p:
         return ""
     p = os.path.expanduser(p)
     return os.path.normpath(p) if os.path.isabs(p) and len(p) <= NAJDALJSA_POT else ""
@@ -117,6 +117,17 @@ def _preveri(podatki: Any) -> dict:
         z["nastavitve"] = {k: v for k, v in nas.items() if k in NASTAVITVE and v in NASTAVITVE[k]}
     z["preseljeno"] = bool(podatki.get("preseljeno"))
     return z
+
+
+def _na_disku(pot: str) -> bool:
+    """False samo, ce poti res ni; napaka diska, odvzete pravice in povezava s ciljem na odklopljenem disku niso izbris."""
+    try:
+        os.lstat(pot)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass
+    return True
 
 
 class Priljubljeno:
@@ -166,7 +177,8 @@ class Priljubljeno:
                     except OSError:
                         pass
 
-    def _beri(self) -> dict:
+    def _beri(self, za_spremembo: bool = False) -> dict:
+        """za_spremembo: neberljiv zapis (napaka diska, dovoljenja) vrze OSError - prazen bi ga ob pisanju prepisal."""
         try:
             with open(self.pot, encoding="utf-8") as f:
                 return _preveri(json.load(f))
@@ -179,19 +191,23 @@ class Priljubljeno:
             except OSError:
                 pass
             return _prazno()
-        except OSError:
+        except FileNotFoundError:
             return _prazno()
+        except OSError:
+            if za_spremembo:
+                raise
+            return dict(_prazno(), neberljivo=True)
 
     def _pisi(self, z: dict) -> None:
         from core import shramba_json
         # 0600: poti priljubljenih datotek so zasebne (drug uporabnik racunalnika jih ne bere).
         with shramba_json.atomsko_odpri(self.pot, sinhrono=True) as f:
-            json.dump(z, f, ensure_ascii=False, indent=1)
+            json.dump(z, f, indent=1)       # ASCII: ime datoteke, ki ni UTF-8, se sicer ne da zapisati
 
     def _spremeni(self, kaj: Callable[[dict], bool]) -> dict:
         """kaj(zapis) spremeni zapis in vrne, ali se je kaj spremenilo; shrani in sporoci samo takrat."""
         with self._zaklenjeno():
-            z = self._beri()
+            z = self._beri(za_spremembo=True)
             spremenjeno = bool(kaj(z))
             if spremenjeno:
                 self._pisi(z)
@@ -244,7 +260,7 @@ class Priljubljeno:
         """Vidnim zapise cas, ko so bile nazadnje na poti; skrite, ki jih ni vec kot POZABI_PO in niso v Smeteh, pozabi."""
         zdaj, sprememba, stare = self.cas(), False, []
         for x in z["datoteke"]:
-            if os.path.exists(x["pot"]):
+            if _na_disku(x["pot"]):
                 if zdaj - x.get("videno", 0) > VIDENO_OSVEZI:
                     x["videno"], sprememba = zdaj, True
             elif zdaj - x.get("videno", 0) > POZABI_PO:
@@ -276,7 +292,7 @@ class Priljubljeno:
         if z is None:
             with self._zaklenjeno():
                 z = self._beri()
-                if self._pospravi(z):
+                if not z.get("neberljivo") and self._pospravi(z):
                     self._pisi(z)
         datoteke = []
         for d in z["datoteke"]:
@@ -484,6 +500,7 @@ class Priljubljeno:
                     cisti.append((a, b))
         if not cisti:
             return self.stanje()
+        cisti.sort(key=lambda par: -len(par[0]))      # podmapa pred mapo: velja najbolj natancen par
 
         def kaj(z):
             sprememba = False

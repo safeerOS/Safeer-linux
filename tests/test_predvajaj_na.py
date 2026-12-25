@@ -169,9 +169,11 @@ class NamizjeQmlStaticno(unittest.TestCase):
         self.assertIn('koren.klic("predvajalnikUkaz", v === undefined ? [u] : [u, v]', self.q)
         # Linux: spremembe in napredek pridejo z dogodkom »predvajalnik«, branje na 30 s je varovalka (19. 10. 2026:
         # prej vsake 3 s - polovica bujenj lupine v mirovanju). Drugje branje kot prej.
-        self.assertIn('Timer { interval: koren.platforma === "linux" ? 30000 : koren.medij.stanje === "predvaja" ? 1000 : 3000',
+        # Spotify polozaja ne javlja z dogodki: med njegovim predvajanjem velja 1 s tudi na Linuxu (25. 12. 2026).
+        self.assertIn('Timer { interval: koren.platforma === "linux" && !(koren.medij.spotify && koren.medij.stanje === "predvaja") '
+                      '? 30000 : koren.medij.stanje === "predvaja" ? 1000 : 3000',
                       self.q)
-        self.assertIn('if (vrsta === "predvajalnik" && p) koren.medij = p', self.q)
+        self.assertIn('if (vrsta === "predvajalnik" && p) koren.prejmiMedij(++koren.medijKlic, p)', self.q)
         self.assertIn('text: koren.medijIgra ? koren.medij.naslov : koren.t("niPredvajanja")', self.q)
 
     def test_tri_tipke_z_imeni(self):

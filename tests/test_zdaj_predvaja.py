@@ -42,11 +42,12 @@ class PodatkiKataloga(unittest.TestCase):
         p = k.yt_podatki()
         self.assertEqual(p, {"stanje": "predvaja", "naslov": "Pesem", "izvajalec": "Pevka",
                              "slika": "https://i.ytimg.com/vi/59o4m222aVw/hqdefault.jpg", "izvor": "YouTube", "vrsta": "medij",
-                             "pozicija": 0, "trajanje": 0})
+                             "pozicija": 0, "trajanje": 0, "nalaga": True})
         k.yt_sporocilo(json.dumps({"v": "59o4m222aVw", "stanje": 1}))
         self.assertEqual(k.yt_podatki()["stanje"], "predvaja")
+        self.assertFalse(k.yt_podatki()["nalaga"])
         k.yt_sporocilo(json.dumps({"v": "59o4m222aVw", "stanje": 2}))
-        self.assertEqual(k.yt_podatki()["stanje"], "premor")
+        self.assertEqual((k.yt_podatki()["stanje"], k.yt_podatki()["nalaga"]), ("premor", False))
         k.yt_sporocilo(json.dumps({"v": "59o4m222aVw", "stanje": 1}))
         self.assertEqual(k.yt_podatki()["stanje"], "predvaja")
         k.yt_zaprt()

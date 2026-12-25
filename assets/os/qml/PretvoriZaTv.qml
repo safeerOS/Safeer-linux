@@ -22,11 +22,12 @@ Okno {
     // Okno je eno za vse pretvorbe (Datoteke.qml): odgovor prejsnje pretvorbe ali odgovor po zaprtju ne sme spremeniti
     // nove (id_, nacin mapa) ne znova zagnati casovnika. Vsak klic si zapomni rod; zacni in zaprtje ga povecata.
     property int rod: 0
+    property int napak: 0         // kot v ShraniNaNapravo.qml: okno obupa sele po tretjem vprasanju brez odgovora
     signal spremenjeno()
     // poti: vec izbranih videov in map v Datotekah (ena skupina, naprave si delo razdelijo).
     function zacni(e, jeMapa, poti) {
         mapa = !!jeMapa; id_ = ""; izbira = false; vprasanje = ""; naprave = ""
-        rod += 1; var g = rod
+        rod += 1; napak = 0; var g = rod
         naslov = mapa ? koren.t("prvSkNaslov") : koren.t("pretvori").replace(/\s…$/, "")
         besedilo = koren.t("prvIscem", { ime: e.ime })
         open(); zapri.forceActiveFocus()
@@ -104,17 +105,17 @@ Okno {
             var g = okno.rod
             koren.klic(okno.mapa ? "pretvorbaSkupina" : "pretvorbaStanje", [okno.id_], function (r) {
                 if (g !== okno.rod) return
-                if (r && r.ok) okno.pokazi(r); else okno.napaka(r)
-            }, function () { if (g === okno.rod) okno.napaka(null) })
+                if (r && r.ok) { okno.napak = 0; okno.pokazi(r) } else okno.napaka(r)
+            }, function () { if (g !== okno.rod) return; if (++okno.napak < 3) casovnik.restart(); else okno.napaka(null) })
         }
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 10
-        Text { text: okno.naslov; color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        Text { objectName: "prvBesedilo"; text: okno.besedilo; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); Layout.fillWidth: true; wrapMode: Text.WordWrap
+        Text { textFormat: Text.PlainText; text: okno.naslov; color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Text { textFormat: Text.PlainText; objectName: "prvBesedilo"; text: okno.besedilo; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); Layout.fillWidth: true; wrapMode: Text.WordWrap
                Accessible.role: Accessible.StaticText; Accessible.name: text }
-        Text { visible: okno.naprave !== ""; text: okno.naprave; color: koren.paleta.medlo; font.pixelSize: koren.px(12); Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        Text { visible: okno.vprasanje !== ""; text: okno.vprasanje; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true
+        Text { textFormat: Text.PlainText; visible: okno.naprave !== ""; text: okno.naprave; color: koren.paleta.medlo; font.pixelSize: koren.px(12); Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Text { textFormat: Text.PlainText; visible: okno.vprasanje !== ""; text: okno.vprasanje; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true
                Layout.fillWidth: true; wrapMode: Text.WordWrap }
         RowLayout {
             Layout.alignment: Qt.AlignRight; spacing: 8

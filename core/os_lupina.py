@@ -255,7 +255,7 @@ def videz(shramba) -> dict:
     return v
 
 
-def nastavi_videz(shramba, sprememba: dict, nastavi_ozadje_sistema: Optional[Callable[[str], None]] = None) -> dict:
+def nastavi_videz(shramba, sprememba: dict, nastavi_ozadje_sistema: Optional[Callable[[str], bool]] = None) -> dict:
     """Shrani zameglitev/prosojnost; ozadje je na Linuxu ozadje sistema (Cinnamon), zato ga nastavimo tam - enako
     vidijo namizje, zaklenjen zaslon in Splet."""
     if not isinstance(sprememba, dict):
@@ -271,8 +271,8 @@ def nastavi_videz(shramba, sprememba: dict, nastavi_ozadje_sistema: Optional[Cal
     shramba.set("namizje_videz", trenutni)
     if oz and nastavi_ozadje_sistema is not None:
         pot = _pot_ozadja_safeer(oz[7:]) if oz.startswith("safeer:") else oz
-        if pot:
-            nastavi_ozadje_sistema(pot)
+        if pot and nastavi_ozadje_sistema(pot) is False:
+            raise OSError("ozadja ni bilo mogoce nastaviti")
     return trenutni
 
 
@@ -461,7 +461,10 @@ def ikona_v_url(ikona: str) -> str:
         pot = _mapa_ikon() / (hashlib.sha1(podatki.encode("ascii", "ignore")).hexdigest()[:20] + "." + koncnica)
         if not pot.exists():
             try:
-                pot.write_bytes(base64.b64decode(podatki))
+                # Najprej zraven, nato zamenjava: ikona, prekinjena sredi zapisa (poln disk), bi sicer ostala pokvarjena.
+                zacasna = pot.with_name("%s.%d.zac" % (pot.name, os.getpid()))
+                zacasna.write_bytes(base64.b64decode(podatki))
+                os.replace(zacasna, pot)
             except (OSError, ValueError):
                 return ""
         return _url(str(pot))
@@ -737,8 +740,8 @@ class Namizje:
         seznam = os_spletne.odstrani(shranjene, str(a[0]) if a else "")
         return {"ok": True, "spletne": self.os._shrani_spletne(seznam)}
 
-    def _nastavi_ozadje_sistema(self, pot: str) -> None:
-        nastavi_ozadje_sistema(pot)
+    def _nastavi_ozadje_sistema(self, pot: str) -> bool:
+        return nastavi_ozadje_sistema(pot)
 
     def videz(self, jezik: str = "") -> dict:
         """Ozadje in plosce (Prilagodi namizje) + paleta iz tokens.css + kontrast in velikost besedila sistema

@@ -725,9 +725,20 @@ class Racun:
     #: Polja stanja, ki jih kazejo pripomocki (namizje, MPRIS); njihova sprememba gre takoj naprej (ob_spremembi).
     VIDNA_POLJA = ("naslov", "izvajalec", "slika", "igra", "oglas")
 
+    #: Zadnji premik: (stevilka, cilj v sekundah, do kdaj ga starejse prebrano stanje strani ne povozi).
+    _premik = (0, 0.0, 0.0)
+    _premiki = threading.Lock()
+
     def _nastavi_predvajanje(self, stanje: dict) -> None:
-        prej, self._predvajanje = self._predvajanje, stanje
-        if self.ob_spremembi is not None and any(prej.get(k) != stanje.get(k) for k in self.VIDNA_POLJA):
+        prej = self._predvajanje
+        _st, cilj, do = self._premik
+        if (time.monotonic() < do and stanje.get("naslov") == prej.get("naslov")
+                and abs((stanje.get("polozaj") or 0) - cilj) > 3):
+            stanje = dict(stanje, polozaj=cilj)
+        self._predvajanje = stanje
+        # Trajanje strani lahko niha za sekundo: steje samo, ali je znano (dolzina in premik v MPRIS).
+        if self.ob_spremembi is not None and (any(prej.get(k) != stanje.get(k) for k in self.VIDNA_POLJA)
+                                              or bool(prej.get("trajanje")) != bool(stanje.get("trajanje"))):
             try:
                 self.ob_spremembi()
             except Exception:  # noqa: BLE001 - pripomocek ne sme ustaviti strazarja
@@ -1170,8 +1181,8 @@ class Racun:
     UKAZI = {"premor": "control-button-playpause", "naprej": "control-button-skip-forward",
              "nazaj": "control-button-skip-back"}
 
-    def upravljaj(self, ukaz: str, vrednost: Any = None) -> dict:
-        """premor | naprej | nazaj | cas (delez 0..1) | glasnost (0..1) | ustavi."""
+    def upravljaj(self, ukaz: str, vrednost: Any = None, premik: Optional[int] = None) -> dict:
+        """premor | naprej | nazaj | cas (delez 0..1) | glasnost (0..1) | ustavi. premik: stevilka iz premaknjeno."""
         if not self.kanal.tece():
             return {"napaka": "ne_tece"}
         self._dotakni()
@@ -1191,8 +1202,15 @@ class Racun:
                     delez = max(0.0, min(1.0, float(vrednost)))
                 except (TypeError, ValueError):
                     return {"napaka": "neveljavno"}
-                ok = self.kanal.izvedi(DRSNIK_JS % (_js("playback-progressbar" if ukaz == "cas" else "volume-bar"),
-                                                    _js(round(delez, 4))), 5)
+                izraz = DRSNIK_JS % (_js("playback-progressbar" if ukaz == "cas" else "volume-bar"), _js(round(delez, 4)))
+                if ukaz == "glasnost":
+                    ok = self.kanal.izvedi(izraz, 5)
+                else:
+                    if premik is None:
+                        zdaj = self._predvajanje
+                        premik = self.premaknjeno(delez * zdaj["trajanje"] if zdaj.get("trajanje") else zdaj.get("polozaj") or 0)
+                    with self._premiki:             # niti pridejo na vrsto v poljubnem redu: velja zadnji premik
+                        ok = premik != self._premik[0] or self.kanal.izvedi(izraz, 5)
             elif ukaz == "ustavi":
                 # Gumb je preklopni: preverba (igra?) in klik sta v ISTEM izrazu strani (brez tekme), klici pa zvrsceni,
                 # sicer bi dva hkratna »ustavi« (Medijski center in druga vsebina) Spotify spet zagnala. Uporabnikova
@@ -1209,6 +1227,12 @@ class Racun:
         except NiOdziva:
             return {"napaka": "ni_odziva"}
         return {"ok": True} if ok else {"napaka": "stran"}
+
+    def premaknjeno(self, sekunde: float) -> int:
+        """Safeer OS je skladbo premaknil: polozaj velja takoj, strazar ga prebere sele cez sekundo. Vrne stevilko premika."""
+        self._premik = (self._premik[0] + 1, sekunde, time.monotonic() + 3)
+        self._predvajanje = dict(self._predvajanje, polozaj=sekunde)
+        return self._premik[0]
 
     def predvajanje(self) -> dict:
         return dict(self._predvajanje) if self.kanal.tece() else {}

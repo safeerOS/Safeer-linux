@@ -25,6 +25,7 @@ Rectangle {
     Row {
         id: vsebina; anchors.centerIn: parent; spacing: 7
         Text {
+            textFormat: Text.PlainText
             text: cip.besedilo; anchors.verticalCenter: parent.verticalCenter
             color: cip.poudarjen ? koren.paleta.poudarekTemna : koren.paleta.besedilo
             font.pixelSize: koren.px(12); font.bold: cip.poudarjen
@@ -36,6 +37,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             color: koren.paleta.poudarek
             Text {
+                textFormat: Text.PlainText
                 id: stevka; anchors.centerIn: parent
                 text: cip.stevilo > 99 ? "99+" : String(cip.stevilo)
                 color: koren.paleta.poudarekTemna; font.pixelSize: koren.px(11); font.bold: true

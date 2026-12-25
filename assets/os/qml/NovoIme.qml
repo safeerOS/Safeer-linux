@@ -24,8 +24,10 @@ Okno {
     readonly property var moznosti: vrste.map(function (v) { return { vrednost: v[0], ime: koren.t(v[1]).replace(/ …$/, "") } })
         .concat(predloge.map(function (p) { return { vrednost: "predloga:" + p.pot, ime: koren.t("vPredloga", { ime: p.ime }).replace(/ …$/, "") } }))
 
+    property int rod: 0          // odgovor za prej zaprto okno ne sme zapreti novega
+    onClosed: rod += 1
     function odpri(o) {
-        nastavitve = o; napaka = ""; dela = false; kam = o.kam || ""
+        rod += 1; nastavitve = o; napaka = ""; dela = false; kam = o.kam || ""
         var ime = o.nacin === "preimenuj" ? o.ime : o.nacin === "mapa" ? koren.t("privzetoMapa")
             : o.vrsta === "predloga" ? o.ime
             : koren.t((vrste.filter(function (v) { return v[0] === o.vrsta })[0] || vrste[0])[2])
@@ -45,7 +47,7 @@ Okno {
     }
     function napakaBesedilo(koda) {
         return koren.t(({ obstaja: "nObstaja", napacno_ime: "nIme", ni_dovoljenja: "nDovoljenje", ni_dovoljeno: "nDovoljenje",
-                          ni_mape: "nMapa" })[koda] || "nSplosno")
+                          ni_mape: "nMapa", ni_prostora: "prilepiNapaka_ni_prostora" })[koda] || "nSplosno")
     }
     function potrdi() {
         if (dela) return
@@ -58,22 +60,25 @@ Okno {
             args = v.indexOf("predloga:") === 0 ? [kam, ime, "prazna", v.slice(9)] : [kam, ime, v, ""]
         }
         dela = true
+        var g = rod
         koren.klic(metoda, args, function (r) {
+            if (g !== rod) { if (r && r.ok) okno.koncano(r, o); return }
             dela = false
             if (!r || !r.ok) { napaka = napakaBesedilo(r && r.napaka); polje.forceActiveFocus(); return }
             close()
             okno.koncano(r, o)
-        }, function () { dela = false; napaka = koren.t("nSplosno") })
+        }, function () { if (g === rod) { dela = false; napaka = koren.t("nSplosno") } })
     }
 
     ColumnLayout {
         anchors.fill: parent; spacing: 10
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true; elide: Text.ElideRight
             text: koren.t(okno.preimenuj ? "oknoPreimenuj" : okno.nastavitve.nacin === "mapa" ? "oknoMapa" : "oknoDatoteka")
             color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true
         }
-        Text { text: koren.t("novoIme"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
+        Text { textFormat: Text.PlainText; text: koren.t("novoIme"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
         TextField {
             id: polje
             objectName: "novoIme"
@@ -85,7 +90,7 @@ Okno {
             Keys.onEnterPressed: okno.potrdi()
             onTextChanged: okno.napaka = ""
         }
-        Text { visible: okno.nastavitve.nacin === "datoteka"; text: koren.t("novoVrsta"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
+        Text { textFormat: Text.PlainText; visible: okno.nastavitve.nacin === "datoteka"; text: koren.t("novoVrsta"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
         ComboBox {
             id: vrsta
             objectName: "novoVrsta"
@@ -95,20 +100,20 @@ Okno {
             Accessible.name: koren.t("novoVrsta")
             background: Rectangle { radius: 8; color: vrsta.hovered ? koren.prekriv(0.14) : koren.prekriv(0.08)
                                     border.width: vrsta.activeFocus ? 2 : 1; border.color: vrsta.activeFocus ? koren.paleta.fokus : koren.crta(0.2) }
-            contentItem: Text { leftPadding: 10; text: vrsta.displayText; color: koren.paleta.besedilo; font: vrsta.font
+            contentItem: Text { textFormat: Text.PlainText; leftPadding: 10; text: vrsta.displayText; color: koren.paleta.besedilo; font: vrsta.font
                                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
-            indicator: Text { text: "▾"; color: koren.paleta.medlo; x: vrsta.width - 22; anchors.verticalCenter: parent.verticalCenter }
+            indicator: Text { textFormat: Text.PlainText; text: "▾"; color: koren.paleta.medlo; x: vrsta.width - 22; anchors.verticalCenter: parent.verticalCenter }
             delegate: ItemDelegate {
                 width: vrsta.width; highlighted: vrsta.highlightedIndex === index
-                contentItem: Text { text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight }
+                contentItem: Text { textFormat: Text.PlainText; text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight }
                 background: Rectangle { radius: 8; color: parent.highlighted ? koren.poudarekA(0.22) : "transparent" }
             }
             popup.background: Rectangle { radius: 12; color: koren.paleta.vnos; border.color: koren.crta(0.14) }
         }
-        Text { visible: !okno.preimenuj; text: koren.t("novoKje"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
+        Text { textFormat: Text.PlainText; visible: !okno.preimenuj; text: koren.t("novoKje"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
         RowLayout {
             visible: !okno.preimenuj; Layout.fillWidth: true; spacing: 8
-            Text { Layout.fillWidth: true; text: okno.kje(okno.kam); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideLeft }
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: okno.kje(okno.kam); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideLeft }
             Gumb {
                 objectName: "novoSpremeni"
                 besedilo: koren.t("novoSpremeni")
@@ -118,6 +123,7 @@ Okno {
             }
         }
         Text {
+            textFormat: Text.PlainText
             objectName: "novoNapaka"
             visible: okno.napaka !== ""; text: okno.napaka; Layout.fillWidth: true; wrapMode: Text.WordWrap
             color: koren.paleta.rdeca || koren.paleta.besedilo; font.pixelSize: koren.px(12)

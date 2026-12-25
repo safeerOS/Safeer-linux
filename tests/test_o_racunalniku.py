@@ -481,13 +481,14 @@ class ORacunalnikuQml(tq.NamizjeQml):
     def test_ciscenje(self):
         self.odgovori["ciscenjePregled"] = {
             "ok": True, "lahko": True, "ur": 68, "smeti": 3e8, "zaprto": [{"id": "npm", "ime": "npm"}],
+            "priklopljeno": [{"id": "slicice", "ime": ""}, {"id": "", "ime": "~/.gradle"}],
             "skupine": [{"id": "chrome", "velikost": 1.3e9, "skupaj": 1.3e9, "tece": True},
                         {"id": "firefox", "velikost": 4.4e8, "skupaj": 7e8, "tece": False}],
             "prenosi": {"pot": self.DOM + "/Prenosi", "stevilo": 3, "velikost": 2e9, "dni": 90}}
         self.odgovori["ciscenjePodvojene"] = {
             "ok": True, "popolno": True, "preklicano": False, "odvec": 5e6,
             "skupine": [{"velikost": 5e6, "poti": [self.DOM + "/Dokumenti/a.iso", self.DOM + "/Prenosi/a.iso"]}]}
-        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4e8, "preskoceno": [], "ostalo": True}
+        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4e8, "preskoceno": [], "ostalo": True, "ostaloBajtov": 4e7}
         self.odgovori["izprazniSmeti"] = {"ok": True, "potrjeno": True, "izbrisano": 3, "ostalo": 2, "ostaloBajtov": 1e9}
         self.odgovori["ciscenjePodvojeneSmeti"] = {"ok": True, "idji": ["1"], "narejeno": [self.DOM + "/Prenosi/a.iso"], "preskoceno": []}
         self._namizje()
@@ -517,6 +518,8 @@ class ORacunalnikuQml(tq.NamizjeQml):
         self.assertTrue(self._pocakaj(lambda: "Sproščeno: 381 MB. Del je ostal (38 MB), ker" in obvestilo()), obvestilo())
         self.assertTrue(self._obj("cisZaprto").property("visible"))
         self.assertIn("npm", self._obj("cisZaprto").property("text"))
+        self.assertTrue(self._obj("cisPriklopljeno").property("visible"))
+        self.assertTrue(self._obj("cisPriklopljeno").property("text").startswith("Sličice, ~/.gradle: "))
         self._obj("cisIzprazni").klik.emit()
         self.assertTrue(self._klicano("izprazniSmeti", []))
         self.assertTrue(self._pocakaj(lambda: "Ostalih predmetov: 2 (954 MB)." in obvestilo()), obvestilo())

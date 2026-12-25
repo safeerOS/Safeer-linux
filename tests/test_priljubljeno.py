@@ -181,6 +181,22 @@ class PregledShrambe(unittest.TestCase):
         with open(self.s.pot, encoding="utf-8") as f:
             return [d["pot"] for d in json.load(f)["datoteke"]]
 
+    def test_napaka_diska_ali_prekinjena_povezava_ni_izbris(self):
+        """Pozabimo samo, cesar res ni: disk brez pravic ali z napako in povezava s ciljem na odklopljenem disku ostaneta."""
+        povezava, zaprta = os.path.join(self.mapa, "povezava"), os.path.join(self.mapa, "zaprta", "a.txt")
+        os.symlink("/ni/takega/diska", povezava)
+        self._zapis({"datoteke": [{"pot": povezava, "videno": 1000.0}, {"pot": zaprta, "videno": 1000.0}]})
+        self.s.cas, self.s.v_smeteh = lambda: 1000.0 + priljubljeno.POZABI_PO + 5, lambda: []
+        pravi = os.lstat
+
+        def lstat(pot, *a, **k):
+            if pot == zaprta:
+                raise PermissionError(13, "ni dovoljenja")
+            return pravi(pot, *a, **k)
+        with mock.patch.object(priljubljeno.os, "lstat", lstat):
+            self.s.stanje()
+        self.assertEqual(self._datoteke_v_zapisu(), [povezava, zaprta])
+
     def test_zapis_brez_casa_ni_pozabljen_zaradi_drugega(self):
         """Ena stara skrita s casom in ena brez casa (prejsnja razlicica): brez casa mora dobiti 30 dni, ne izginiti."""
         stara, brez = os.path.join(self.mapa, "stara.txt"), os.path.join(self.mapa, "brez.txt")

@@ -218,6 +218,48 @@ class Pravila(_Osnova):
         self.assertTrue(ok, self.dnevnik)
         self.assertTrue(any("SIGABRT" in v for v in self.dnevnik), self.dnevnik)
 
+    def test_cakanje_na_disk_ni_zamrznitev(self):
+        """25. 12. 2026 07:14 (testni racunalnik): lupina je po stirih urah pri polnem ciscenju predmetov brala strani iz
+        izmenjalnega prostora. Glavna nit je stala na prvem dotiku predmeta in ni racunala, stiska pomnilnika sistema je
+        bila 4 % - varuh jo je po 8 s ubil in uporabniku je namizje izginilo. Cakanje TEGA procesa podaljsa mejo."""
+        from unittest import mock
+        for stanje in (("D", 0), ("S", vp.STRANI_Z_DISKA)):
+            os_ = self.proces("os", "premor:0.3:3", glavni=True)
+            klici = []
+
+            def cakanje(_pid, _s=stanje, _k=klici):
+                _k.append(1)
+                return (_s[0], _s[1] if time.monotonic() - os_.zadnji_utrip > 1 else 0)
+            with self.subTest(stanje=stanje), mock.patch.object(vp, "cakanje", side_effect=cakanje):
+                self.zazeni(os_)
+                self.assertTrue(self.teci(lambda: os_.pripravljen, 5)[0], self.dnevnik)
+                self.teci(lambda: False, 4.5)
+                self.assertEqual(os_.zagonov, 1, self.dnevnik)
+                self.assertTrue(any("caka na disk" in v for v in self.dnevnik), self.dnevnik)
+            self.varuh.ustavi_vse()
+            self.varuh.pospravi()
+            self.varuh = None
+            self.dnevnik.clear()
+
+    def test_nekaj_strani_z_diska_je_se_vedno_zamrznitev(self):
+        from unittest import mock
+        os_ = self.proces("os", "zamrzni:0.3", glavni=True)
+        with mock.patch.object(vp, "cakanje", side_effect=lambda _p: ("S", vp.STRANI_Z_DISKA - 1)):
+            self.zazeni(os_)
+            self.varuh.korak()
+            os_.strani = 0
+            zacetek = time.monotonic()
+            self.assertTrue(self.teci(lambda: os_.zagonov >= 2, 10)[0], self.dnevnik)
+        self.assertLess(time.monotonic() - zacetek, 1.5 * vp.STISKA_FAKTOR)
+
+    def test_cakanje_iz_proc(self):
+        mapa = os.path.join(self.mapa, "proc", "7")
+        os.makedirs(mapa)
+        with open(os.path.join(mapa, "stat"), "w") as f:
+            f.write("7 (ime (z) oklepajem) D 1 7 7 0 -1 4194304 500 0 321 0 10 5 0 0 20 0 9 0 100 1 1\n")
+        self.assertEqual(vp.cakanje(7, os.path.join(self.mapa, "proc")), ("D", 321))
+        self.assertEqual(vp.cakanje(8, os.path.join(self.mapa, "proc")), ("", 0))
+
     def test_stiska_branje_psi(self):
         self.nastavi_tlak(12.5)
         self.assertEqual(vp.stiska((self.tlak, "/nic/ni")), 12.5)

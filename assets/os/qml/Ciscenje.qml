@@ -25,12 +25,11 @@ ColumnLayout {
     function pocisti() {
         var oznake = Object.keys(izbrane)
         if (!oznake.length) return
-        var obljuba = cis.p.skupine.reduce(function (v, s) { return v + (izbrane[s.id] ? s.velikost : 0) }, 0)
         koren.klic("ciscenjePocisti", [oznake], function (r) {
             if (!r || r.potrjeno === false) return
             koren.obvesti(koren.t(r.ostalo ? "cisSproscenoDelno" : "cisSprosceno", {
                 velikost: koren.velikost(r.sproscenih) || "0 B",
-                ostanek: obljuba > r.sproscenih ? " (" + koren.velikost(obljuba - r.sproscenih) + ")" : "" }))
+                ostanek: r.ostaloBajtov ? " (" + koren.velikost(r.ostaloBajtov) + ")" : "" }))
             cis.preglej()
         }, function () { koren.obvesti(koren.t("niUspelo")) })
     }
@@ -58,6 +57,8 @@ ColumnLayout {
         }, function () { koren.obvesti(koren.t("niUspelo")) })
     }
 
+    function imena(seznam) { return (seznam || []).map(function (z) { return z.ime || koren.t("cisSlicice") }).join(", ") }
+
     component Izbira: CheckBox {
         id: izbira
         Layout.fillWidth: true; spacing: 8; opacity: enabled ? 1 : 0.55
@@ -65,16 +66,18 @@ ColumnLayout {
             implicitWidth: 18; implicitHeight: 18; y: (izbira.height - height) / 2; radius: 4
             color: izbira.checked ? koren.paleta.poudarek : "transparent"
             border.width: izbira.visualFocus ? 2 : 1; border.color: izbira.visualFocus ? koren.paleta.fokus : koren.crta(0.4)
-            Text { anchors.centerIn: parent; text: "✓"; visible: izbira.checked; color: koren.paleta.poudarekTemna; font.pixelSize: koren.px(12); font.bold: true }
+            Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "✓"; visible: izbira.checked; color: koren.paleta.poudarekTemna; font.pixelSize: koren.px(12); font.bold: true }
         }
-        contentItem: Text { leftPadding: izbira.indicator.width + izbira.spacing; text: izbira.text; color: koren.paleta.besedilo
+        contentItem: Text { textFormat: Text.PlainText; leftPadding: izbira.indicator.width + izbira.spacing; text: izbira.text; color: koren.paleta.besedilo
                             font.pixelSize: koren.px(12); wrapMode: Text.WrapAnywhere; verticalAlignment: Text.AlignVCenter }
     }
     component Opis: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: koren.paleta.medlo; font.pixelSize: koren.px(11)
         Accessible.role: Accessible.StaticText; Accessible.name: text
     }
     component Naslov: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true; Layout.topMargin: koren.px(10)
         color: Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(10); font.letterSpacing: 1
         Accessible.role: Accessible.Heading; Accessible.name: text
@@ -89,8 +92,10 @@ ColumnLayout {
     Opis { visible: cis.berem; text: koren.t("nalagam") }
     Opis { visible: !!cis.p && cis.p.popolno !== false && !cis.p.skupine.length; text: koren.t("cisNic") }
     Opis { visible: !!cis.p && cis.p.popolno === false; text: koren.t("cisDelno") }
-    Opis { objectName: "cisZaprto"; visible: !!cis.p && !!cis.p.zaprto && cis.p.zaprto.length > 0
-           text: koren.t("cisZaprto", { n: cis.p && cis.p.zaprto ? cis.p.zaprto.map(function (z) { return z.ime || koren.t("cisSlicice") }).join(", ") : "" }) }
+    Opis { objectName: "cisZaprto"; readonly property string n: cis.imena(cis.p && cis.p.zaprto)
+           visible: n !== ""; text: koren.t("cisZaprto", { n: n }) }
+    Opis { objectName: "cisPriklopljeno"; readonly property string n: cis.imena(cis.p && cis.p.priklopljeno)
+           visible: n !== ""; text: koren.t("cisPriklopljeno", { n: n }) }
     Repeater {
         model: cis.p ? cis.p.skupine : []
         delegate: Izbira {

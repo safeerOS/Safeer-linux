@@ -193,6 +193,7 @@ class PredvajalnikRazliciceTests(unittest.TestCase):
         self.p._sporocilo(None, SimpleNamespace(type="async_done"))
         from core.os_predvajalnik import NAJVEC_OBNOVITEV
         self.element.query_position = lambda _format: (True, 0)
+        self.element.query_duration = lambda _format: (False, 0)
         self.p.gst.Format = SimpleNamespace(TIME="time")
         self.p.gst.SECOND = 1_000_000_000
         for _ in range(NAJVEC_OBNOVITEV):

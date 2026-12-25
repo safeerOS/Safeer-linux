@@ -54,7 +54,7 @@ class PreizkusiGonilnikaBrezZbiranjaIzhoda(unittest.TestCase):
 
     def test_brez_capture_output(self):
         import inspect
-        for fn in (Z.omejitev_mozna, Z.gpu_lestvica_mozna, Z._gpu_polni_razpon):
+        for fn in (Z.omejitev_mozna, Z._gpu_lestvica, Z._gpu_polni_razpon):
             vir = inspect.getsource(fn)
             self.assertNotIn("capture_output=", vir, fn.__name__)        # v komentarju je beseda dovoljena
             self.assertIn("stdout=subprocess.DEVNULL", vir, fn.__name__)

@@ -301,6 +301,15 @@ class NamizjeQmlVseIzOs(unittest.TestCase):
         self.assertTrue(self._klicano("predvajalnikUkaz", ["ustavi"]))
         self.assertEqual(self._js("koren.casMedija(3725)"), "1:02:05")
 
+    def test_spotify_ima_premik_in_sproti_bere_polozaj(self):
+        self._namizje()
+        self._predvaja(spotify=True)
+        self.assertIs(self._js("koren.medijPremik"), True)
+        self.klici.clear()
+        self.assertTrue(self._pocakaj(lambda: sum(m == "predvajalnikStanje" for m, _a in self.klici) >= 2, 5.0))
+        self._predvaja(spotify=True, trajanje=0, pozicija=0)                 # oglas
+        self.assertIs(self._js("koren.medijPremik"), False)
+
     def test_v_zivo_brez_premika(self):
         self._namizje()
         self._predvaja(zivo=True, trajanje=0, vrsta="radio", skupaj=1)

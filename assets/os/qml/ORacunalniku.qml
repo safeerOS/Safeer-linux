@@ -138,9 +138,9 @@ Item {
         Accessible.role: Accessible.StaticText; Accessible.name: oznaka + ": " + vrednost
         RowLayout {
             Layout.fillWidth: true; spacing: 12
-            Text { text: oznaka; color: koren.paleta.medlo; font.pixelSize: koren.px(12); Layout.preferredWidth: koren.px(130); elide: Text.ElideRight
+            Text { textFormat: Text.PlainText; text: oznaka; color: koren.paleta.medlo; font.pixelSize: koren.px(12); Layout.preferredWidth: koren.px(130); elide: Text.ElideRight
                    Layout.alignment: Qt.AlignTop }
-            Text { text: vrednost; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Text { textFormat: Text.PlainText; text: vrednost; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
         Trak { visible: vrstica.delez >= 0; delez: Math.max(0, vrstica.delez); opozorilo: vrstica.opozorilo; Layout.leftMargin: koren.px(142) }
     }
@@ -155,6 +155,7 @@ Item {
         }
     }
     component Naslov: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true; Layout.topMargin: koren.px(10)
         color: Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(10); font.letterSpacing: 1
         Accessible.role: Accessible.Heading; Accessible.name: text
@@ -171,18 +172,18 @@ Item {
             width: drsnik.width - koren.px(14); spacing: 8
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
-                Text { Layout.fillWidth: true; text: koren.t("racNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: koren.t("racNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true
                        Accessible.role: Accessible.Heading; Accessible.name: text }
                 Gumb { id: gumbOsvezi; objectName: "racOsvezi"; besedilo: koren.t("osvezi"); onKlik: plosca.nalozi() }
             }
-            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: koren.t("racZasebno"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
-            Text { visible: plosca.stanje === "berem"; text: koren.t("nalagam"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
-            Text { objectName: "racNapaka"; visible: plosca.stanje === "napaka"; text: koren.t("racNapaka"); color: koren.paleta.opozorilo || koren.paleta.besedilo
+            Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; text: koren.t("racZasebno"); color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
+            Text { textFormat: Text.PlainText; visible: plosca.stanje === "berem"; text: koren.t("nalagam"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+            Text { textFormat: Text.PlainText; objectName: "racNapaka"; visible: plosca.stanje === "napaka"; text: koren.t("racNapaka"); color: koren.paleta.opozorilo || koren.paleta.besedilo
                    font.pixelSize: koren.px(12); Layout.fillWidth: true; wrapMode: Text.Wrap }
 
             // ---------------- diski
             Naslov { text: koren.t("racDiski").toUpperCase(); visible: plosca.stanje === "ok" }
-            Text { visible: plosca.stanje === "ok" && !(plosca.p.diski || []).length; text: koren.t("racNiDiskov"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+            Text { textFormat: Text.PlainText; visible: plosca.stanje === "ok" && !(plosca.p.diski || []).length; text: koren.t("racNiDiskov"); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
             Repeater {
                 objectName: "racDiskiSeznam"
                 model: plosca.stanje === "ok" ? (plosca.p.diski || []) : []
@@ -205,12 +206,12 @@ Item {
                         anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 4
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
-                            Text { text: plosca.imeDiska(vrsticaDiska.modelData); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true
+                            Text { textFormat: Text.PlainText; text: plosca.imeDiska(vrsticaDiska.modelData); color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true
                                    elide: Text.ElideRight; Layout.fillWidth: true }
-                            Text { visible: !!vrsticaDiska.modelData.malo_prostora; text: koren.t("racMalo")
+                            Text { textFormat: Text.PlainText; visible: !!vrsticaDiska.modelData.malo_prostora; text: koren.t("racMalo")
                                    color: koren.paleta.opozorilo || koren.paleta.poudarek; font.pixelSize: koren.px(11) }
                         }
-                        Text { text: plosca.opisDiska(vrsticaDiska.modelData); color: koren.paleta.medlo; font.pixelSize: koren.px(11)
+                        Text { textFormat: Text.PlainText; text: plosca.opisDiska(vrsticaDiska.modelData); color: koren.paleta.medlo; font.pixelSize: koren.px(11)
                                Layout.fillWidth: true; wrapMode: Text.Wrap }
                         Trak { visible: !!vrsticaDiska.modelData.priklopljen; delez: plosca.delez(vrsticaDiska.modelData)
                                opozorilo: !!vrsticaDiska.modelData.malo_prostora }
@@ -226,12 +227,12 @@ Item {
             Naslov { text: koren.t("racMape").toUpperCase() }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
-                Text { Layout.fillWidth: true; elide: Text.ElideLeft; color: koren.paleta.besedilo; font.pixelSize: koren.px(12)
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideLeft; color: koren.paleta.besedilo; font.pixelSize: koren.px(12)
                        text: koren.t("racMapeV", { mapa: koren.kratkaPot(plosca.mapa || koren.dom || "~") }) }
                 Gumb { id: gumbStej; objectName: "racPrestej"; visible: !plosca.stejem; besedilo: koren.t("racPrestej"); onKlik: plosca.prestej("") }
                 Gumb { objectName: "racPreklici"; visible: plosca.stejem; besedilo: koren.t("preklici"); onKlik: plosca.preklici() }
             }
-            Text { objectName: "racStanjeMap"; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: koren.px(11)
+            Text { textFormat: Text.PlainText; objectName: "racStanjeMap"; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: koren.px(11)
                    color: plosca.stanjeMap === "napaka" ? (koren.paleta.opozorilo || koren.paleta.besedilo) : koren.paleta.medlo
                    visible: text !== ""
                    text: plosca.stejem ? koren.t("racStejem")
@@ -262,8 +263,8 @@ Item {
                         anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 3
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: vrsticaMape.modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideMiddle; Layout.fillWidth: true }
-                            Text { text: plosca.opisMape(vrsticaMape.modelData); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+                            Text { textFormat: Text.PlainText; text: vrsticaMape.modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideMiddle; Layout.fillWidth: true }
+                            Text { textFormat: Text.PlainText; text: plosca.opisMape(vrsticaMape.modelData); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
                         }
                         Trak { delez: vrsticaMape.modelData.velikost / vrsticaMape.najvec }
                     }
@@ -271,7 +272,7 @@ Item {
                                 onClicked: plosca.odpriMapo(vrsticaMape.modelData.pot) }
                 }
             }
-            Text { visible: plosca.stanjeMap === "ok" && (plosca.mape.datoteke_tu || 0) > 0; color: koren.paleta.medlo; font.pixelSize: koren.px(11)
+            Text { textFormat: Text.PlainText; visible: plosca.stanjeMap === "ok" && (plosca.mape.datoteke_tu || 0) > 0; color: koren.paleta.medlo; font.pixelSize: koren.px(11)
                    text: koren.t("racDatotekTu", { velikost: koren.velikost(plosca.mape.datoteke_tu) }) }
 
             // ---------------- strojna in programska oprema

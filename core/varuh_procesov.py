@@ -231,6 +231,11 @@ NAJVEC_SPANJE_S = 10.0
 TLAK_POTI = ("/proc/pressure/memory",)
 STISKA_PRAG = 20.0
 STISKA_FAKTOR = 4
+#: Cakanje TEGA procesa na disk (izrinjene strani), kadar sistem kot celota ni v stiski: 25. 12. 2026 07:14 je lupina na
+#: testnem racunalniku 8 s stala v polnem ciscenju predmetov ob stiski 4 % in varuh jo je ubil. Glavna nit v stanju D ali
+#: vsaj toliko strani, prebranih z diska od zadnjega utripa, pomeni cakanje, ne zamrznitve - velja ista daljsa meja.
+#: Prava zamrznitev (zaklep, zanka) z diska ne bere.
+STRANI_Z_DISKA = 100
 #: oom_score_adj (0 = privzeto): v stiski OOM izbere Safeer OS (stanje se obnovi), ne lupine ali drugih programov.
 OOM_OS = 200
 #: Stanje (zavihki, okna, predvajanje) se ob ponovnem zagonu obnovi - razen ce je pravkar obnovljeni proces padel prej
@@ -349,6 +354,16 @@ def ustavljen(pid: int) -> bool:
             return d.read().rsplit(")", 1)[1].split()[0] in ("T", "t")
     except (OSError, IndexError):
         return False
+
+
+def cakanje(pid: int, koren: str = "/proc") -> tuple[str, int]:
+    """(stanje glavne niti, strani, ki jih je proces doslej prebral z diska) iz /proc/<pid>/stat; ("", 0), ce ga ni."""
+    try:
+        with open("%s/%d/stat" % (koren, pid), encoding="ascii", errors="replace") as d:
+            v = d.read().rsplit(")", 1)[1].split()
+        return v[0], int(v[9])
+    except (OSError, IndexError, ValueError):
+        return "", 0
 
 
 def pise_jedro(pid: int, koren: str = "/proc") -> bool:
@@ -470,6 +485,8 @@ class Proces:
         self.pid_prej = 0
         self.obnova_prej = False
         self.zagonov = 0
+        self.strani = 0                  # strani, prebrane z diska do zadnjega utripa (cakanje)
+        self.caka_disk = -1.0            # zadnji_utrip, ob katerem je varuh videl, da proces caka na disk
         self.stiska_zapisana = -1.0      # zadnji_utrip, ob katerem je varuh ze zapisal podaljsanje (en zapis na zastoj)
 
     @property
@@ -636,9 +653,11 @@ class Varuh:
                     if p is not None:
                         p.pripravljen = True
                         p.zadnji_utrip = self.ura()
+                        p.strani = cakanje(p.pid)[1]
                 elif kljuc == "WATCHDOG" and vrednost == "1":
                     if p is not None:
                         p.zadnji_utrip = self.ura()
+                        p.strani = cakanje(p.pid)[1]
                 elif kljuc == "SAFEER_ZNOVA" and vrednost == "1":
                     # Gumb »Zazeni znova« na namizju (lupina): Safeer OS, ki ga je varuh opustil, poskusi znova.
                     self._ponovi = True
@@ -846,9 +865,10 @@ class Varuh:
                 if self._caka_jedro(p, zdaj):
                     continue
                 stoji = ustavljen(p.pid)
-                self.dnevnik("%s se ne odziva %.0f s (%s, stiska %.0f %%): %s" % (
+                stanje, strani = cakanje(p.pid)
+                self.dnevnik("%s se ne odziva %.0f s (%s, stiska %.0f %%, stanje %s, z diska %d strani): %s" % (
                     p.ime, zdaj - p.zadnji_utrip, "zamrznitev" if p.pripravljen else "zagon", self._stiska(zdaj),
-                    "SIGKILL" if stoji else "SIGABRT"))
+                    stanje or "?", strani - p.strani, "SIGKILL" if stoji else "SIGABRT"))
                 p.zahteva = "zamrznitev"
                 if stoji:
                     self._poslji(p, signal.SIGKILL)
@@ -890,7 +910,17 @@ class Varuh:
     def _meja(self, p: Proces, zdaj: float) -> float:
         """Meja zamrznitve; PSI beremo sele, ko je osnovna meja mimo (v mirovanju nic dodatnega dela)."""
         meja = p.zamrznitev_s if p.pripravljen else p.zagon_s
-        if p.pripravljen and zdaj - p.zadnji_utrip > meja and self._stiska(zdaj) >= STISKA_PRAG:
+        if not p.pripravljen or zdaj - p.zadnji_utrip <= meja:
+            return meja
+        if p.caka_disk == p.zadnji_utrip:
+            return meja * STISKA_FAKTOR
+        stanje, strani = cakanje(p.pid)
+        if stanje == "D" or strani - p.strani >= STRANI_Z_DISKA:
+            p.caka_disk = p.zadnji_utrip
+            self.dnevnik("%s brez utripa %.0f s, ker caka na disk (stanje %s, %d strani): cakam do %.0f s" % (
+                p.ime, zdaj - p.zadnji_utrip, stanje, strani - p.strani, meja * STISKA_FAKTOR))
+            return meja * STISKA_FAKTOR
+        if self._stiska(zdaj) >= STISKA_PRAG:
             if p.stiska_zapisana != p.zadnji_utrip:
                 p.stiska_zapisana = p.zadnji_utrip
                 self.dnevnik("%s brez utripa %.0f s med stisko sistema (PSI %.0f %%): cakam do %.0f s" % (

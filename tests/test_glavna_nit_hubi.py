@@ -78,8 +78,8 @@ class IskanjeHubov(unittest.TestCase):
         self.assertEqual(self.klicev, 0)
         q = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "os", "qml",
                               "Namizje.qml"), encoding="utf-8").read()
-        self.assertEqual(q.count('koren.klic("povezava", ["brez"]'), 2)
-        self.assertNotIn('koren.klic("povezava", []', q)
+        self.assertEqual(q.count('("povezava", ["brez"]'), 2)
+        self.assertEqual(q.count('("povezava"'), 2)
 
 
 class _Aplikacija(safeer_os.SafeerOS):

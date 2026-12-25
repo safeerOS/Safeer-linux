@@ -2,9 +2,12 @@
 
 Vsi prikazi (vrstica »Predvaja se«, okno Safeer Player, pripomocek na namizju, sistem prek MPRIS) kazejo isto stanje in
 imajo iste ukaze: ustavi pospravi okno, premik se vidi tudi v premoru, YouTube ima polozaj, vrsta datotek nakljucno in ponovi."""
+import dataclasses
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -100,6 +103,76 @@ class Povezava(TZ._Lupina):
         self.l._odpri_razdelek.assert_called_once_with("media")
         self.assertTrue(self.l._medijski_podatki()["vrstaStrani"])      # Namizje.qml: gumba nista onemogocena
 
+    def test_spotify_ima_polozaj_in_premik(self):
+        racun = mock.MagicMock()
+        stanje = {"naslov": "Circles", "igra": True, "polozaj": 30, "trajanje": 200}
+        racun.predvajanje.return_value = stanje
+        self.l._katalog._mc = mock.MagicMock(_spotify=racun)
+        p = self.l._medijski_podatki()
+        self.assertEqual((p["pozicija"], p["trajanje"]), (30, 200))
+        self.assertTrue(os_mpris.lastnosti(self.l._mpris_podatki())["CanSeek"])
+        with mock.patch("safeer_os.threading.Thread") as nit:
+            for ukaz, vrednost, delez in (("skok", 50, 0.25), ("premakni", 10, 0.2), ("skok", 900, 1.0)):
+                self.assertTrue(self.l._medijski_ukaz(ukaz, vrednost))
+                self.assertEqual(nit.call_args.kwargs["args"][:2], ("cas", delez))
+            nit.reset_mock()
+            for spremembe in ({"oglas": True}, {"trajanje": 0}):         # oglasa ne preskakujemo
+                racun.predvajanje.return_value = dict(stanje, **spremembe)
+                p = self.l._medijski_podatki()
+                self.assertEqual((p["pozicija"] if "oglas" in spremembe else 0, p["trajanje"]), (0, 0))
+                self.assertFalse(self.l._medijski_ukaz("skok", 50))
+                self.assertFalse(os_mpris.lastnosti(self.l._mpris_podatki())["CanSeek"])
+            nit.assert_not_called()
+
+    def test_spotify_hitra_koraka_se_sestejeta(self):
+        from core import spotify_racun
+        racun = object.__new__(spotify_racun.Racun)
+        racun.kanal = mock.MagicMock()
+        racun._predvajanje = {"naslov": "Circles", "igra": True, "polozaj": 30, "trajanje": 200}
+        self.l._katalog._mc = mock.MagicMock(_spotify=racun)
+        with mock.patch("safeer_os.threading.Thread") as nit:
+            for delez in (0.2, 0.25):            # strazar stanje prebere sele cez sekundo
+                self.assertTrue(self.l._medijski_ukaz("premakni", 10))
+                self.assertEqual(nit.call_args.kwargs["args"][:2], ("cas", delez))
+        self.assertEqual(self.l._medijski_podatki()["pozicija"], 50)
+
+    def test_spotify_velja_zadnji_premik(self):
+        """Vsak premik gre v svoji niti: starejsi, ki pride na vrsto pozneje, in stanje, prebrano pred premikom, ne
+        smeta povoziti zadnjega."""
+        from core import spotify_racun
+        racun = object.__new__(spotify_racun.Racun)
+        racun.kanal, racun._dotakni, racun.ob_spremembi = mock.MagicMock(), mock.MagicMock(), None
+        racun._predvajanje = {"naslov": "Circles", "igra": True, "polozaj": 30, "trajanje": 200}
+        prvi, drugi = racun.premaknjeno(40), racun.premaknjeno(50)
+        racun.upravljaj("cas", 0.25, drugi)
+        racun.upravljaj("cas", 0.2, prvi)
+        self.assertEqual(racun.kanal.izvedi.call_count, 1)
+        self.assertIn("0.25", racun.kanal.izvedi.call_args.args[0])
+        racun._nastavi_predvajanje({"naslov": "Circles", "igra": True, "polozaj": 31, "trajanje": 200})
+        self.assertEqual(racun.predvajanje()["polozaj"], 50)
+        racun.upravljaj("cas", 0.5)                      # drsnik v Medijskem centru
+        self.assertEqual((racun.kanal.izvedi.call_count, racun.predvajanje()["polozaj"]), (2, 100))
+        racun._nastavi_predvajanje({"naslov": "Druga", "igra": True, "polozaj": 1, "trajanje": 100})
+        self.assertEqual(racun.predvajanje()["polozaj"], 1)
+
+    def test_youtube_premik_med_nalaganjem_brez_znanega_trajanja(self):
+        """Prvo sporocilo pravega predvajalnika ima samo stanje, brez casa in trajanja."""
+        k = self.l._katalog
+        k.izvedi("mediaPredvajaj", ["seznam:a"])
+        k._youtube_ukaz = mock.MagicMock(return_value=True)
+        self.l._medijski_ukaz("skok", 20)
+        k.yt_odlozi("pauseVideo")
+        k.yt_sporocilo(json.dumps({"v": YT, "stanje": 1, "zivo": False}))
+        self.assertEqual(k._youtube_ukaz.call_args_list, [mock.call("seekTo", 20.0), mock.call("pauseVideo")])
+
+    def test_youtube_odlozeni_premik_ne_gre_cez_konec(self):
+        k = self.l._katalog
+        k.izvedi("mediaPredvajaj", ["seznam:a"])
+        k._youtube_ukaz = mock.MagicMock(return_value=True)
+        self.l._medijski_ukaz("skok", 500)
+        k.yt_sporocilo(json.dumps({"v": YT, "stanje": 1, "cas": 0, "trajanje": 200}))
+        k._youtube_ukaz.assert_called_once_with("seekTo", 200.0)
+
     def test_youtube_ima_polozaj_in_premik(self):
         self._igra_yt()
         self.l._katalog.yt_sporocilo(json.dumps({"v": YT, "stanje": 1, "cas": 30, "trajanje": 200}))
@@ -137,6 +210,30 @@ class Povezava(TZ._Lupina):
         k.yt_sporocilo(json.dumps({"v": YT, "stanje": 1}))
         k._youtube_ukaz.assert_not_called()
         self.assertFalse(k.yt_odlozi("pauseVideo"))                              # ze igra: ukaz gre naravnost
+
+    def test_youtube_premik_med_nalaganjem_pocaka(self):
+        k = self.l._katalog
+        for zivo in (False, True):
+            k.izvedi("mediaPredvajaj", ["seznam:a"])
+            k._youtube_ukaz = mock.MagicMock(return_value=True)
+            self.assertTrue(self.l._medijski_podatki()["nalaga"])            # koraka sta na voljo
+            self.assertTrue(self.l._medijski_ukaz("premakni", 10))
+            self.assertTrue(self.l._medijski_ukaz("premakni", 10))
+            k.yt_sporocilo(json.dumps({"v": YT, "stanje": 2, "cas": 0, "trajanje": 200}))      # se se nalaga
+            self.assertEqual(self.l._medijski_podatki()["pozicija"], 20)
+            k._youtube_ukaz.assert_not_called()
+            k.yt_sporocilo(json.dumps({"v": YT, "stanje": 1, "zivo": zivo}))
+            self.assertEqual(k._youtube_ukaz.call_args_list, [] if zivo else [mock.call("seekTo", 20.0)])
+            k.yt_sporocilo(json.dumps({"v": YT, "stanje": 2}))
+            k.yt_sporocilo(json.dumps({"v": YT, "stanje": 1}))
+            self.assertEqual(k._youtube_ukaz.call_count, 0 if zivo else 1)     # samo enkrat
+
+    def test_youtube_korak_med_nalaganjem_steje_od_nadaljevanja(self):
+        k = self.l._katalog
+        with mock.patch.object(k, "_vzemi_nadaljevanje", return_value=100):
+            k.izvedi("mediaPredvajaj", ["seznam:a"])
+        self.l._medijski_ukaz("premakni", 10)
+        self.assertEqual(self.l._medijski_podatki()["pozicija"], 110)
 
     def test_youtube_v_zivo_in_neveljavne_vrednosti(self):
         self._igra_yt()
@@ -485,6 +582,14 @@ class VrstaDatotek(TP.PredvajalnikTests):
         self._pripravljen()
         self.assertEqual(self.element.skoki, [])         # »nadaljuj« v zadnjih 20 s zacne od zacetka
 
+    def test_film_ki_je_trajanje_ze_imel_ni_prenos_v_zivo(self):
+        p = object.__new__(Predvajalnik)
+        p._nalozeno = True
+        with mock.patch.object(type(p), "trenutna", mock.Mock(vrsta="film", uri="https://x/film.mkv"), create=True):
+            for imel, zivo in ((False, True), (True, False)):
+                p._imel_trajanje = imel
+                self.assertIs(p.je_v_zivo(10.0, 0.0), zivo)
+
     def test_tok_brez_trajanja_po_odpiranju_kaze_svoj_cas(self):
         self.p.dodaj("https://film.test/tok", predvajaj=True, vrsta="video", zacetek=120)
         self.element.query_duration = lambda _f: (False, 0)
@@ -497,7 +602,96 @@ class VrstaDatotek(TP.PredvajalnikTests):
         p = self.p.podatki()
         self.assertEqual((p["pozicija"], p["zivo"]), (4, True))
         self.p._znova_zazeni(-1)
-        self.assertEqual(self.p._cakaj_zacetek, 4)                       # ne staro mesto
+        self.assertEqual(self.p.podatki()["pozicija"], 4)                # ne staro mesto
+
+    def test_tok_v_zivo_po_ponovni_povezavi_ostane_v_zivo(self):
+        for znova in (lambda: self.p._obnovi_povezavo(), lambda: self.p._znova_zazeni(-1)):
+            self.p.dodaj("https://postaja.test/tok", predvajaj=True, vrsta="medij")
+            odlozeno = []
+            self.p.zakasni = lambda _ms, f, o=odlozeno: o.append(f)
+            self.element.query_duration = lambda _f: (False, 0)
+            self.element.query_position = lambda _f: (True, 100_000_000_000)
+            self._konec_priprave()
+            self.assertTrue(self.p.podatki()["zivo"])
+            znova()
+            for f in odlozeno:
+                f()
+            self.element.query_position = lambda _f: (True, 1_000_000_000)      # povezan tok steje znova od zacetka
+            self._konec_priprave()
+            self.p.poskusi_nadaljevati()
+            p = self.p.podatki()
+            self.assertEqual((p["pozicija"], p["zivo"]), (1, True))
+
+    def test_film_z_znanim_trajanjem_ob_prekinitvi_ne_postane_v_zivo(self):
+        self.p.dodaj("https://film.test/b.mkv", predvajaj=True, vrsta="video")
+        self._konec_priprave()
+        self.element.query_position = lambda _f: (True, 100_000_000_000)
+        self.p.podatki()
+        self.element.query_duration = lambda _f: (False, 0)                     # ob napaki vira trajanja ni vec
+        self.p._znova_zazeni(-1)
+        self.element.query_position = lambda _f: (True, 1_000_000_000)
+        self._konec_priprave()
+        p = self.p.podatki()
+        self.assertEqual((p["pozicija"], p["zivo"]), (100, False))
+
+    def test_film_brez_trajanja_po_prekinitvi_kaze_kje_je_bil_in_nadaljuje_na_shranjenem(self):
+        for uspe in (True, False):                       # poizvedba polozaja ob napaki vira vcasih spodleti
+            for znova in (lambda: self.p._obnovi_povezavo(), lambda: self.p._znova_zazeni(-1)):
+                self.element.query_position = lambda _f: (True, 1_000_000_000)
+                self.element.query_duration = lambda _f: (False, 0)
+                self.p.dodaj("https://film.test/a.mkv", predvajaj=True, vrsta="video", zacetek=120)
+                odlozeno = []
+                self.p.zakasni = lambda _ms, f, o=odlozeno: o.append(f)
+                self._konec_priprave()
+                self.element.query_position = lambda _f: (True, 7_000_000_000)      # tece od zacetka, trajanja ni
+                self.assertEqual(self.p.podatki()["pozicija"], 7)
+                self.element.query_position = lambda _f, u=uspe: (u, 7_000_000_000)
+                znova()
+                p = self.p.podatki()
+                self.assertEqual((p["pozicija"], p["zivo"]), (7, True), uspe)
+                for f in odlozeno:                       # ponovna povezava
+                    f()
+                self.element.query_position = lambda _f: (True, 0)
+                self.element.skoki.clear()
+                self._pripravljen()                      # zdaj je trajanje znano: shranjeno mesto velja
+                self.assertEqual([s[2] for s in self.element.skoki], [120_000_000_000])
+                self.assertFalse(self.p.podatki()["zivo"])
+
+    def test_vrsta_praznih_se_ne_ponavlja_brez_konca(self):
+        ura = [0.0]
+        self.p._ura = lambda: ura[0]
+        self.p.ponovi = True
+        self.element.query_duration = lambda _f: (False, 0)
+        self.p.predvajaj(0)
+        koncev = 0
+        while self.p.stanje == "predvaja" and koncev < 50:
+            self._konec()
+            koncev += 1
+        self.assertEqual(koncev, len(self.p.vrsta))
+        self.p.predvajaj(len(self.p.vrsta) - 1)
+        self._konec()
+        self.p.zamenjaj_vrsto(list(self.p.vrsta[:2]), 1)         # nova vrsta steje prazne znova
+        self._konec()
+        self.assertEqual(self.p.stanje, "predvaja")
+        self.p.predvajaj(0)
+        for _i in range(20):                             # posnetki brez trajanja, ki pa res igrajo, se ponavljajo
+            ura[0] += 5.0
+            self._konec()
+        self.assertEqual(self.p.stanje, "predvaja")
+
+    def test_iz_polne_premesane_vrste_gre_najstarejsi(self):
+        self.p.nastavi_nakljucno(True)
+        vnos = lambda n: dataclasses.replace(self.p.vrsta[0], naslov=str(n))  # noqa: E731
+        self.p.vrsta = [vnos(n) for n in range(500)]
+        self.p._izvirni_red = [(n + 250) % 500 for n in range(500)]      # najstarejsi (0) je na mestu 250
+        for igra, gre in ((300, "250"), (250, "251"), (10, "250")):
+            vrsta, red = list(self.p.vrsta), list(self.p._izvirni_red)
+            self.p.indeks, trenutna = igra, self.p.vrsta[igra]
+            self.p.dodaj(self._pot(6), naslov="nov")
+            self.assertEqual(set(v.naslov for v in vrsta) - set(self._imena()), {gre})
+            self.assertIs(self.p.trenutna, trenutna)
+            self.assertEqual((len(self.p.vrsta), len(self.p._izvirni_red)), (500, 500))
+            self.p.vrsta, self.p._izvirni_red = vrsta, red
 
     def test_polna_vrsta_ne_vrze_posnetka_ki_igra(self):
         self.p.vrsta = [self.p.vrsta[0]] + [self.p.vrsta[1]] * 499
@@ -544,6 +738,47 @@ for _ime in [i for i in dir(TP.PredvajalnikTests) if i.startswith("test_")]:
     setattr(VrstaDatotek, _ime, None)          # podedovani preizkusi tecejo v svoji datoteki
 
 
+class Glasnost(unittest.TestCase):
+    def test_zadnja_vrednost_obvelja(self):
+        # Vsak premik drsnika pactl poklice v svoji niti: pocasen prvi klic ne sme povoziti novejsega.
+        import safeer_os
+        drsnik, zakasnjeno, niti, prvi_tece, spusti = mock.MagicMock(), [], [], threading.Event(), threading.Event()
+        nastavljeno = []
+
+        def nastavi(v):
+            if not prvi_tece.is_set():
+                prvi_tece.set()
+                spusti.wait(5)
+            nastavljeno.append(v)
+        prava = threading.Thread
+
+        def nit(**k):
+            niti.append(prava(**k))
+            return niti[-1]
+        glib = mock.MagicMock()
+        glib.idle_add = lambda f, *a: f(*a)
+        glib.timeout_add = lambda _ms, f: zakasnjeno.append(f) or 1
+        with mock.patch.object(safeer_os, "Gtk"), mock.patch.object(safeer_os, "GLib", glib), \
+                mock.patch.object(safeer_os.os_sistem, "zvok", return_value={"glasnost": 10}), \
+                mock.patch.object(safeer_os.os_sistem, "nastavi_glasnost", nastavi), \
+                mock.patch.object(safeer_os.threading, "Thread", nit):
+            safeer_os.Gtk.Scale.new_with_range.return_value = drsnik
+            safeer_os.SafeerOS._medijska_glasnost(mock.MagicMock(_mb=lambda k: k))
+            niti[0].join(5)
+            spremenjeno = drsnik.connect.call_args.args[1]
+            for v in (20, 30):
+                drsnik.get_value.return_value = v
+                spremenjeno(drsnik)
+                zakasnjeno[-1]()
+                self.assertTrue(prvi_tece.wait(5))
+            time.sleep(0.1)
+            self.assertEqual(nastavljeno, [])            # drugi klic caka na prvega
+            spusti.set()
+            for n in niti:
+                n.join(5)
+        self.assertEqual(nastavljeno[-1], 30)
+
+
 VRSTICA = """
 var el = {};
 function $(id) { return el[id] || (el[id] = { id: id, hidden: true, disabled: false, value: 0, textContent: "", title: "",
@@ -585,6 +820,10 @@ class Vrstica(unittest.TestCase):
         for g in ("mediaNazaj10", "mediaNaprej10", "mediaBarMoznosti", "mediaBarCelZaslon"):
             self.assertTrue(r[g]["skrit"], g)
         self.assertFalse(self._narisi(dict(self.FILM, podnapisi=False, zvokov=2))["mediaBarMoznosti"]["skrit"])
+
+    def test_plosca_moznosti_ima_ime(self):
+        self.assertRegex(self.html, r'id="mediaMoznostiPlosca" role="dialog" aria-labelledby="mediaBarMoznosti"')
+        self.assertRegex(self.html, r'id="mediaBarMoznosti"[^>]*aria-controls="mediaMoznostiPlosca"')
 
     def test_plosca_moznosti_narise_samo_zadnji_odgovor(self):
         r = _node("""var S = {}, odgovori = [], narisano = [];

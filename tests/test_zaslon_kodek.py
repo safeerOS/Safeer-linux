@@ -742,6 +742,61 @@ class PomanjsavaNaGraficni(unittest.TestCase):
                 self.assertTrue(link_zaslon.graficna_polni_razpon("ffmpeg", self.VAAPI))
         link_zaslon._GPU_POLNI.clear()
 
+    def test_potek_lestvice_ne_porabi_poskusa_razpona(self):
+        for shramba in (link_zaslon._GPU, link_zaslon._GPU_POLNI, link_zaslon._GPU_POTEKEL):
+            shramba.clear()
+            self.addCleanup(shramba.clear)
+        potek = subprocess.TimeoutExpired("ffmpeg", 20)
+        with mock.patch.object(link_zaslon.subprocess, "run", side_effect=[potek, subprocess.CompletedProcess([], 0)]), \
+                mock.patch.object(link_zaslon, "_gpu_polni_razpon", side_effect=[potek, False]), \
+                mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
+            self.assertFalse(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI))
+            self.assertTrue(link_zaslon.graficna_polni_razpon("ffmpeg", self.VAAPI))       # potek: se ni dokoncno
+            self.assertFalse(link_zaslon.graficna_polni_razpon("ffmpeg", self.VAAPI))
+
+    def test_hkratna_preizkusa_stejeta_za_en_potek(self):
+        import threading
+        import time
+        for shramba in (link_zaslon._GPU, link_zaslon._GPU_POLNI, link_zaslon._GPU_POTEKEL):
+            shramba.clear()
+            self.addCleanup(shramba.clear)
+
+        def tek(*_a, **_k):
+            time.sleep(0.3)
+            raise subprocess.TimeoutExpired("ffmpeg", 20)
+        with mock.patch.object(link_zaslon.subprocess, "run", tek), \
+                mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
+            niti = [threading.Thread(target=link_zaslon.gpu_lestvica_mozna, args=("ffmpeg", self.VAAPI)) for _ in range(2)]
+            for n in niti:
+                n.start()
+            for n in niti:
+                n.join()
+        self.assertEqual(link_zaslon._GPU, {})
+
+    def test_potekel_preizkus_se_enkrat_ponovi(self):
+        # Prvi preizkus ob obremenjenem racunalniku ne sme izklopiti graficne do ponovnega zagona; drugi potek jo sme.
+        potek = subprocess.TimeoutExpired("ffmpeg", 20)
+        for potece in ("lestvica", "razpon"):
+            for potekov, mozna in ((1, True), (2, False)):
+                for shramba in (link_zaslon._GPU, link_zaslon._GPU_POLNI, link_zaslon._GPU_POTEKEL):
+                    shramba.clear()
+                    self.addCleanup(shramba.clear)
+                ostane = [potekov]
+
+                def tek(ukaz, **kw):
+                    razpon = "rawvideo" in ukaz
+                    if razpon == (potece == "razpon") and ostane[0]:
+                        ostane[0] -= 1
+                        raise potek
+                    if razpon:
+                        with open(ukaz[-1], "wb") as d:
+                            d.write(bytes([235]) * 16)
+                    return subprocess.CompletedProcess(ukaz, 0, b"", b"")
+                with mock.patch.object(link_zaslon.subprocess, "run", tek), \
+                        mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
+                    izidi = [link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI) for _ in range(4)]
+                self.assertEqual(izidi, [False, mozna, mozna, mozna], (potece, potekov))
+
     def test_napaka_pomeni_procesor(self):
         with mock.patch.object(link_zaslon.subprocess, "run",
                                return_value=subprocess.CompletedProcess([], 1, b"", b"Failed to upload frame")):

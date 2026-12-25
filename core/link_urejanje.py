@@ -69,7 +69,7 @@ def _v_smeti_rocno(pot: str) -> None:
         k += 1
     zdaj = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     with open(os.path.join(info, os.path.basename(cilj) + ".trashinfo"), "w", encoding="utf-8") as d:
-        d.write(f"[Trash Info]\nPath={urllib.parse.quote(pot)}\nDeletionDate={zdaj}\n")
+        d.write(f"[Trash Info]\nPath={urllib.parse.quote(os.fsencode(pot))}\nDeletionDate={zdaj}\n")
     try:
         shutil.move(pot, cilj)
     except OSError as e:
@@ -77,6 +77,23 @@ def _v_smeti_rocno(pot: str) -> None:
 
 
 # ------------------------------------------------------------------ ime in mapa
+
+def _prestavi(pot: str, cilj: str) -> None:
+    """Brez prepisa datoteke, ki nastane med preverbo in premikom; na drug disk gre cela kopija ali nic.
+    "delno": kopija je na mestu, na starem mestu pa je nekaj ostalo (os_datoteke._prestavi)."""
+    try:
+        if os.name == "nt":                     # os.rename na Windows obstojecega ne prepise sam
+            shutil.move(pot, cilj)
+            return
+        from core import os_datoteke
+        cel = os_datoteke._prestavi(pot, cilj)
+    except FileExistsError as e:
+        raise NapakaUrejanja("obstaja") from e
+    except OSError as e:
+        raise NapakaUrejanja("ni_dovoljeno") from e
+    if not cel:
+        raise NapakaUrejanja("delno")
+
 
 def preimenuj(pot: str, novo_ime: str) -> str:
     """Preimenuje datoteko ali mapo v isti mapi; obstojece nikoli ne prepise. Vrne novo pot."""
@@ -86,10 +103,7 @@ def preimenuj(pot: str, novo_ime: str) -> str:
         return pot
     if os.path.lexists(cilj):
         raise NapakaUrejanja("obstaja")
-    try:
-        os.rename(pot, cilj)
-    except OSError as e:
-        raise NapakaUrejanja("ni_dovoljeno") from e
+    _prestavi(pot, cilj)
     return cilj
 
 
@@ -104,10 +118,7 @@ def premakni(pot: str, mapa: str) -> str:
         raise NapakaUrejanja("ni_dovoljeno")  # mape ne moremo premakniti vase
     if os.path.lexists(cilj):
         raise NapakaUrejanja("obstaja")
-    try:
-        shutil.move(pot, cilj)
-    except OSError as e:
-        raise NapakaUrejanja("ni_dovoljeno") from e
+    _prestavi(pot, cilj)
     return cilj
 
 

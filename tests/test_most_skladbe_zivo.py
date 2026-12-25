@@ -53,9 +53,11 @@ class MostSkladbe(unittest.TestCase):
                 time.sleep(0.01)
         self.assertEqual(pogled.get_title(), "ni")    # skripta strani mostu ne vidi
         self.assertTrue(prejeto)
-        # Most od 1.0.127 pove tudi, ali je posnetek prenos v zivo (»V zivo« na seznamih); ponarejena sporocila imajo stanje 0.
-        self.assertTrue(all({k: v for k, v in x.items() if k != "zivo"} == {"stanje": 1, "v": "59o4m222aVw"}
-                            and isinstance(x.get("zivo", False), bool) for x in prejeto), prejeto)
+        # Most pove tudi, ali je posnetek prenos v zivo (od 1.0.127), ter cas in trajanje (od 1.0.150); ponarejena sporocila
+        # imajo stanje 0.
+        dodatno = {"zivo": bool, "cas": (int, float), "trajanje": (int, float)}
+        self.assertTrue(all({k: v for k, v in x.items() if k not in dodatno} == {"stanje": 1, "v": "59o4m222aVw"}
+                            and all(isinstance(x[k], t) for k, t in dodatno.items() if k in x) for x in prejeto), prejeto)
 
 
 if __name__ == "__main__":

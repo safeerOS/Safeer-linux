@@ -365,7 +365,7 @@ def test_kopija_ne_izbrise_cilja_ki_ga_je_med_tem_ustvaril_drug_program(dom, tmp
         return ime
     monkeypatch.setattr(D, "_prosto_ime", prosto_ime_in_tekma)
     r = D.prilepi([str(vir)], str(cilj))
-    assert r["narejeno"] == [] and r["napake"] == [{"pot": str(vir), "napaka": "napaka"}]
+    assert r["narejeno"] == [] and r["napake"] == [{"pot": str(vir), "napaka": "obstaja"}]
     assert (cilj / "album" / "tuje.txt").exists(), "mapa drugega programa je bila izbrisana"
     assert (cilj / "album" / "tuje.txt").read_text(encoding="utf-8") == "tuje"
     assert (vir / "slika.jpg").exists()
@@ -378,10 +378,9 @@ def test_napol_narejena_lastna_kopija_se_se_vedno_pospravi(dom, tmp_path, monkey
     cilj = tmp_path / "cilj"
     cilj.mkdir()
 
-    def kopija_brez_prostora(od, do, **_k):
-        os.mkdir(do)
+    def kopija_brez_prostora(_od, _do, _koliko):
         raise OSError(28, "ENOSPC")
-    monkeypatch.setattr(D.shutil, "copytree", kopija_brez_prostora)
+    monkeypatch.setattr(D.os, "copy_file_range", kopija_brez_prostora)
     r = D.prilepi([str(vir)], str(cilj))
     assert r["napake"] == [{"pot": str(vir), "napaka": "ni_prostora"}] and os.listdir(cilj) == []
 
@@ -401,7 +400,7 @@ def test_opis_v_smeteh_ostane_ce_predmeta_ni_bilo_mogoce_izbrisati(dom, monkeypa
     def ne_gre(pot, *_a, **_k):
         raise PermissionError(13, "EACCES", pot)
     with monkeypatch.context() as m:
-        m.setattr(D.shutil, "rmtree", ne_gre)
+        m.setattr(D.os, "unlink", ne_gre)              # mapa ostane; osnutek.txt brise os.remove
         r = D.izprazni_smeti()
         assert (r["ok"], r["izbrisano"], r["ostalo"]) == (True, 1, 1)
     assert sorted(os.listdir(os.path.join(smeti, "files"))) == ["Stare slike"]

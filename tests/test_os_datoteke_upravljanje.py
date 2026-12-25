@@ -1,7 +1,9 @@
 """Upravljanje datotek v Safeer OS (core/os_datoteke.py): kopiraj/premakni, Smeti z obnovitvijo, nosilci, lastnosti, slicice."""
+import ctypes
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -158,15 +160,8 @@ class TestSmeti(Osnova):
         os.symlink(zunaj, os.path.join(mod, "vez"))
         for m, pravice in (("a/b", 0o000), ("a", 0o555), ("", 0o555)):
             os.chmod(os.path.join(mod, m), pravice)
-        odprte, pravi = [], shutil.rmtree
-
-        def rmtree(pot, *a, **k):       # root brise tudi brez pravic: preverimo pravice same
-            odprte.extend(os.stat(os.path.join(mod, m)).st_mode & 0o700 for m in ("", "a", "a/b"))
-            return pravi(pot, *a, **k)
         try:
-            with mock.patch.object(D.shutil, "rmtree", rmtree):
-                self.assertEqual(D.izprazni_smeti()["ostalo"], 0)
-            self.assertEqual(odprte, [0o700] * 3)
+            self.assertEqual(D.izprazni_smeti()["ostalo"], 0)
             self.assertFalse(os.path.lexists(mod))
             self.assertEqual(os.stat(zunaj).st_mode & 0o777, 0o500)
             self.assertTrue(os.path.exists(os.path.join(zunaj, "dokument.txt")))
@@ -190,22 +185,88 @@ class TestSmeti(Osnova):
         finally:
             os.chmod(disk, 0o755)
 
-    def test_izprazni_pregloboko_drevo_ne_ustavi_ostalih(self):
+    def test_izprazni_poljubno_globoko_drevo(self):
+        # Pot je daljsa od PATH_MAX, map je vec kot dovoljenih rekurzij in odprtih datotek.
         self.v_smeteh("globoko/a", "prosto/b")
+        mapa = os.open(os.path.join(D._mapa_smeti(), "files", "globoko"), os.O_RDONLY)
+        for _i in range(3000):
+            os.mkdir("mapa", dir_fd=mapa)
+            nova = os.open("mapa", os.O_RDONLY, dir_fd=mapa)
+            os.close(mapa)
+            mapa = nova
+        os.close(mapa)
+        try:
+            r = D.izprazni_smeti()
+        finally:        # ob padcu bi se na ostanku ustavilo pospravljanje vseh naslednjih tekov (shutil.rmtree je rekurziven)
+            subprocess.run(["rm", "-rf", os.path.join(D._mapa_smeti(), "files", "globoko")], check=True)
+        self.assertEqual((r["izbrisano"], r["ostalo"]), (2, 0))
 
-        def rmtree(pot, *a, _pravi=shutil.rmtree, **k):
-            if os.path.basename(pot) == "globoko":
-                raise RecursionError
-            return _pravi(pot, *a, **k)
-        def walk(pot, *a, _pravi=os.walk, **k):         # Python 3.10 in 3.11: tudi os.walk je rekurziven
-            if os.path.basename(pot) == "globoko":
-                raise RecursionError
-            return _pravi(pot, *a, **k)
-        for krog in (mock.patch.object(D.os, "walk", os.walk), mock.patch.object(D.os, "walk", walk)):
-            self.v_smeteh("prosto/b")
-            with mock.patch.object(D.shutil, "rmtree", rmtree), krog:
+    def test_priklop_sredi_praznjenja_ostane(self):
+        # Disk se priklopi v mapo v Smeteh po preverbi priklopov: prepozna ga odprta mapa sama (mnt_id).
+        self.v_smeteh("projekt/disk/dokument", "projekt/a")
+        disk = os.path.join(D._mapa_smeti(), "files", "projekt", "disk")
+        os.chmod(disk, 0o555)
+        st, prava = os.stat(disk), D._id_priklopa
+        try:
+            with mock.patch.object(D, "_id_priklopa", lambda fd: "drug" if os.path.samestat(os.fstat(fd), st) else prava(fd)):
                 r = D.izprazni_smeti()
-            self.assertEqual((r["izbrisano"], r["ostalo"]), (1, 1))
+            self.assertEqual((r["ostalo"], r["ostaloBajtov"]), (1, 0))
+            self.assertEqual(os.listdir(os.path.dirname(disk)), ["disk"])
+            self.assertEqual((os.listdir(disk), os.stat(disk).st_mode & 0o777), (["dokument"], 0o555))
+        finally:
+            os.chmod(disk, 0o755)
+
+    def test_mapa_premaknjena_med_praznjenjem(self):
+        # Program mapo sredi brisanja premakne iz Smeti: ».." potem ni vec mapa v Smeteh in tam ne brisemo.
+        self.v_smeteh("projekt/m/a")
+        zunaj = os.path.join(self.tmp, "zunaj")
+        self.pisi(os.path.join(zunaj, "projekt", "dokument"))
+        projekt, prava = os.path.join(D._mapa_smeti(), "files", "projekt"), D._izprazni_mapo
+
+        def premakni(fd, koren, odtisi=None):
+            izid = prava(fd, koren, odtisi)
+            if os.path.exists(os.path.join(projekt, "m")) and not izid[0]:
+                os.rename(os.path.join(projekt, "m"), os.path.join(zunaj, "m"))
+            return izid
+        with mock.patch.object(D, "_izprazni_mapo", premakni):
+            self.assertEqual(D.izprazni_smeti()["ostalo"], 0)       # kar je ostalo v Smeteh, je izbrisano
+        self.assertEqual(sorted(os.listdir(zunaj)), ["m", "projekt"])
+        self.assertTrue(os.path.exists(os.path.join(zunaj, "projekt", "dokument")))
+
+    def test_mapa_obnovljena_med_praznjenjem_obdrzi_datoteke_in_pravice(self):
+        # Uporabnik obnovi mapo (ali njeno nadrejeno), medtem ko praznjenje v njej ze brise.
+        for kaj in ("projekt", "projekt/m"):
+            self.v_smeteh("projekt/m/1", "projekt/m/2", "projekt/m/3", "projekt/z/film")
+            koren, zunaj, pravi = os.path.join(D._mapa_smeti(), "files"), os.path.join(self.tmp, "z" + str(len(kaj))), os.unlink
+            os.chmod(os.path.join(koren, "projekt", "m"), 0o555)
+            izbrisane = []
+
+            def unlink(ime, k=kaj, z=zunaj, **kw):
+                pravi(ime, **kw)
+                if ime in "123":
+                    izbrisane.append(ime)
+                    if len(izbrisane) == 1:
+                        os.rename(os.path.join(koren, k), z)
+            with mock.patch.object(D.os, "unlink", unlink):
+                r = D.izprazni_smeti()
+            m = os.path.join(zunaj, "m") if kaj == "projekt" else zunaj
+            self.assertEqual((len(izbrisane), len(os.listdir(m)), os.stat(m).st_mode & 0o777), (1, 2, 0o555), kaj)
+            self.assertEqual((r["ostalo"], os.listdir(koren)), (0, []), kaj)
+            os.chmod(m, 0o755)
+
+    def test_preostala_mapa_dobi_pravice_nazaj(self):
+        self.v_smeteh("mod/zaprta", "mod/prosta")
+        mod, pravi = os.path.join(D._mapa_smeti(), "files", "mod"), os.unlink
+        os.chmod(mod, 0o555)
+
+        def unlink(pot, **k):
+            if pot == "zaprta":
+                raise PermissionError(13, "EACCES", pot)
+            return pravi(pot, **k)
+        with mock.patch.object(D.os, "unlink", unlink):
+            self.assertEqual(D.izprazni_smeti()["ostalo"], 1)
+        self.assertEqual((os.listdir(mod), os.stat(mod).st_mode & 0o777), (["zaprta"], 0o555))
+        os.chmod(mod, 0o755)
 
     def test_velikost_ostanka_ne_sledi_povezavi(self):
         self.pisi(os.path.join(self.tmp, "zunaj", "velika"), "x" * 500000)
@@ -306,6 +367,265 @@ class TestLastnostiInSlicice(Osnova):
         self.assertEqual(D.slicica(self.pisi(os.path.join(self.a, "a.txt"))), "")
         self.assertEqual(D.slicica(self.pisi(os.path.join(self.a, "pokvarjena.jpg"), "ni slika")), "")
         self.assertEqual(os.listdir(self.a).count("pokvarjena.jpg"), 1)
+
+
+class TestPremikNaDrugDisk(Osnova):
+    """Premik na drug disk je kopija in izbris: izvirnik gre sele, ko je cela kopija na mestu in zapisana na disk."""
+
+    def setUp(self):
+        super().setUp()
+        self.drug = tempfile.mkdtemp(prefix="safeer-dat-", dir="/dev/shm")
+        self.addCleanup(shutil.rmtree, self.drug, True)
+        if os.stat(self.drug).st_dev == os.stat(self.a).st_dev:
+            self.skipTest("ni drugega diska")
+        self.vir = os.path.join(self.a, "album")
+        self.pisi(os.path.join(self.vir, "pod", "slika.txt"), "slika")
+        os.symlink("pod", os.path.join(self.vir, "povezava"))
+
+    def _izvirnik_cel(self):
+        with open(os.path.join(self.vir, "pod", "slika.txt")) as f:
+            self.assertEqual(f.read(), "slika")
+        self.assertEqual(os.listdir(self.drug), [], "polovicna kopija ne ostane")
+
+    def test_tja_in_nazaj(self):
+        r = D.prilepi([self.vir], self.drug, premakni=True)
+        self.assertEqual((r["ok"], r["napake"], os.listdir(self.drug)), (True, [], ["album"]))
+        self.assertFalse(os.path.exists(self.vir))
+        self.assertEqual(os.readlink(os.path.join(self.drug, "album", "povezava")), "pod")
+        self.assertTrue(D.razveljavi({"vrsta": "premik", "pari": r["pari"]})["ok"])
+        self._izvirnik_cel()
+
+    def test_neuspela_kopija_ne_ostane(self):
+        os.mkfifo(os.path.join(self.vir, "cev"))            # cevi ni mogoce kopirati
+        r = D.prilepi([self.vir], self.drug, premakni=True)
+        self.assertEqual((r["narejeno"], len(r["napake"])), ([], 1))
+        self._izvirnik_cel()
+
+    def test_brez_potrjenega_zapisa_izvirnik_ostane(self):
+        with mock.patch.object(D, "_zapisi_na_disk", side_effect=OSError(5, "napaka diska")):
+            r = D.prilepi([self.vir], self.drug, premakni=True)
+        self.assertEqual((r["narejeno"], len(r["napake"])), ([], 1))
+        self._izvirnik_cel()
+
+    def test_mapa_s_priklopljenim_diskom_ostane(self):
+        priklop = os.path.join(os.path.realpath(self.vir), "pod")
+        with mock.patch.object(D, "_priklopi", return_value={"/", priklop}):
+            r = D.prilepi([self.vir], self.drug, premakni=True)
+        self.assertEqual([n["napaka"] for n in r["napake"]], ["ni_dovoljeno"])
+        self._izvirnik_cel()
+
+    def test_izvirnik_ki_ga_ni_mogoce_izbrisati_se_pove(self):
+        with mock.patch.object(D, "_izbrisi_mapo", return_value=0):
+            r = D.prilepi([self.vir], self.drug, premakni=True)
+        self.assertEqual([n["napaka"] for n in r["napake"]], ["ni_dovoljenja"])
+        self.assertTrue(os.path.exists(os.path.join(self.drug, "album", "pod", "slika.txt")))
+        self.assertEqual(r["narejeno"], [os.path.join(self.drug, "album")])
+
+    def test_med_premikom_dodana_in_spremenjena_datoteka_ostaneta(self):
+        """Kar drug program med kopiranjem doda ali spremeni v izvirni mapi, na drugem disku ni: ne sme izginiti."""
+        self.pisi(os.path.join(self.vir, "dnevnik.txt"), "staro")
+        pravi = D._zapisi_na_disk
+
+        def drug_program(mapa):
+            self.pisi(os.path.join(self.vir, "pod", "nova.txt"), "nova")
+            self.pisi(os.path.join(self.vir, "dnevnik.txt"), "staro in novo")
+            pravi(mapa)
+        with mock.patch.object(D, "_zapisi_na_disk", side_effect=drug_program):
+            r = D.prilepi([self.vir], self.drug, premakni=True)
+        self.assertEqual(r["narejeno"], [os.path.join(self.drug, "album")])
+        self.assertEqual(len(r["napake"]), 1, "ostanek na starem mestu se pove")
+        self.assertEqual(sorted(os.listdir(self.vir)), ["dnevnik.txt", "pod"])
+        self.assertEqual(os.listdir(os.path.join(self.vir, "pod")), ["nova.txt"])
+        with open(os.path.join(self.vir, "dnevnik.txt")) as f:
+            self.assertEqual(f.read(), "staro in novo")
+
+    def test_med_premikom_spremenjena_posamezna_datoteka_ostane(self):
+        vir = self.pisi(os.path.join(self.a, "zapis.txt"), "staro")
+        with mock.patch.object(D, "_zapisi_na_disk", side_effect=lambda _m: self.pisi(vir, "staro in novo")):
+            r = D.prilepi([vir], self.drug, premakni=True)
+        self.assertEqual(len(r["napake"]), 1)
+        with open(vir) as f:
+            self.assertEqual(f.read(), "staro in novo")
+
+    def test_povezava_na_priklopljen_disk_gre_na_drug_disk(self):
+        """Premakne se povezava, ne disk za njo."""
+        pot, cilj = os.path.join(os.path.dirname(self.vir), "povezava"), os.path.join(self.drug, "povezava")
+        os.symlink("/proc", pot)
+        self.assertTrue(D._prestavi(pot, cilj))
+        self.assertEqual(os.readlink(cilj), "/proc")
+        self.assertFalse(os.path.lexists(pot))
+
+    def test_mapa_samo_za_branje_gre_na_drug_disk(self):
+        os.chmod(os.path.join(self.vir, "pod"), 0o555)
+        os.chmod(self.vir, 0o555)
+        r = D.prilepi([self.vir], self.drug, premakni=True)
+        kopija = os.path.join(self.drug, "album")
+        self.addCleanup(lambda: [os.chmod(m, 0o755) for m in (kopija, os.path.join(kopija, "pod")) if os.path.isdir(m)])
+        self.assertEqual((r["napake"], os.path.exists(self.vir)), ([], False))
+        self.assertEqual([os.stat(m).st_mode & 0o777 for m in (kopija, os.path.join(kopija, "pod"))], [0o555, 0o555])
+
+
+class TestKopiranje(Osnova):
+    """Zgled KIO (KDE): kopija nastane pod zacasnim imenom, prostor se preveri prej, omejitve diska ne podrejo kopije."""
+
+    def test_tuja_datoteka_nastala_med_kopiranjem_ostane(self):
+        vir = self.pisi(os.path.join(self.a, "pismo.txt"), "moje")
+        cilj = self.pisi(os.path.join(self.b, "pismo.txt"), "tuje")
+        with mock.patch.object(D, "_prosto_ime", side_effect=lambda _m, ime: ime):
+            r = D.prilepi([vir], self.b)
+        self.assertEqual((r["narejeno"], [n["napaka"] for n in r["napake"]]), ([], ["obstaja"]))
+        with open(cilj) as f:
+            self.assertEqual(f.read(), "tuje")
+        self.assertEqual(os.listdir(self.b), ["pismo.txt"])
+
+    def test_dokler_kopija_ni_cela_koncnega_imena_ni(self):
+        """Ob izpadu elektrike sredi kopiranja ne sme ostati okrnjena datoteka s pravim imenom."""
+        vir = self.pisi(os.path.join(self.a, "film.mkv"), "x" * 1000)
+        videno = []
+        prava = D._prenesi_lastnosti
+        with mock.patch.object(D, "_prenesi_lastnosti", side_effect=lambda a, b: (videno.append(
+                os.path.lexists(os.path.join(self.b, "film.mkv"))), prava(a, b))):
+            r = D.prilepi([vir], self.b)
+        self.assertEqual((r["ok"], videno, os.listdir(self.b)), (True, [False], ["film.mkv"]))
+
+    def test_brez_prostora_se_kopiranje_ne_zacne(self):
+        viri = [self.pisi(os.path.join(self.a, ime), "x" * 600) for ime in ("ena", "dve")]
+        with mock.patch.object(D.shutil, "disk_usage", return_value=mock.Mock(total=5000, free=1000)):
+            r = D.prilepi(viri, self.b)
+        self.assertEqual([n["napaka"] for n in r["napake"]], ["ni_prostora"] * 2, "vsaka zase gre, obe skupaj ne")
+        self.assertEqual(os.listdir(self.b), [])
+
+    def test_neznan_prostor_ne_ustavi_kopiranja(self):
+        vir = self.pisi(os.path.join(self.a, "ena"))
+        for prostor in ({"return_value": mock.Mock(total=0, free=0)}, {"side_effect": OSError(38, "ni podprto")}):
+            with mock.patch.object(D.shutil, "disk_usage", **prostor):
+                self.assertTrue(D.prilepi([vir], self.b)["ok"])
+
+    def test_disk_brez_pravic_ne_podre_kopije(self):
+        """USB kljuc ali omrezna mapa pravic pogosto ne sprejme: vsebina je vazna, kopija ostane."""
+        self.pisi(os.path.join(self.a, "album", "slika.txt"), "slika")
+        with mock.patch.object(D.shutil, "copystat", side_effect=PermissionError(1, "ni dovoljeno")):
+            r = D.prilepi([os.path.join(self.a, "album")], self.b)
+        self.assertEqual(r["napake"], [])
+        with open(os.path.join(self.b, "album", "slika.txt")) as f:
+            self.assertEqual(f.read(), "slika")
+
+    def test_povezava_na_disku_brez_povezav_se_izpusti_in_pove(self):
+        mapa = os.path.join(self.a, "album")
+        self.pisi(os.path.join(mapa, "slika.txt"), "slika")
+        os.symlink("slika.txt", os.path.join(mapa, "povezava"))
+        with mock.patch.object(D.os, "symlink", side_effect=PermissionError(1, "ni dovoljeno")):
+            r = D.prilepi([mapa], self.b)
+        self.assertEqual(r["narejeno"], [os.path.join(self.b, "album")])
+        self.assertEqual(r["napake"], [{"pot": os.path.join(mapa, "povezava"), "napaka": "ni_povezav"}])
+        self.assertEqual(os.listdir(os.path.join(self.b, "album")), ["slika.txt"])
+
+    def test_naprava_ali_cev_se_ne_bere(self):
+        """/dev/zero bi se bral v neskoncnost in napolnil disk."""
+        mapa = os.path.join(self.a, "album")
+        os.makedirs(mapa)
+        os.mkfifo(os.path.join(mapa, "cev"))
+        for vir in ("/dev/null", mapa):
+            r = D.prilepi([vir], self.b)
+            self.assertEqual((r["narejeno"], [n["napaka"] for n in r["napake"]]), ([], ["ni_dovoljeno"]))
+        self.assertEqual(os.listdir(self.b), [])
+
+    def test_datoteka_prevelika_za_disk(self):
+        vir = self.pisi(os.path.join(self.a, "film.mkv"), "x" * 5000)
+        with mock.patch.object(D.os, "copy_file_range", side_effect=OSError(27, "prevelika")):
+            r = D.prilepi([vir], self.b)
+        self.assertEqual([n["napaka"] for n in r["napake"]], ["prevelika"])
+        self.assertEqual(os.listdir(self.b), [])
+
+    def test_brez_hitrega_kopiranja_je_vsebina_enaka(self):
+        vir = os.path.join(self.a, "podatki.bin")
+        vsebina = os.urandom(3 * 1024 * 1024 + 7)
+        with open(vir, "wb") as f:
+            f.write(vsebina)
+        os.utime(vir, (1_600_000_000, 1_600_000_000))
+        with mock.patch.object(D.os, "copy_file_range", side_effect=OSError(18, "drug disk")):
+            self.assertTrue(D.prilepi([vir], self.b)["ok"])
+        with open(os.path.join(self.b, "podatki.bin"), "rb") as f:
+            self.assertEqual(f.read(), vsebina)
+        self.assertEqual(os.stat(os.path.join(self.b, "podatki.bin")).st_mtime, 1_600_000_000)
+
+    def test_mapa_v_sebe_po_drugi_poti_se_ustavi(self):
+        """mount --bind: cilj je ista mapa pod drugo potjo; kopija bi kopirala samo sebe v neskoncnost."""
+        mapa = os.path.join(self.a, "album")
+        self.pisi(os.path.join(mapa, "slika.txt"))
+        with self.assertRaises(OSError):
+            D._kopiraj(mapa, os.path.join(mapa, "kopija"))
+        self.assertEqual(os.listdir(mapa), ["slika.txt"])
+
+    def test_ostanek_prekinjenega_kopiranja_se_pospravi_tekoce_pa_ne(self):
+        vir = self.pisi(os.path.join(self.a, "ena"))
+        ostanek, sveza = (os.path.join(self.b, D.PREDPONA_PRENOSA + i) for i in ("star", "svez"))
+        for m in (ostanek, sveza):
+            self.pisi(os.path.join(m, "del"))
+        os.utime(ostanek, (time.time() - 3 * 86400,) * 2)
+        import fcntl
+        zaklep = os.open(ostanek, os.O_RDONLY)
+        fcntl.flock(zaklep, fcntl.LOCK_EX)
+        D.prilepi([vir], self.b)
+        self.assertTrue(os.path.exists(ostanek), "kopiranje, ki se tece, je zaklenjeno")
+        os.close(zaklep)
+        D.prilepi([vir], self.b)
+        self.assertEqual((os.path.exists(ostanek), os.path.exists(sveza)), (False, True))
+
+
+class TestBrezPrepisa(Osnova):
+    def test_datoteka_ki_nastane_tik_pred_premikom_ostane(self):
+        """Med preverbo in premikom nastane datoteka z istim imenom: os.rename bi jo zamenjal."""
+        vir = self.pisi(os.path.join(self.a, "pismo.txt"), "moje")
+        cilj = self.pisi(os.path.join(self.b, "pismo.txt"), "tuje")
+        with mock.patch.object(D, "_prosto_ime", side_effect=lambda _m, ime: ime):
+            r = D.prilepi([vir], self.b, premakni=True)
+        self.assertEqual((r["narejeno"], [n["napaka"] for n in r["napake"]]), ([], ["obstaja"]))
+        for pot, vsebina in ((vir, "moje"), (cilj, "tuje")):
+            with open(pot) as f:
+                self.assertEqual(f.read(), vsebina)
+
+    def test_disk_brez_te_moznosti(self):
+        class Star:
+            def renameat2(self, *_a):
+                ctypes.set_errno(22)
+                return -1
+        vir, cilj = self.pisi(os.path.join(self.a, "x")), os.path.join(self.b, "x")
+        with mock.patch.object(ctypes, "CDLL", return_value=Star()):
+            D._preimenuj_brez_prepisa(vir, cilj)
+            self.pisi(vir, "drugi")
+            self.assertRaises(FileExistsError, D._preimenuj_brez_prepisa, vir, cilj)
+
+    def test_domaca_mapa_pod_drugo_potjo(self):
+        """mount --bind domace mape: druga pot, ista mapa (isti inode)."""
+        dom = os.path.join(self.tmp, "dom")
+        os.makedirs(dom)
+        prava = os.path.samestat
+        with mock.patch.dict(os.environ, HOME=dom), \
+                mock.patch.object(os.path, "samestat", side_effect=lambda x, y: prava(x, y) or prava(y, os.stat(dom))):
+            r = D.prilepi([self.a], self.b, premakni=True)
+        self.assertEqual([n["napaka"] for n in r["napake"]], ["ni_dovoljeno"])
+        self.assertTrue(os.path.isdir(self.a))
+
+
+class TestObnovaNavadnihImen(Osnova):
+    def test_ime_ki_ni_utf8(self):
+        """Path=%F6 v .trashinfo je bajt, ne znak: obnova ga je zamenjala z U+FFFD in datoteko dala v drugo mapo."""
+        smeti = os.path.join(self.tmp, "share", "Trash")
+        self.pisi(os.path.join(smeti, "files", "x"), "vsebina")
+        mapa = os.fsencode(self.a) + b"/k\xf6ln"
+        self.pisi(os.path.join(smeti, "info", "x.trashinfo"),
+                  "[Trash Info]\nPath=%s/k%%F6ln/pismo.txt\nDeletionDate=2026-12-25T10:00:00\n" % self.a)
+        json.dumps(D.smeti())
+        self.assertTrue(D.obnovi_iz_smeti("x")["ok"])
+        self.assertTrue(os.path.exists(mapa + b"/pismo.txt"))
+
+    def test_pokvarjena_pot(self):
+        smeti = os.path.join(self.tmp, "share", "Trash")
+        self.pisi(os.path.join(smeti, "files", "x"))
+        self.pisi(os.path.join(smeti, "info", "x.trashinfo"), "[Trash Info]\nPath=/a%00b\n")
+        self.assertEqual(D.obnovi_iz_smeti("x"), {"ok": False, "napaka": "ni_izvirne_poti"})
+        self.assertTrue(os.path.exists(os.path.join(smeti, "files", "x")))
 
 
 class TestRazveljavi(Osnova):

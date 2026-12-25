@@ -121,6 +121,13 @@ class Osnova(unittest.TestCase):
                     "priljubljenoNastavi": lambda: s.nastavi(a[0], a[1]),
                 }
                 odg = pravi[metoda]() if metoda in pravi else test.odgovori.get(metoda, [])
+                try:
+                    odg = odg(*a) if callable(odg) else odg
+                    if isinstance(odg, RuntimeError):
+                        raise odg
+                except RuntimeError as e:                        # napaka mostu
+                    pogled.qml_odgovor(klic_id, False, str(e))
+                    return
                 pogled.qml_odgovor(klic_id, True, odg)
         prava = os_lupina.Namizje._lastna
 

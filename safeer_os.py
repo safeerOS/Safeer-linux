@@ -5999,7 +5999,10 @@ class SafeerOS(Gtk.Application):
             for e in _nedavni().get_items():
                 if not e.exists() or not e.is_local():
                     continue
-                pot = GLib.filename_from_uri(e.get_uri())[0]
+                try:
+                    pot = GLib.filename_from_uri(e.get_uri())[0]
+                except GLib.Error:                  # pokvarjen vnos drugega programa ne skrije ostalih
+                    continue
                 mapa = os.path.isdir(pot)
                 cas = e.get_modified()          # GTK 3: int (time_t); novejsi: GLib.DateTime
                 cas = cas.to_unix() if hasattr(cas, "to_unix") else int(cas or 0)
@@ -7715,8 +7718,11 @@ class SafeerOS(Gtk.Application):
             return None
         return {"stanje": "predvaja" if p.get("igra") else "premor", "naslov": str(p.get("naslov") or ""),
                 "izvajalec": str(p.get("izvajalec") or ""), "slika": str(p.get("slika") or ""), "vrsta": "glasba",
-                "izvor": "Spotify", "indeks": -1, "zacetniIndeks": 0, "skupaj": 0, "vrstaSeznam": [], "pozicija": 0,
-                "trajanje": 0, "napaka": "", "vrstaStrani": True, "spotify": True}      # vrsto vodi Spotify
+                "izvor": "Spotify", "indeks": -1, "zacetniIndeks": 0, "skupaj": 0, "vrstaSeznam": [],
+                # Med oglasom polozaja (in s tem premika) ni: oglasa ne preskakujemo.
+                "pozicija": 0 if p.get("oglas") else p.get("polozaj") or 0,
+                "trajanje": 0 if p.get("oglas") else p.get("trajanje") or 0,
+                "napaka": "", "vrstaStrani": True, "spotify": True}      # vrsto vodi Spotify
 
     def _medijski_podatki(self) -> dict:
         yt = self._yt_predvajanje()
@@ -7784,6 +7790,9 @@ class SafeerOS(Gtk.Application):
             return self._katalog_youtube_ukaz("zapri")        # zapre pogled: yt_zaprt ustavi tudi vrsto strani
         if ukaz == "odpri" and self._medijska_plast is not None:
             return self._pokazi_medijsko_plast()        # klik na mini predvajalnik: video spet v oknu
+        if ukaz == "skok" and self._katalog.yt_odlozi_skok(max(0.0, float(vrednost))):
+            self._po_skoku(max(0.0, float(vrednost)))
+            return True
         if ukaz == "skok" and yt.get("trajanje"):
             cilj = max(0.0, min(float(vrednost), float(yt["trajanje"])))
             if self._katalog_youtube_ukaz("seekTo", cilj):
@@ -7803,7 +7812,16 @@ class SafeerOS(Gtk.Application):
         yt = self._yt_predvajanje()
         if yt is not None:          # katalog jo lahko hkrati konca (nit): podatke beremo enkrat
             return self._yt_ukaz(ukaz, yt, vrednost)
-        if self._sp_predvajanje() is not None:
+        sp = self._sp_predvajanje()
+        if sp is not None:
+            if ukaz == "skok":
+                cilj, racun = max(0.0, min(float(vrednost), float(sp["trajanje"]))), self._sp_racun()
+                if not sp["trajanje"] or racun is None:
+                    return False
+                threading.Thread(target=racun.upravljaj, args=("cas", cilj / sp["trajanje"], racun.premaknjeno(cilj)),
+                                 name="safeer-spotify-ukaz", daemon=True).start()
+                self._po_skoku(cilj)
+                return True
             if ukaz == "odpri":
                 return bool(self._odpri_razdelek("media"))      # Spotify nima svojega okna: pokaze ga Medijski center
             # Tipke pripomockov in sistema za Spotify: ukaz gre strani v Safeer DRM (do 5 s), zato v niti, ne na glavni.

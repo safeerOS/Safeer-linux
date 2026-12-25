@@ -33,7 +33,7 @@ ComboBox {
         Text { text: izbira.displayText; textFormat: Text.PlainText; color: koren.paleta.besedilo; font: izbira.font; elide: Text.ElideRight
                width: izbira.width - 50; anchors.verticalCenter: parent.verticalCenter }
     }
-    indicator: Text { text: "▾"; color: koren.paleta.medlo; x: izbira.width - 22; anchors.verticalCenter: parent.verticalCenter }
+    indicator: Text { textFormat: Text.PlainText; text: "▾"; color: koren.paleta.medlo; x: izbira.width - 22; anchors.verticalCenter: parent.verticalCenter }
     delegate: ItemDelegate {
         width: izbira.width
         contentItem: Text { text: modelData.ime; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(12); elide: Text.ElideRight }

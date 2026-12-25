@@ -111,6 +111,18 @@ class Predpomnilniki(Osnova):
                 c.pocisti(["pip"], self.dom, procesi=lambda: set())
             self.assertTrue(os.path.exists(tuja), vez)
 
+    def test_priklopljeno_povemo(self):
+        for rel in (".cache/pip/x/a", ".cache/thumbnails/a", ".cache/uv/archive-v0/paket/a"):
+            self.pisi(rel)
+        pot = lambda *rel: {"/"} | {os.path.join(self.dom, r) for r in rel}  # noqa: E731
+        pip, slicice, uv = ({"id": i, "ime": c.IMENA.get(i, "")} for i in ("pip", "slicice", "uv"))
+        for priklopi, pricakovano in ((pot(), []), (pot(".cache/pip"), [pip]), (pot(".cache/pip/x"), [pip]),
+                                      (pot(".cache/thumbnails"), [slicice]), (pot(".cache/uv/archive-v0"), [uv]),
+                                      (pot(".cache"), [{"id": "", "ime": "~/.cache"}])):
+            with mock.patch.object(c, "_priklopi", lambda: priklopi):
+                p = c.pregled(self.dom, procesi=lambda: set())
+            self.assertEqual((p["priklopljeno"], p["zaprto"]), (pricakovano, []), priklopi)
+
     def test_priklopi_iz_mountinfo(self):
         p = self.pisi("mi", "36 35 98:0 /mnt1 /home/u/.cache/a\\040b rw - ext3 /dev/root rw\n".encode())
         self.assertEqual(c._priklopi(p), {"/home/u/.cache/a b"})
@@ -322,6 +334,53 @@ class Predpomnilniki(Osnova):
             return pravi(pot, *a, **k)
         with mock.patch.object(c.os, "stat", brez):
             self.assertEqual(c.pregled(self.dom, procesi=lambda: set())["skupine"], [])
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root bere povsod")
+    def test_zaprto_celo_mapo_povemo_enkrat(self):
+        self.pisi(".cache/pip/a")
+        self.pisi(".npm/_cacache/a")
+        for mapa in (".cache", ".npm"):
+            os.chmod(os.path.join(self.dom, mapa), 0o000)
+        try:
+            p = c.pregled(self.dom, procesi=lambda: set())
+        finally:
+            for mapa in (".cache", ".npm"):
+                os.chmod(os.path.join(self.dom, mapa), 0o755)
+        self.assertEqual(p["zaprto"], [{"id": "", "ime": "~/.cache"}, {"id": "", "ime": "~/.npm"}])
+
+    def test_po_roku_ne_preverja_neprebranih_map(self):
+        for i in range(300):
+            self.pisi(".cache/pip/%d/a" % i)
+        korakov, klici, prava = iter([False] * 1), [], c._zaprta        # prebran je samo koren
+        with mock.patch.object(c, "_zaprta", lambda p: (klici.append(p), prava(p))[1]):
+            c._meri("pip", os.path.join(self.dom, ".cache/pip"), time.time(), c._priklopi(), lambda: next(korakov, True))
+        self.assertLessEqual(len(klici), 1)
+
+    def test_ostanek_je_izmerjen(self):
+        a, b = self.pisi(".cache/pip/a", mb=2), self.pisi(".cache/pip/b", mb=1)
+        self.staraj(a, b)
+        st = {os.path.basename(p): c._bajtov(os.lstat(p)) for p in (a, b)}
+        r = c.pocisti(["pip"], self.dom, procesi=lambda: {"pip"})
+        self.assertEqual((r["sproscenih"], r["ostaloBajtov"]), (0, st["a"] + st["b"]))
+        pravi = c._izbrisi_datoteko
+        with mock.patch.object(c, "_izbrisi_datoteko", lambda k, deli, *x: 0 if deli == ["a"] else pravi(k, deli, *x)):
+            r = c.pocisti(["pip"], self.dom, procesi=lambda: set())
+        self.assertEqual((r["sproscenih"], r["ostalo"], r["ostaloBajtov"]), (st["b"], True, st["a"]))
+        r = c.pocisti(["pip"], self.dom, procesi=lambda: set())
+        self.assertEqual((r["ostalo"], r["ostaloBajtov"]), (False, 0))
+
+    def test_neizbrisana_prazna_datoteka_je_ostanek(self):
+        self.staraj(self.pisi(".cache/pip/prazna", b""))
+        with mock.patch.object(c, "_izbrisi_datoteko", return_value=0):
+            self.assertTrue(c.pocisti(["pip"], self.dom, procesi=lambda: set())["ostalo"])
+        self.assertFalse(c.pocisti(["pip"], self.dom, procesi=lambda: set())["ostalo"])
+
+    def test_ostanek_prekinjenega_brisanja_pobere_naslednje(self):
+        for rel in (".cache/uv/archive-v0/", ".cache/uv/"):
+            kos = self.pisi(rel + c.UMIK + "0011/x/a", mb=1)
+            self.staraj(kos)
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+            self.assertFalse(os.path.exists(kos), rel)
 
     def test_priklop_ni_zaprta_mapa(self):
         # Priklopne tocke se niti ne dotaknemo: mrtev omrezni disk bi obvisel.
@@ -592,6 +651,14 @@ class Podvojene(Osnova):
         self.assertEqual((r["ok"], r["narejeno"], r["preskoceno"]), (False, [], [self.b]))
         self.assertTrue(all(map(os.path.exists, poti)))
         self.assertEqual(c.podvojene_v_smeti([self.b])["narejeno"], [self.b])
+
+    def test_preklic_sredi_branja_datoteke(self):
+        self.pisi("velika", mb=3)
+        for meja, izid in ((2, ""), (9, None)):       # prekinjeno med branjem / prebrano do konca
+            klici = []
+            z = c._zgoscena(os.path.join(self.dom, "velika"), lambda: (klici.append(1), len(klici) > meja)[1])
+            self.assertEqual(len(klici), 3 if izid == "" else 4)
+            self.assertEqual(z, "" if izid == "" else c.hashlib.sha256(b"x" * 3 * 1024 * 1024).hexdigest())
 
     def test_izvod_izgine_med_primerjavo(self):
         ostane = next(p for p in self.poti() if p != self.b)

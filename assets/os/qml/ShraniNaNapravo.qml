@@ -17,16 +17,22 @@ Okno {
     property string vprasanje: ""
     property bool kopija: false
     property var zamenjave: ({})
+    // Vsak klic si zapomni rod: odgovor za prejsnjo datoteko ali po zaprtju ne sme spremeniti novega okna (tudi »Izbrisi
+    // izvirnik« bi se nanasal na drugo opravilo). Kot PretvoriZaTv.qml.
+    property int rod: 0
+    property int napak: 0         // zaporedna vprasanja brez odgovora: prenos tece naprej, okno obupa sele po tretjem
     signal izbrisano()
     function zacni(e) {
         id_ = ""; ime = e.ime; kopija = false; vprasanje = ""
         naslov = koren.t("shraniNaNapravo").replace(/\s…$/, "")
         besedilo = koren.t("shrPripravljam", { ime: e.ime })
+        casovnik.stop(); napak = 0; rod += 1; var g = rod
         open(); zapri.forceActiveFocus()
         koren.klic("shraniNaNapravo", [e.pot], function (r) {
-            if (!r || !r.ok) { napaka(r); return }
+            if (g !== okno.rod) return
+            if (!r || !r.ok) { okno.napaka(r); return }
             okno.id_ = r.id; okno.pokazi(r)
-        }, function () { napaka(null) })
+        }, function () { if (g === okno.rod) okno.napaka(null) })
     }
     function koncaj(s) { besedilo = s; vprasanje = ""; kopija = false; casovnik.stop(); Qt.callLater(function () { zapri.forceActiveFocus() }) }
     function napaka(r) {
@@ -47,32 +53,38 @@ Okno {
         } else if (r.stanje === "napaka") { napaka(r); return }
         casovnik.restart()
     }
-    onClosed: casovnik.stop()
+    onClosed: { casovnik.stop(); rod += 1 }
+    function klic(metoda, ok, brezOdgovora) {
+        var g = rod
+        koren.klic(metoda, [id_], function (r) { if (g === okno.rod) ok(r) },
+                   function () { if (g === okno.rod) { if (brezOdgovora) brezOdgovora(); else okno.napaka(null) } })
+    }
     Timer {
         id: casovnik; interval: 1500
-        onTriggered: koren.klic("shrambaStanje", [okno.id_], function (r) { if (r && r.ok) okno.pokazi(r); else okno.napaka(r) },
-                                function () { okno.napaka(null) })
+        onTriggered: okno.klic("shrambaStanje", function (r) { if (r && r.ok) { okno.napak = 0; okno.pokazi(r) } else okno.napaka(r) },
+                               function () { if (++okno.napak < 3) casovnik.restart(); else okno.napaka(null) })
     }
     ColumnLayout {
         anchors.fill: parent; spacing: 10
-        Text { text: okno.naslov; color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        Text { objectName: "shrBesedilo"; text: okno.besedilo; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); Layout.fillWidth: true; wrapMode: Text.WordWrap
+        Text { textFormat: Text.PlainText; text: okno.naslov; color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Text { textFormat: Text.PlainText; objectName: "shrBesedilo"; text: okno.besedilo; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); Layout.fillWidth: true; wrapMode: Text.WordWrap
                Accessible.role: Accessible.StaticText; Accessible.name: text }
-        Text { visible: okno.vprasanje !== ""; text: okno.vprasanje; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true
+        Text { textFormat: Text.PlainText; visible: okno.vprasanje !== ""; text: okno.vprasanje; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true
                Layout.fillWidth: true; wrapMode: Text.WordWrap }
         RowLayout {
             Layout.alignment: Qt.AlignRight; spacing: 8
             Gumb {
                 id: obdrzi; visible: okno.kopija; besedilo: koren.t("shrObdrzi")
-                onKlik: koren.klic("shrambaObdrzi", [okno.id_], function () { okno.koncaj(koren.t("shrObdrzano", okno.zamenjave)) },
-                                   function () { okno.napaka(null) })
+                onKlik: okno.klic("shrambaObdrzi", function (x) {
+                    if (!x || !x.ok) okno.napaka(x); else okno.koncaj(koren.t("shrObdrzano", okno.zamenjave))
+                })
             }
             Gumb {
                 visible: okno.kopija; besedilo: koren.t("shrIzbrisi"); poudarjen: true
-                onKlik: koren.klic("shrambaIzbrisi", [okno.id_], function (x) {
+                onKlik: okno.klic("shrambaIzbrisi", function (x) {
                     if (!x || !x.ok) { okno.napaka(x); return }
                     okno.koncaj(koren.t("shrIzbrisano", okno.zamenjave)); okno.izbrisano()
-                }, function () { okno.napaka(null) })
+                })
             }
             Gumb { id: zapri; visible: !okno.kopija; besedilo: koren.t("shrZapri"); onKlik: okno.close() }
         }

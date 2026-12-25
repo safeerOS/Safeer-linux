@@ -392,7 +392,7 @@ def main() -> int:
     obrezovanje.setInterval(90 * 1000)
     obrezovanje.timeout.connect(pomnilnik.obrezuj_ce_treba)
     obrezovanje.start()
-    QTimer.singleShot(5000, pomnilnik.obrezuj)       # po nalaganju QML (zacasni pomnilnik prevajalnika QML)
+    QTimer.singleShot(5000, pomnilnik.obrezuj_po_zagonu)       # po nalaganju QML (zacasni pomnilnik prevajalnika QML)
     varuh_procesov.obvesti("READY=1", "STATUS=namizje prikazano")
     print("[Safeer lupina] namizje prikazano v %.2f s (pid %d)" % (time.monotonic() - zacetek, os.getpid()), flush=True)
     return QApplication.instance().exec()

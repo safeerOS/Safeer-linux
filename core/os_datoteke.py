@@ -8,12 +8,16 @@ na uporabnikovo zahtevo; nicesar ne prepise, brisanje gre samo v Smeti.
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import errno
+import fcntl
 import mimetypes
 import os
 import re
 import shutil
 import stat
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -60,15 +64,17 @@ def zaznamki(dom: Optional[str] = None, izpusti: Optional[List[str]] = None) -> 
     izhod, videne = [], set()
     pot_datoteke = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(dom, ".config"), "gtk-3.0", "bookmarks")
     try:
-        with open(pot_datoteke, encoding="utf-8") as f:
+        with open(pot_datoteke, encoding="utf-8", errors="surrogateescape") as f:
             vrstice = f.read().splitlines()
     except Exception:
         return izhod
     for vrstica in vrstice[:50]:
         uri, _, ime = vrstica.strip().partition(" ")
-        if not uri.startswith("file://"):
+        if not uri.startswith(("file:///", "file://localhost/")):       # file://streznik/mapa je mapa drugega racunalnika
             continue
-        pot = urllib.parse.unquote(urllib.parse.urlsplit(uri).path)
+        pot = urllib.parse.unquote(uri[uri.index("/", 7):], errors="surrogateescape")
+        if "\0" in pot:
+            continue
         prava = os.path.realpath(pot)
         if not pot or not os.path.isdir(pot) or prava in znane or prava in videne:
             continue
@@ -401,8 +407,8 @@ def ustvari_mapo(mapa: str, ime: str) -> dict:
         return {"ok": True, "pot": pot, "ime": ime}
     except link_urejanje.NapakaUrejanja as e:
         return {"ok": False, "napaka": str(e)}
-    except OSError:
-        return {"ok": False, "napaka": "ni_dovoljenja"}
+    except OSError as e:
+        return {"ok": False, "napaka": _koda_napake(e)}
 
 
 def ustvari_datoteko(mapa: str, ime: str, vrsta: str = "prazna", predloga: str = "") -> dict:
@@ -424,7 +430,12 @@ def ustvari_datoteko(mapa: str, ime: str, vrsta: str = "prazna", predloga: str =
         pot = os.path.join(mapa, ime)
         if predloga:
             with open(predloga, "rb") as v, open(pot, "xb") as c:
-                shutil.copyfileobj(v, c)
+                try:
+                    shutil.copyfileobj(v, c)
+                    c.flush()
+                except OSError:
+                    os.unlink(pot)                  # nasa polovicna kopija, ne uporabnikova datoteka
+                    raise
         elif mime:
             _odf(pot, mime)
         else:
@@ -433,10 +444,8 @@ def ustvari_datoteko(mapa: str, ime: str, vrsta: str = "prazna", predloga: str =
         return {"ok": True, "pot": pot, "ime": ime}
     except link_urejanje.NapakaUrejanja as e:
         return {"ok": False, "napaka": str(e)}
-    except FileExistsError:
-        return {"ok": False, "napaka": "obstaja"}
-    except OSError:
-        return {"ok": False, "napaka": "ni_dovoljenja"}
+    except OSError as e:
+        return {"ok": False, "napaka": _koda_napake(e)}
 
 
 def preimenuj(pot: str, novo_ime: str) -> dict:
@@ -480,9 +489,9 @@ def _id_po_izbrisu(pot: str, od: float) -> str:
             cas = os.stat(opis).st_mtime
             if cas < od - 2 or cas < najnovejsi:
                 continue
-            with open(opis, encoding="utf-8", errors="replace") as f:
+            with open(opis, encoding="utf-8", errors="surrogateescape") as f:
                 for v in f:
-                    if v.startswith("Path=") and urllib.parse.unquote(v[5:].strip()) == pot:
+                    if v.startswith("Path=") and urllib.parse.unquote(v[5:].strip(), errors="surrogateescape") == pot:
                         najnovejsi, id_ = cas, ime[:-len(".trashinfo")]
         except OSError:
             continue
@@ -501,6 +510,12 @@ def _koda_napake(e: OSError) -> str:
     import errno
     if e.errno in (errno.ENOSPC, errno.EDQUOT):
         return "ni_prostora"
+    if e.errno == errno.EEXIST:
+        return "obstaja"
+    if e.errno == errno.EFBIG:                      # npr. nad 4 GB na FAT32
+        return "prevelika"
+    if e.errno in (errno.EBUSY, errno.EMEDIUMTYPE, errno.ELOOP):    # priklopljen disk v mapi, naprava ali cev, mapa vase
+        return "ni_dovoljeno"
     if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
         return "ni_dovoljenja"
     return "napaka"
@@ -510,9 +525,19 @@ def _isti_disk(a: str, b: str) -> bool:
     return os.lstat(a).st_dev == os.stat(b).st_dev
 
 
+def _ista_mapa(a: str, b: str) -> bool:
+    try:
+        return os.path.samestat(os.stat(a), os.stat(b))
+    except OSError:
+        return False
+
+
 def _velikost_drevesa(pot: str) -> int:
     if not os.path.isdir(pot) or os.path.islink(pot):
-        return os.lstat(pot).st_size
+        try:
+            return os.lstat(pot).st_size
+        except OSError:                             # medtem izginila: napako pove kopiranje
+            return 0
     skupaj = 0
     for koren, _mape, datoteke in os.walk(pot):
         for ime in datoteke:
@@ -521,6 +546,173 @@ def _velikost_drevesa(pot: str) -> int:
             except OSError:
                 pass
     return skupaj
+
+
+def _preimenuj_brez_prepisa(vir: str, cilj: str) -> None:
+    """Preimenuje; obstojecega cilja nikoli ne zamenja (os.rename bi datoteko, nastalo po preverbi, tiho prepisal)."""
+    if ctypes.CDLL(None, use_errno=True).renameat2(-100, os.fsencode(vir), -100, os.fsencode(cilj), 1) == 0:
+        return
+    koda = ctypes.get_errno()
+    if koda not in (errno.EINVAL, errno.ENOSYS):
+        raise OSError(koda, os.strerror(koda), vir, None, cilj)
+    if os.path.lexists(cilj):                       # datotecni sistem te moznosti nima (npr. nekateri FUSE)
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), cilj)
+    os.rename(vir, cilj)
+
+
+def _zapisi_na_disk(fd: int) -> None:
+    """Pocaka, da je vse na disku odprte mape res zapisano (USB kljuc, ki ga uporabnik takoj iztakne); napaka je OSError.
+    Mapa mora biti odprta ze pred kopiranjem: napako pisanja, ki jo je jedro medtem javilo drugim, izve samo tak opis."""
+    if ctypes.CDLL(None, use_errno=True).syncfs(fd) != 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
+
+#: Mapa, v kateri kopija nastaja, dokler ni cela.
+PREDPONA_PRENOSA = ".safeer-prenos-"
+
+
+def _odtis(st) -> tuple:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def _prenesi_lastnosti(vir: str, cilj: str) -> None:
+    """Cas, pravice in razsirjeni atributi. Disk, ki jih ne sprejme (USB kljuc FAT, omrezna mapa), kopije ne podre."""
+    with contextlib.suppress(OSError):
+        shutil.copystat(vir, cilj, follow_symlinks=False)
+
+
+def _kopiraj_datoteko(vir: str, cilj: str) -> tuple:
+    """Vsebina v novo datoteko; vrne odtis prebranega izvirnika. copy_file_range na btrfs in xfs podatke samo deli."""
+    od = os.open(vir, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st = os.fstat(od)
+        if not stat.S_ISREG(st.st_mode):            # /dev/zero bi se bral v neskoncnost, cev bi cakala
+            raise OSError(errno.EMEDIUMTYPE, os.strerror(errno.EMEDIUMTYPE), vir)
+        do = os.open(cilj, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            try:
+                while os.copy_file_range(od, do, 1 << 26):
+                    pass
+            except OSError as e:
+                if e.errno not in (errno.EXDEV, errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP, errno.EPERM):
+                    raise
+            while kos := os.read(od, 1 << 20):      # drug disk ali datoteka, ki je hitra pot ne zna (/proc)
+                while kos:
+                    kos = kos[os.write(do, kos):]
+            if os.fstat(do).st_size < min(st.st_size, os.fstat(od).st_size):
+                raise OSError(errno.EIO, os.strerror(errno.EIO), vir)
+        finally:
+            os.close(do)
+    finally:
+        os.close(od)
+    _prenesi_lastnosti(vir, cilj)
+    return _odtis(st)
+
+
+def _kopiraj_drevo(vir: str, cilj: str, zacasna: str) -> tuple:
+    """Kopira datoteko, povezavo ali mapo (brez rekurzije); lastnosti vrhnje mape nastavi klicatelj po preimenovanju.
+    Vrne (odtisi prebranega, povezave, ki jih disk ne sprejme)."""
+    odtisi, izpuscene, mape, caka = set(), [], [], [(vir, cilj)]
+    zacasna_st = os.stat(zacasna)
+    while caka:
+        a, b = caka.pop()
+        st = os.lstat(a)
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                os.symlink(os.readlink(a), b)
+            except OSError as e:
+                if a == vir or e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS):
+                    raise
+                izpuscene.append(a)                 # FAT in exFAT povezav nimata
+                continue
+            _prenesi_lastnosti(a, b)
+            odtisi.add(_odtis(st))
+        elif stat.S_ISDIR(st.st_mode):
+            if os.path.samestat(st, zacasna_st):    # cilj je ista mapa po drugi poti (mount --bind)
+                raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), a)
+            os.mkdir(b, 0o700)
+            mape.append((a, b))
+            caka += [(os.path.join(a, ime), os.path.join(b, ime)) for ime in os.listdir(a)]
+        else:
+            odtisi.add(_kopiraj_datoteko(a, b))
+    for a, b in reversed(mape[1:] if mape and mape[0][0] == vir else mape):
+        _prenesi_lastnosti(a, b)
+    return odtisi, izpuscene
+
+
+def _pospravi_prekinjene(mapa: str) -> None:
+    """Ostanki kopiranja, ki ga je prekinil izklop: starejsi od dneva in brez zaklepa. Izvirniki so takrat se na mestu."""
+    with contextlib.suppress(OSError), os.scandir(mapa) as vnosi:
+        for v in list(vnosi):
+            if not v.name.startswith(PREDPONA_PRENOSA):
+                continue
+            with contextlib.suppress(OSError):
+                st = v.stat(follow_symlinks=False)
+                if st.st_uid != os.getuid() or st.st_mtime > time.time() - 86400:
+                    continue
+                fd = os.open(v.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _izbrisi_mapo(v.path)
+                finally:
+                    os.close(fd)
+
+
+def _kopiraj(vir: str, cilj: str, zapisi: bool = False) -> tuple:
+    """Kopija nastane pod zacasnim imenom in dobi pravo ime sele cela; obstojecega nikoli ne prepise, ob napaki za njo ne
+    ostane nic. [zapisi]: pocaka tudi na zapis na disk. Vrne isto kot _kopiraj_drevo."""
+    zacasna = tempfile.mkdtemp(prefix=PREDPONA_PRENOSA, dir=os.path.dirname(cilj))
+    zaklep = os.open(zacasna, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with contextlib.suppress(OSError):          # omrezni disk brez zaklepov
+            fcntl.flock(zaklep, fcntl.LOCK_EX)
+        kopija = os.path.join(zacasna, os.path.basename(cilj))
+        izid = _kopiraj_drevo(vir, kopija, zacasna)
+        _preimenuj_brez_prepisa(kopija, cilj)
+        if zapisi:
+            try:
+                _zapisi_na_disk(zaklep)
+            except OSError:
+                _preimenuj_brez_prepisa(cilj, kopija)
+                raise
+        if os.path.isdir(cilj) and not os.path.islink(cilj):
+            _prenesi_lastnosti(vir, cilj)           # sele zdaj: mape samo za branje ni mogoce prestaviti
+        return izid
+    finally:
+        os.close(zaklep)
+        with contextlib.suppress(OSError):
+            _izbrisi_mapo(zacasna)
+
+
+def _prestavi(vir: str, cilj: str) -> bool:
+    """Premakne brez prepisa. Drug disk: cela kopija, zapis na disk, sele nato izbris tistega, kar je bilo prebrano; ob
+    napaki izvirnik ostane cel. False: kopija je na mestu, na starem mestu pa je nekaj ostalo (brez pravic, povezava, ki je
+    disk ne sprejme, ali datoteka, ki jo je drug program medtem dodal ali spremenil)."""
+    try:
+        _preimenuj_brez_prepisa(vir, cilj)
+        return True
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    priklopi = _priklopi()
+    if not os.path.islink(vir) and (priklopi is None or any(_pod(p, {os.path.realpath(vir)}) for p in priklopi)):
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), vir)      # izbris izvirnika bi segel na priklopljeni disk
+    odtisi, _izpuscene = _kopiraj(vir, cilj, zapisi=True)
+    with contextlib.suppress(OSError):
+        if os.path.isdir(vir) and not os.path.islink(vir):
+            _izbrisi_mapo(vir, odtisi)
+        elif _odtis(os.lstat(vir)) in odtisi:
+            os.remove(vir)
+    return not _se_obstaja(vir)
+
+
+def _zmanjka_prostora(viri: list, cilj: str) -> bool:
+    """Ali za kopije [viri] na disku [cilj] ni prostora; neznan prostor (nekateri omrezni diski) ni razlog za zavrnitev."""
+    try:
+        prostor = shutil.disk_usage(cilj)
+    except OSError:
+        return False
+    return prostor.total > 0 and sum(map(_velikost_drevesa, viri)) > prostor.free
 
 
 def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
@@ -535,7 +727,8 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
     if not seznam or len(seznam) > NAJVEC_NAENKRAT:
         return {"ok": False, "napaka": "prevec" if seznam else "ni_datoteke", "narejeno": [], "napake": []}
     dom = os.path.expanduser("~")
-    narejeno, napake, pari = [], [], []
+    narejeno, napake, pari, nacrt = [], [], [], []
+    _pospravi_prekinjene(cilj)
     for vir in seznam:
         ime = os.path.basename(vir.rstrip(os.sep))
         if not os.path.lexists(vir):
@@ -546,8 +739,9 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
             continue
         je_mapa = os.path.isdir(vir) and not os.path.islink(vir)
         prava_vir, prava_cilj = os.path.realpath(vir), os.path.realpath(cilj)
-        if je_mapa and prava_vir in ("/", os.path.realpath(dom)):
-            # Ista mapa po drugi poti (povezava v nadrejeni mapi): domaca mapa in koren ostaneta (najdba CR, kos 09).
+        if je_mapa and (prava_vir in ("/", os.path.realpath(dom)) or _ista_mapa(vir, "/") or _ista_mapa(vir, dom)):
+            # Ista mapa po drugi poti (povezava v nadrejeni mapi, mount --bind): domaca mapa in koren ostaneta (najdba CR,
+            # kos 09; Grok 25. 12. 2026).
             napake.append({"pot": vir, "napaka": "ni_dovoljeno"})
             continue
         if je_mapa and (prava_cilj == prava_vir or prava_cilj.startswith(prava_vir + os.sep)):
@@ -555,29 +749,26 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
             continue
         if premakni and os.path.realpath(os.path.dirname(vir)) == prava_cilj:
             continue                                    # ze je v tej mapi: nic za narediti
+        try:
+            nacrt.append((vir, ime, not premakni or not _isti_disk(vir, cilj)))
+        except OSError as e:
+            napake.append({"pot": vir, "napaka": _koda_napake(e)})
+    # Prostor za vse skupaj preverimo pred prvo kopijo, da disk ne ostane poln in delo polovicno.
+    if _zmanjka_prostora([vir for vir, _ime, kopija in nacrt if kopija], cilj):
+        napake += [{"pot": vir, "napaka": "ni_prostora"} for vir, _ime, kopija in nacrt if kopija]
+        nacrt = [n for n in nacrt if not n[2]]
+    for vir, ime, _kopija in nacrt:
         nova = os.path.join(cilj, _prosto_ime(cilj, ime))
         try:
             if premakni:
-                # Premik na drug disk je kopija in izbris: brez prostora ga ne zacnemo, da ne ostane polovicen.
-                if not _isti_disk(vir, cilj) and _velikost_drevesa(vir) > shutil.disk_usage(cilj).free:
-                    napake.append({"pot": vir, "napaka": "ni_prostora"})
-                    continue
-                shutil.move(vir, nova)
-            elif je_mapa:
-                shutil.copytree(vir, nova, symlinks=True)
+                if not _prestavi(vir, nova):
+                    napake.append({"pot": vir, "napaka": "ni_dovoljenja"})
             else:
-                shutil.copy2(vir, nova, follow_symlinks=False)
+                napake += [{"pot": p, "napaka": "ni_povezav"} for p in _kopiraj(vir, nova)[1]]
             narejeno.append(nova)
             pari.append([vir, nova])
-        except (OSError, shutil.Error) as e:
-            # Napol narejene kopije ne pustimo za sabo (izvirnik je pri kopiranju nedotaknjen).
-            # Cilj, ki ga je med tem ustvaril kdo drug (FileExistsError), ni nas: ne brisemo ga (najdba CR, kos 09).
-            if not premakni and not isinstance(e, FileExistsError) and os.path.lexists(nova):
-                try:
-                    shutil.rmtree(nova) if os.path.isdir(nova) and not os.path.islink(nova) else os.remove(nova)
-                except OSError:
-                    pass
-            napake.append({"pot": vir, "napaka": _koda_napake(e) if isinstance(e, OSError) else "napaka"})
+        except OSError as e:
+            napake.append({"pot": vir, "napaka": _koda_napake(e)})
     # "pari": od kod kam (za razveljavitev: premik nazaj oziroma kopije v Smeti).
     return {"ok": bool(narejeno) or not napake, "narejeno": narejeno, "napake": napake, "pari": pari}
 
@@ -616,10 +807,11 @@ def razveljavi(zapis) -> dict:
                 napake.append({"pot": nazaj, "napaka": "ni_mape"})
             else:
                 try:
-                    shutil.move(zdaj, nazaj)
+                    if not _prestavi(zdaj, nazaj):
+                        napake.append({"pot": zdaj, "napaka": "ni_dovoljenja"})
                     narejeno += 1
-                except (OSError, shutil.Error) as e:
-                    napake.append({"pot": zdaj, "napaka": _koda_napake(e) if isinstance(e, OSError) else "napaka"})
+                except OSError as e:
+                    napake.append({"pot": zdaj, "napaka": _koda_napake(e)})
     elif vrsta in ("kopija", "novo"):
         for _izvirnik, nastalo in pari:
             r = v_smeti(nastalo)
@@ -663,7 +855,7 @@ def poti_iz_seznama_naslovov(besedilo) -> list:
     """Poti iz surovega text/uri-list (RFC 2483): vrstice s CRLF ali LF, komentarji #, NUL na koncu (X11, Electron).
     Nekateri programi namesto naslova posljejo kar absolutno pot - sprejmemo jo, ce na tem racunalniku obstaja."""
     if isinstance(besedilo, (bytes, bytearray)):
-        besedilo = bytes(besedilo).decode("utf-8", "replace")
+        besedilo = bytes(besedilo).decode("utf-8", "surrogateescape")
     naslovi, poti = [], []
     for vrstica in str(besedilo or "").replace("\x00", "\n").splitlines():
         v = vrstica.strip()
@@ -872,13 +1064,13 @@ def obnovi_iz_smeti(id_: str) -> dict:
     opis = os.path.join(_mapa_smeti(), "info", os.path.basename(pot) + ".trashinfo")
     izvirna = ""
     try:
-        with open(opis, encoding="utf-8", errors="replace") as f:
+        with open(opis, encoding="utf-8", errors="surrogateescape") as f:
             for v in f:
-                if v.startswith("Path="):
-                    izvirna = urllib.parse.unquote(v[5:].strip())
+                if v.startswith("Path="):           # imena so bajti: ime, ki ni UTF-8, mora ostati isto
+                    izvirna = urllib.parse.unquote(v[5:].strip(), errors="surrogateescape")
     except OSError:
         pass
-    if not izvirna:
+    if not izvirna or "\0" in izvirna:
         return {"ok": False, "napaka": "ni_izvirne_poti"}
     if not os.path.isabs(izvirna):
         izvirna = os.path.join(os.path.dirname(_mapa_smeti()), izvirna)
@@ -886,7 +1078,8 @@ def obnovi_iz_smeti(id_: str) -> dict:
     try:
         os.makedirs(mapa, exist_ok=True)
         cilj = os.path.join(mapa, _prosto_ime(mapa, os.path.basename(izvirna)))
-        shutil.move(pot, cilj)
+        if not _prestavi(pot, cilj):
+            return {"ok": False, "napaka": "delno", "pot": cilj}    # opis ostane, dokler je v Smeteh se ostanek
     except OSError as e:
         return {"ok": False, "napaka": _koda_napake(e)}
     try:
@@ -910,24 +1103,123 @@ def _pod(pot: str, priklopi: set) -> bool:
     return any(pot == p or pot.startswith(p.rstrip("/") + "/") for p in priklopi)
 
 
-def _izbrisi_mapo(pot: str) -> bool:
-    """Izbrise vse, kar se da: ena mapa brez pravic (npr. ostanek programa, zagnanega s sudo) ne zadrzi ostalih.
-    Lastnim mapam, ki so le brez pravice pisanja (npr. ~/go/pkg/mod), jo prej vrnemo; tujim je ne moremo.
-    Mapa, v kateri je kaj priklopljeno (sshfs, mount --bind), ostane cela (False): tista vsebina ni v Smeteh."""
+def _id_priklopa(fd: int) -> str:
+    """Na katerem priklopu je odprta mapa; loci tudi mount --bind z istega diska (st_dev ga ne)."""
+    with open("/proc/self/fdinfo/%d" % fd, encoding="ascii") as d:
+        return next(v.split()[1] for v in d if v.startswith("mnt_id:"))
+
+
+def _odpri_za_brisanje(ime: str, nad: int, priklop: str) -> tuple:
+    """(odprta mapa, stanje pred odpiranjem). Povezava ali drug priklop je OSError. Lastni mapi brez pravic (npr.
+    ~/go/pkg/mod) jih vrnemo - prek odprte mape, zato pravic nikoli ne spremenimo cesa drugega."""
+    mapa = os.open(ime, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=nad)
+    try:
+        if _id_priklopa(mapa) != priklop:
+            raise OSError(errno.EXDEV, os.strerror(errno.EXDEV), ime)
+        st = os.fstat(mapa)
+        if st.st_mode & 0o700 != 0o700:
+            with contextlib.suppress(OSError):
+                os.chmod("/proc/self/fd/%d" % mapa, stat.S_IMODE(st.st_mode) | 0o700)
+        return os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=mapa), st
+    finally:
+        os.close(mapa)
+
+
+def _se_v(mapa: int, koren: str) -> bool:
+    """Ali je odprta mapa se v Smeteh (nekdo jo lahko med praznjenjem obnovi). Poti nad 4096 znaki sistem ne pove:
+    tam velja samo preverba ».." ob vracanju."""
+    try:
+        return os.readlink("/proc/self/fd/%d" % mapa).startswith(koren.rstrip("/") + "/")
+    except OSError:
+        return True
+
+
+def _izprazni_mapo(mapa: int, koren: str, odtisi: Optional[set] = None) -> tuple:
+    """(podmape, bajti datotek, ki jih ni mogoce izbrisati); vse drugo v odprti mapi izbrise, dokler je v `koren`.
+    [odtisi]: samo datoteke, ki so se take, kot so bile prebrane (premik na drug disk)."""
+    podmape, ostalo = [], 0
+    with contextlib.suppress(OSError), os.scandir(mapa) as vnosi:
+        for v in list(vnosi):
+            if not _se_v(mapa, koren):
+                return [], ostalo
+            try:
+                if v.is_dir(follow_symlinks=False):
+                    podmape.append(v.name)
+                elif odtisi is not None and _odtis(v.stat(follow_symlinks=False)) not in odtisi:
+                    ostalo += _bajtov(v.stat(follow_symlinks=False))
+                else:
+                    os.unlink(v.name, dir_fd=mapa)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    ostalo += _bajtov(v.stat(follow_symlinks=False))
+    return podmape, ostalo
+
+
+def _izbrisi_mapo(pot: str, odtisi: Optional[set] = None) -> int:
+    """Izbrise vse, kar se da, in vrne bajte ostanka: ena mapa brez pravic (npr. ostanek programa, zagnanega s sudo) ne
+    zadrzi ostalih. Mapa, v kateri je kaj priklopljeno (sshfs, mount --bind), ostane cela: tista vsebina ni v Smeteh.
+    Odprta je vedno samo ena mapa, vsaki preverimo priklop: globina ni omejena, disk, priklopljen med brisanjem, ostane."""
     priklopi = _priklopi()
     if not priklopi or any(_pod(p, {os.path.realpath(pot)}) for p in priklopi):
-        return False
-    def odpri(mapa: str) -> None:
+        return 0
+    prvotna = os.lstat(pot)
+    while True:
+        ostalo, premaknjeno = _izbrisi_drevo(pot, odtisi)
+        # Del drevesa je nekdo premaknil drugam: kar je ostalo v Smeteh, pregledamo znova od vrha.
         with contextlib.suppress(OSError):
-            st = os.lstat(mapa)
-            if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o700 != 0o700:      # povezavi ne sledimo
-                os.chmod(mapa, stat.S_IMODE(st.st_mode) | 0o700)
-    odpri(pot)
-    for mapa, podmape, _d in os.walk(pot):      # od zgoraj navzdol: podmapo odpremo, preden walk vstopi vanjo
-        for ime in podmape:
-            odpri(os.path.join(mapa, ime))
-    shutil.rmtree(pot, ignore_errors=True)
-    return True
+            if premaknjeno and os.path.samestat(os.lstat(pot), prvotna):
+                continue
+        return ostalo
+
+
+def _izbrisi_drevo(pot: str, odtisi: Optional[set] = None) -> tuple:
+    """(bajti ostanka, ali je bila mapa med brisanjem premaknjena iz Smeti)."""
+    ostalo = 0
+    premaknjeno = False
+    zdaj = os.open(os.path.dirname(pot), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        priklop = _id_priklopa(zdaj)
+        koren = os.readlink("/proc/self/fd/%d" % zdaj)
+        veriga = [("", os.fstat(zdaj), [os.path.basename(pot)])]        # (ime, stanje, se neobiskane podmape)
+        while True:
+            podmape = veriga[-1][2]
+            premaknjeno = premaknjeno or (len(veriga) > 1 and not _se_v(zdaj, koren))
+            if podmape and not premaknjeno:
+                ime = podmape.pop()
+                try:
+                    nova, st = _odpri_za_brisanje(ime, zdaj, priklop)
+                except OSError:
+                    with contextlib.suppress(OSError):      # prazno tujo mapo sme izbrisati lastnik nadrejene
+                        os.rmdir(ime, dir_fd=zdaj)
+                    continue
+                os.close(zdaj)
+                zdaj = nova
+                podmape, bajtov = _izprazni_mapo(zdaj, koren, odtisi)
+                ostalo += bajtov
+                veriga.append((ime, st, podmape))
+                continue
+            ime, st, _podmape = veriga.pop()
+            if not veriga:
+                return ostalo, premaknjeno
+            nad = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=zdaj)
+            try:
+                drugje = not os.path.samestat(os.fstat(nad), veriga[-1][1])
+                premaknjeno = premaknjeno or drugje
+                try:
+                    if premaknjeno:         # tam ne brisemo, pravice pa vrnemo
+                        raise OSError(errno.ESTALE, os.strerror(errno.ESTALE), ime)
+                    os.rmdir(ime, dir_fd=nad)
+                except OSError:             # ni prazna: ostane s pravicami, ki jih je imela
+                    if stat.S_IMODE(os.fstat(zdaj).st_mode) != stat.S_IMODE(st.st_mode):
+                        with contextlib.suppress(OSError):
+                            os.fchmod(zdaj, stat.S_IMODE(st.st_mode))
+                if drugje:
+                    return ostalo, True
+            finally:
+                os.close(zdaj)
+                zdaj = nad
+    finally:
+        os.close(zdaj)
 
 
 def _se_obstaja(pot: str) -> bool:
@@ -941,17 +1233,8 @@ def _se_obstaja(pot: str) -> bool:
     return True
 
 
-def _na_disku(pot: str) -> int:
-    """Bajti, ki jih pot zaseda (brez sledenja povezavam); neberljivo steje 0."""
-    vsota, poti = 0, [pot]
-    with contextlib.suppress(RecursionError):       # pregloboko drevo (Python 3.10, 3.11): velikost je le za prikaz
-        if not os.path.islink(pot):                 # walk bi izhodiscni povezavi sledil
-            poti.extend(os.path.join(m, i) for m, mape, dat in os.walk(pot) for i in (*mape, *dat))
-    for p in poti:
-        with contextlib.suppress(OSError):
-            st = os.lstat(p)
-            vsota += 0 if stat.S_ISDIR(st.st_mode) else getattr(st, "st_blocks", 0) * 512 or st.st_size
-    return vsota
+def _bajtov(st) -> int:
+    return getattr(st, "st_blocks", 0) * 512 or st.st_size
 
 
 def izprazni_smeti() -> dict:
@@ -972,18 +1255,19 @@ def izprazni_smeti() -> dict:
             if (podmapa == "info" and ime.endswith(".trashinfo")
                     and _se_obstaja(os.path.join(koren, "files", ime[:-len(".trashinfo")]))):
                 continue        # predmeta ni bilo mogoce izbrisati: opis (izvirna pot) ostane, da se da obnoviti
-            merljivo = True         # velikosti ne merimo skozi priklop: omrezni disk lahko obvisi
+            ostanek = 0             # velikosti ne merimo skozi priklop: omrezni disk lahko obvisi
             try:
                 if os.path.isdir(pot) and not os.path.islink(pot):
-                    merljivo = _izbrisi_mapo(pot)
+                    ostanek = _izbrisi_mapo(pot)
                 else:
+                    ostanek = _bajtov(os.lstat(pot))
                     os.remove(pot)
-            except (OSError, RecursionError):       # tudi pregloboko drevo ne ustavi ostalih
+            except OSError:
                 pass
             if podmapa == "files":
                 if _se_obstaja(pot):
                     ostalo += 1
-                    bajtov += _na_disku(pot) if merljivo else 0
+                    bajtov += ostanek
                 else:
                     izbrisano += 1
     return {"ok": True, "izbrisano": izbrisano, "ostalo": ostalo, "ostaloBajtov": bajtov}
@@ -1310,7 +1594,7 @@ def slicica(pot: str) -> str:
         return ""
     if not os.path.isfile(pot):
         return ""
-    uri = "file://" + urllib.parse.quote(pot)
+    uri = "file://" + urllib.parse.quote(pot, errors="surrogateescape")
     md5 = hashlib.md5(uri.encode("utf-8"), usedforsecurity=False).hexdigest()
     skupni = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "thumbnails")
     for podmapa in ("large", "normal", "x-large"):
@@ -1332,6 +1616,7 @@ def slicica(pot: str) -> str:
         from PIL import Image, ImageOps
         Image.MAX_IMAGE_PIXELS = 120_000_000
         os.makedirs(os.path.dirname(cilj), exist_ok=True)
+        os.chmod(os.path.dirname(cilj), 0o700)      # slicice uporabnikovih slik niso za druge racune
         from core import shramba_json
         with Image.open(pot) as s, shramba_json.atomska_pot(cilj) as zacasna:   # ob napaki zacasna ne ostane
             s = ImageOps.exif_transpose(s)

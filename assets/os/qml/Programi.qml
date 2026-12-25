@@ -200,7 +200,7 @@ Steklo {
         anchors.fill: parent; anchors.margins: 18; spacing: 12
         RowLayout {
             Layout.fillWidth: true; spacing: 12
-            Text { text: koren.t("programi"); color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true }
+            Text { textFormat: Text.PlainText; text: koren.t("programi"); color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true }
             IzbiraNaprave {
                 id: izbiraNaprave
                 zmoznost: "programi"; naprave: koren.naprave
@@ -303,6 +303,7 @@ Steklo {
                         onActiveFocusChanged: if (activeFocus) ListView.view.positionViewAtIndex(index, ListView.Contain)
                         Behavior on color { enabled: koren.gibanje; ColorAnimation { duration: 140 } }
                         Text {
+                            textFormat: Text.PlainText
                             id: n; anchors.centerIn: parent; font.pixelSize: koren.px(12)
                             text: modelData === "" ? koren.t("vse") : panel.imeSkupine(modelData)
                             color: panel.izbrana === modelData ? koren.paleta.poudarekTemna : koren.paleta.besedilo
@@ -334,8 +335,8 @@ Steklo {
             visible: panel.linux && panel.skupina === "priljubljeni" && panel.niz === "" && modelPril.count > 0
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: koren.t("kPriljubljeni"); color: koren.paleta.besedilo; font.pixelSize: koren.px(12); font.bold: true }
-                Text { Layout.fillWidth: true; text: koren.t("priljubljeniNamig"); color: Qt.darker(koren.paleta.medlo, 1.1)
+                Text { textFormat: Text.PlainText; text: koren.t("kPriljubljeni"); color: koren.paleta.besedilo; font.pixelSize: koren.px(12); font.bold: true }
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: koren.t("priljubljeniNamig"); color: Qt.darker(koren.paleta.medlo, 1.1)
                        font.pixelSize: koren.px(11); elide: Text.ElideRight; horizontalAlignment: Text.AlignRight }
             }
             ListView {
@@ -392,10 +393,11 @@ Steklo {
                         Rectangle {
                             visible: ikonaP.status !== Image.Ready; anchors.fill: ikonaP; radius: 8
                             color: koren.barvaVrste(celica.p.ponudnikOblaka ? "program" : celica.p.url ? "splet" : "program")
-                            Text { anchors.centerIn: parent; text: (String(celica.p.ime || "?").trim().charAt(0) || "?").toUpperCase()
+                            Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: (String(celica.p.ime || "?").trim().charAt(0) || "?").toUpperCase()
                                    color: koren.prekriv(1); font.pixelSize: koren.px(15); font.bold: true }
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors.top: ikonaP.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
                             width: parent.width - 10; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                             text: celica.p.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(11)
@@ -467,6 +469,7 @@ Steklo {
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             add: Transition { enabled: koren.gibanje; NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent; width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 visible: panel.stanje !== "" && panel.stanje !== "nalagam" || (panel.stanje === "nalagam" && mreza.count === 0)
                          || (panel.stanje === "" && mreza.count === 0 && panel.skupina === "priljubljeni")
@@ -500,10 +503,11 @@ Steklo {
                     Rectangle {
                         visible: slika.status !== Image.Ready
                         anchors.fill: slika; radius: vrsta ? 7 : 10; color: koren.barvaVrste(modelData.ponudnikOblaka ? "program" : modelData.url ? "splet" : "program")
-                        Text { anchors.centerIn: parent; text: (String(modelData.ime || "?").trim().charAt(0) || "?").toUpperCase()
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: (String(modelData.ime || "?").trim().charAt(0) || "?").toUpperCase()
                                color: koren.prekriv(1); font.pixelSize: koren.px(vrsta ? 14 : 18); font.bold: true }
                     }
                     Text {
+                        textFormat: Text.PlainText
                         id: imeP
                         x: vrsta ? slika.x + slika.width + 12 : 6
                         y: vrsta ? (parent.height - height) / 2 : slika.y + slika.height + 10
@@ -512,6 +516,7 @@ Steklo {
                         text: modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(vrsta ? 13 : 12); elide: Text.ElideRight
                     }
                     Text {
+                        textFormat: Text.PlainText
                         id: kategorijaT
                         visible: vrsta
                         anchors.right: parent.right; anchors.rightMargin: 34; anchors.verticalCenter: parent.verticalCenter
@@ -519,6 +524,7 @@ Steklo {
                         color: koren.paleta.medlo; font.pixelSize: koren.px(11)
                     }
                     Text {
+                        textFormat: Text.PlainText
                         visible: !vrsta && !!modelData.ponudnikOblaka
                         anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
                         width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
@@ -535,6 +541,7 @@ Steklo {
                     }
                     // Zvezdica: priljubljen (polna) ali dodaj (obris ob miski) - kot ☆/★ na delovni povrsini.
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "zvezdica"
                         visible: panel.linux && !modelData.ponudnikOblaka && (ploscica.priljubljen || mp.containsMouse || mz.containsMouse || ploscica.izbran)
                         text: ploscica.priljubljen ? "★" : "☆"

@@ -24,6 +24,7 @@ Rectangle {
     Keys.onEnterPressed: if (gumb.enabled) gumb.klik()
     Keys.onSpacePressed: if (gumb.enabled) gumb.klik()
     Text {
+        textFormat: Text.PlainText
         id: napis; anchors.centerIn: parent; text: gumb.besedilo
         color: gumb.poudarjen ? koren.paleta.poudarekTemna : koren.paleta.besedilo; font.pixelSize: koren.px(12); font.bold: gumb.poudarjen
     }

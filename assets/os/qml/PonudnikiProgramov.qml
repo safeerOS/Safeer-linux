@@ -49,8 +49,8 @@ Okno {
             Layout.fillWidth: true; spacing: 10
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 2
-                Text { text: vr.naslov; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true }
-                Text { visible: vr.opis !== ""; text: vr.opis; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+                Text { textFormat: Text.PlainText; text: vr.naslov; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true }
+                Text { textFormat: Text.PlainText; visible: vr.opis !== ""; text: vr.opis; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
             }
             Gumb { visible: vr.gumb !== ""; besedilo: vr.gumb; enabled: vr.gumbOmogocen; onKlik: vr.klik() }
             Gumb { visible: vr.gumb2 !== ""; besedilo: vr.gumb2; onKlik: vr.klik2() }
@@ -61,15 +61,15 @@ Okno {
             color: "transparent"; border.color: koren.crta(0.3)
             ColumnLayout {
                 id: potrdiStolpec; anchors.fill: parent; anchors.margins: 10; spacing: 4
-                Text { visible: !!vr.potrditev && (vr.potrditev.seznam || []).length > 0; text: koren.t("ppKajSe"); color: koren.paleta.besedilo; font.pixelSize: koren.px(12) }
+                Text { textFormat: Text.PlainText; visible: !!vr.potrditev && (vr.potrditev.seznam || []).length > 0; text: koren.t("ppKajSe"); color: koren.paleta.besedilo; font.pixelSize: koren.px(12) }
                 Repeater {
                     model: vr.potrditev ? (vr.potrditev.seznam || []) : []
-                    delegate: Text { required property var modelData; text: "• " + modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    delegate: Text { textFormat: Text.PlainText; required property var modelData; text: "• " + modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap
                                      color: koren.paleta.besedilo; font.pixelSize: koren.px(12); leftPadding: 8 }
                 }
                 Repeater {
                     model: vr.potrditev ? (vr.potrditev.vrstice || []) : []
-                    delegate: Text { required property var modelData; text: modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    delegate: Text { textFormat: Text.PlainText; required property var modelData; text: modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap
                                      color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
                 }
                 RowLayout {
@@ -103,7 +103,7 @@ Okno {
 
     contentItem: ColumnLayout {
         spacing: 10
-        Text { text: koren.t("ppNaslov"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true }
+        Text { textFormat: Text.PlainText; text: koren.t("ppNaslov"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true }
         Row {
             spacing: 6
             Accessible.role: Accessible.PageTabList
@@ -171,8 +171,8 @@ Okno {
                             ponudniki.osvezi()
                         }, function () { ponudniki.dela = ponudniki.nastavi(ponudniki.dela, p.id); koren.obvesti(koren.t("ppNapaka", { ime: ponudniki.ime(p) })) })
                     }
-                    Text { text: koren.t("ppUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
-                    Text { visible: ponudniki.nalozeno && !ponudniki.vsi.length; text: koren.t("ppPrazno"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
+                    Text { textFormat: Text.PlainText; text: koren.t("ppUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+                    Text { textFormat: Text.PlainText; visible: ponudniki.nalozeno && !ponudniki.vsi.length; text: koren.t("ppPrazno"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
                     Repeater {
                         model: ponudniki.vsi
                         delegate: Vrstica {
@@ -222,12 +222,12 @@ Okno {
                             else koren.obvesti(r && r.napaka === "preklicano" ? koren.t("ppPreklicano") : koren.t("ppViriNapaka"))
                         }, function () { koren.obvesti(koren.t("ppViriNapaka")) })
                     }
-                    Text { text: koren.t("ppViriUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+                    Text { textFormat: Text.PlainText; text: koren.t("ppViriUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
                     Repeater {
                         model: viri.vrstice
                         delegate: Vrstica { required property var modelData; naslov: modelData[0]; opis: modelData[1] }
                     }
-                    Text { visible: !viri.vrstice.length; text: koren.t("ppViriPrazno"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
+                    Text { textFormat: Text.PlainText; visible: !viri.vrstice.length; text: koren.t("ppViriPrazno"); color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
                         TextField {
@@ -325,10 +325,10 @@ Okno {
                             ghSpremljaj.dodaj(z.id, d.url)
                         }, function () { github.spodletel(d.url, "") })
                     }
-                    Text { text: koren.t("ppGhUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+                    Text { textFormat: Text.PlainText; text: koren.t("ppGhUvod"); Layout.fillWidth: true; wrapMode: Text.WordWrap; color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
-                        Text { Layout.fillWidth: true; text: koren.t("ppGhMapa", { pot: koren.kratkaPot(okno.mapa) }); wrapMode: Text.WrapAnywhere
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: koren.t("ppGhMapa", { pot: koren.kratkaPot(okno.mapa) }); wrapMode: Text.WrapAnywhere
                                color: koren.paleta.besedilo; font.pixelSize: koren.px(12) }
                         Gumb { besedilo: koren.t("ppGhSpremeni")
                                onKlik: koren.klic("izberiMapo", [okno.mapa, koren.t("ppGhIzberiMapo"), koren.t("preklici"), koren.t("izberi")],
@@ -347,7 +347,7 @@ Okno {
                         }
                         Gumb { besedilo: koren.t("ppGhIsci"); poudarjen: true; onKlik: github.isci() }
                     }
-                    Text { visible: github.stanje !== ""; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    Text { textFormat: Text.PlainText; visible: github.stanje !== ""; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); Layout.fillWidth: true; wrapMode: Text.WordWrap
                            text: github.stanje === "iscem" ? koren.t("ppGhIscem") : github.stanje === "nic" ? koren.t("ppGhNic")
                                : github.stanje.indexOf("napaka:") === 0 ? koren.t(github.stanje.slice(7)) : "" }
                     // Rezultati iskanja
@@ -367,12 +367,12 @@ Okno {
                     }
                     // Izdaje izbranega repozitorija
                     Gumb { visible: github.repo !== ""; besedilo: "← " + koren.t("ppGhNazaj"); onKlik: { github.zahteva += 1; github.repo = ""; github.izdaje = []; github.stanje = "" } }
-                    Text { visible: github.repo !== ""; text: github.repo; color: koren.paleta.besedilo; font.pixelSize: koren.px(14); font.bold: true }
-                    Text { visible: github.repo !== "" && github.stanje === "" && !github.izdaje.length; text: koren.t("ppGhBrezIzdaj")
+                    Text { textFormat: Text.PlainText; visible: github.repo !== ""; text: github.repo; color: koren.paleta.besedilo; font.pixelSize: koren.px(14); font.bold: true }
+                    Text { textFormat: Text.PlainText; visible: github.repo !== "" && github.stanje === "" && !github.izdaje.length; text: koren.t("ppGhBrezIzdaj")
                            color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
                     Cipi { visible: github.repo !== "" && github.izdaje.length > 0; moznosti: github.moznostiSistema(); izbrano: github.sistem
                            onIzbran: function (k) { github.sistem = k } }
-                    Text { visible: github.repo !== "" && github.izdaje.length > 0 && !github.moznostiSistema().some(function (m) { return m[0] === "nas" })
+                    Text { textFormat: Text.PlainText; visible: github.repo !== "" && github.izdaje.length > 0 && !github.moznostiSistema().some(function (m) { return m[0] === "nas" })
                            text: koren.t("ppGhNiZaNas"); color: koren.paleta.medlo; font.pixelSize: koren.px(12); Layout.fillWidth: true; wrapMode: Text.WordWrap }
                     Repeater {
                         model: github.repo ? github.vrsticeIzdaj() : []
@@ -380,8 +380,8 @@ Okno {
                         delegate: Loader {
                             Layout.fillWidth: true
                             sourceComponent: modelData.glava ? glavaIzdaje : modelData.prazno ? brezDatotek : datotekaIzdaje
-                            Component { id: glavaIzdaje; Text { text: modelData.glava; topPadding: 8; color: koren.paleta.medlo; font.pixelSize: koren.px(12); font.bold: true } }
-                            Component { id: brezDatotek; Text { text: koren.t("ppGhBrezDatotek"); color: koren.paleta.besedilo; font.pixelSize: koren.px(12) } }
+                            Component { id: glavaIzdaje; Text { textFormat: Text.PlainText; text: modelData.glava; topPadding: 8; color: koren.paleta.medlo; font.pixelSize: koren.px(12); font.bold: true } }
+                            Component { id: brezDatotek; Text { textFormat: Text.PlainText; text: koren.t("ppGhBrezDatotek"); color: koren.paleta.besedilo; font.pixelSize: koren.px(12) } }
                             Component {
                                 id: datotekaIzdaje
                                 Vrstica {

@@ -48,7 +48,7 @@ class TestLupa(unittest.TestCase):
         sestavi = qml[qml.index("function sestavi()"):qml.index("function privzeti(")]
         # »Odpri« pred »Isci v spletu« v isti skupini
         self.assertLess(sestavi.index('vrsta: "spletNaslov"'), sestavi.index('vrsta: "splet", skupina'))
-        privzeti = qml[qml.index("function privzeti("):qml.index("function enter()")]
+        privzeti = qml[qml.index("function privzeti("):qml.index("function enter(")]
         self.assertIn('v[n].vrsta === "spletNaslov"', privzeti)
         self.assertIn('z.vrsta === "spletNaslov"', qml[qml.index("function kljucZadetka"):qml.index("function ocene(")])
 

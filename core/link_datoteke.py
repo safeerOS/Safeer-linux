@@ -897,7 +897,17 @@ class _Straza:
 def _poslji_datoteko(obravnava, pot: str, samo_glava: bool, se_velja=None) -> None:
     """Datoteka z diska s podporo za `Range` (zeton je ze preverjen). `se_velja()`: ali naprava datoteko se sme dobiti
     (preverba med posiljanjem, glej _Straza); ko ne vec, se posiljanje prekine in povezava zapre."""
-    velikost = os.path.getsize(pot)
+    try:
+        d = open(pot, "rb")
+    except OSError:
+        _napaka_http(obravnava, 404, "datoteke ni")
+        return
+    with d:
+        _poslji_odprto(obravnava, d, pot, samo_glava, se_velja)
+
+
+def _poslji_odprto(obravnava, d, pot: str, samo_glava: bool, se_velja) -> None:
+    velikost = os.fstat(d.fileno()).st_size         # odprte datoteke: na poti je medtem lahko ze druga
     vrsta = mimetypes.guess_type(pot)[0] or "application/octet-stream"
     zacetek, konec = 0, velikost - 1
     obseg = obravnava.headers.get("Range")
@@ -932,28 +942,32 @@ def _poslji_datoteko(obravnava, pot: str, samo_glava: bool, se_velja=None) -> No
     if samo_glava:
         return
     straza = _Straza(se_velja)
+    ostane = dolzina
     try:
-        with open(pot, "rb") as d:
-            d.seek(zacetek)
-            ostane = dolzina
-            while ostane > 0:
-                if not straza.velja():
-                    print("[SafeerDatoteke] prenos prekinjen: naprava nima vec dostopa", flush=True)
-                    obravnava.close_connection = True
-                    break
-                kos = d.read(min(VELIKOST_KOSA, ostane))
-                if not kos:
-                    break
-                obravnava.wfile.write(kos)
-                ostane -= len(kos)
-                budnost.dotik()      # naprava bere datoteko: racunalnik medtem ne zaspi sam
-    except (BrokenPipeError, ConnectionResetError, ssl.SSLError, socket.timeout):
+        d.seek(zacetek)
+        while ostane > 0:
+            if not straza.velja():
+                print("[SafeerDatoteke] prenos prekinjen: naprava nima vec dostopa", flush=True)
+                break
+            kos = d.read(min(VELIKOST_KOSA, ostane))
+            if not kos:
+                break                # datoteka se je medtem skrajsala
+            obravnava.wfile.write(kos)
+            ostane -= len(kos)
+            budnost.dotik()          # naprava bere datoteko: racunalnik medtem ne zaspi sam
+    except OSError:
         # Predvajalnik na napravi med predvajanjem zapira povezave sredi obsega (nov Range): ni napaka,
-        # prej je vsaka taka pustila sled v dnevniku (SSLEOFError).
-        pass
+        # prej je vsaka taka pustila sled v dnevniku (SSLEOFError). Enako disk, ki je med branjem izginil.
+        ostane = max(ostane, 1)
+    if ostane:
+        # Manj bajtov od obljubljenih: naslednji odgovor na isti povezavi bi naprava vzela za konec te datoteke.
+        obravnava.close_connection = True
 
 
 # ------------------------------------------------------------------ slicice
+#: Oblike, ki jih ffmpeg sme odpreti za slicico: samo prave video datoteke. Brez tega je .mp4 z besedilom »ffconcat«
+#: seznam in slicica pokaze drugo datoteko iz iste mape (dokazano 25. 12. 2026 z ffmpeg 6.1).
+OBLIKE_VIDEA = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,mpegvideo,m4v,flv,asf,ogg"
 #: Slicica za mrezni pogled na napravah: daljsa stranica v tockah (dovolj za ploscico na televizorju, da je ni treba
 #: povecevati), kakovost JPEG in koliko slicic drzimo v pomnilniku.
 SLICICA_ROB = 512
@@ -1027,7 +1041,7 @@ def _slicica_videa(pot: str, rob: int) -> Optional[bytes]:
             try:
                 r = subprocess.run(
                     [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-protocol_whitelist", "file",
-                     "-ss", zamik, "-i", pot,
+                     "-format_whitelist", OBLIKE_VIDEA, "-ss", zamik, "-i", pot,
                      "-frames:v", "1", "-vf", "scale='min(%d,iw)':-2" % rob, "-f", "image2pipe",
                      "-vcodec", "mjpeg", "-q:v", "4", "-"],
                     stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
@@ -1321,7 +1335,16 @@ def uredi_pot(obravnava, streznik: "StreznikDatotek", pot: str) -> None:
         _napaka_http(obravnava, 413, "predolgo telo")
         return
     try:
-        zahteva = json.loads(obravnava.rfile.read(dolzina).decode("utf-8") or "{}")
+        # Kot pri popravku: naprava, ki sredi oddaje izgine, sicer za vedno drzi nit.
+        prej = obravnava.connection.gettimeout()
+        obravnava.connection.settimeout(ROK_BRANJA_POPRAVKA_S)
+        telo_zahteve = obravnava.rfile.read(dolzina)
+        obravnava.connection.settimeout(prej)       # film na isti povezavi sme v premoru cakati dlje
+    except OSError:
+        obravnava.close_connection = True
+        return
+    try:
+        zahteva = json.loads(telo_zahteve.decode("utf-8") or "{}")
         if not isinstance(zahteva, dict):
             raise ValueError
     except (ValueError, UnicodeDecodeError):
@@ -1475,7 +1498,7 @@ def posreduj_tok(obravnava, streznik: "StreznikDatotek", skrivnost: str, samo_gl
     glave = {"Range": obravnava.headers["Range"]} if obravnava.headers.get("Range") else {}
     povezava = http.client.HTTPConnection(u.hostname or "127.0.0.1", u.port or 80, timeout=120)
     try:
-        povezava.request("HEAD" if samo_glava else "GET", u.path, headers=glave)
+        povezava.request("HEAD" if samo_glava else "GET", u.path + ("?" + u.query if u.query else ""), headers=glave)
         r = povezava.getresponse()
         obravnava.send_response(r.status)
         for ime in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
@@ -1729,6 +1752,7 @@ class StreznikDatotek:
         #: Torrenti, ki jih racunalnik pretaka napravam: skrivnost -> (lokalni naslov toka (127.0.0.1) ali file://,
         #: zmoznost, ki jo tok zahteva pri vsaki zahtevi, ali None).
         self._tokovi: Dict[str, Tuple[str, Optional[str]]] = {}
+        self._tokovi_torrentov: Dict[str, int] = {}
         self._nit: Optional[threading.Thread] = None
         self._kljucavnica = threading.Lock()
         #: Kje streznik poslusa: vsi vmesniki (naprave v domacem omrezju), preizkusi samo zanka.
@@ -1891,22 +1915,27 @@ class StreznikDatotek:
                 self._izrecno.pop(k, None)
         return len(stari)
 
-    def dodaj_tok(self, lokalni_url: str, zmoznost: Optional[str] = None) -> str:
+    def dodaj_tok(self, lokalni_url: str, zmoznost: Optional[str] = None, tid: int = -1) -> str:
         """Lokalni tok (samo 127.0.0.1) objavi za naprave z zetonom; vrne pot `/m/<skrivnost>/<ime>`. `zmoznost`: tok je
-        naprava narocila s to zmoznostjo in jo mora imeti odprto tudi ob vsaki zahtevi toka."""
+        naprava narocila s to zmoznostjo in jo mora imeti odprto tudi ob vsaki zahtevi toka. `tid`: torrent, iz
+        katerega tok tece (pozabi_tokove)."""
         u = urllib.parse.urlparse(lokalni_url)
         if u.scheme != "http" or u.hostname not in ("127.0.0.1", "localhost"):
             raise ValueError("samo lokalni tok")
         skrivnost = secrets.token_urlsafe(18)
         with self._kljucavnica:
             self._tokovi[skrivnost] = (lokalni_url, zmoznost)
+            self._tokovi_torrentov = {k: v for k, v in self._tokovi_torrentov.items() if k in self._tokovi}
+            self._tokovi_torrentov[skrivnost] = int(tid)
             while len(self._tokovi) > NAJVEC_TOKOV:
                 self._tokovi.pop(next(iter(self._tokovi)))
         return "/m/%s/%s" % (skrivnost, u.path.rsplit("/", 1)[-1])
 
-    def pozabi_tokove(self) -> None:
+    def pozabi_tokove(self, tid: int) -> None:
+        """Tokovi torrenta, ki ga odstranjujemo (rqbit lahko isto stevilko da naslednjemu); drugi igrajo naprej."""
         with self._kljucavnica:
-            self._tokovi.clear()
+            for k in [k for k in self._tokovi if self._tokovi_torrentov.get(k) == tid]:
+                del self._tokovi[k]
 
     def dodaj_datoteko_toka(self, pot: str, zmoznost: Optional[str] = None) -> str:
         """Ze preneseno datoteko (samo pot, ki jo poda racunalnik sam) objavi kot tok `/m/<skrivnost>/<ime>`.
@@ -2161,6 +2190,8 @@ class Datoteke:
             pot_rabe = privzeta_pot_rabe()
         obstojeca, indeks = ze_preneseno(m["hash"], datoteka, mape_stanja)
         if obstojeca:
+            if os_torrent.vrsta_datoteke(obstojeca) not in ("video", "audio"):
+                raise os_torrent.NapakaTorrenta("ni_predvajljivo")
             zabelezi_rabo(m["hash"], pot_rabe)
             zabelezi_opis(m["hash"], opis_naprave, id_naprave, pot_rabe)
             _osvezi_rabo_gledanja(m["hash"], pot_rabe)
@@ -2194,7 +2225,7 @@ class Datoteke:
         pot_rabe = pot_rabe or _pot_rabe_za(torrenti)
         zabelezi_rabo(m["hash"], pot_rabe)
         zabelezi_opis(m["hash"], opis_naprave, id_naprave, pot_rabe)
-        pocisti_neuporabljene(torrenti, pot_rabe)
+        pocisti_neuporabljene(torrenti, pot_rabe, obdrzi=m["hash"])
         mapa_diska = os.path.dirname(getattr(torrenti, "mapa_prenosov", "") or "") or os.path.expanduser("~")
         preveri = zmogljivost or zmogljivost_za_tok
         razlog = preveri(mapa_diska, int(izbrana.get("velikost") or 0))
@@ -2206,7 +2237,7 @@ class Datoteke:
         if razlog:
             raise os_torrent.NapakaTorrenta(razlog)
         tid = torrenti.dodaj(uri, [izbrana["i"]])
-        pot = self.streznik.dodaj_tok(torrenti.tok(tid, izbrana["i"]), ZMOZNOST_PREDVAJALNIK)
+        pot = self.streznik.dodaj_tok(torrenti.tok(tid, izbrana["i"]), ZMOZNOST_PREDVAJALNIK, tid)
         self.streznik.zazeni()
         naslov = naslov_do_huba(hub_url) if hub_url else krajevni_naslov()
         return {"server": {"base_url": self.streznik.osnova(naslov), "fp": self.streznik.odtis,
@@ -2233,7 +2264,7 @@ class Datoteke:
         try:
             for j, pot_p in list(torrenti.podnapisi_za(tid, indeks))[:NAJVEC_PODNAPISOV_TOKA]:
                 ime = os.path.basename(str(pot_p))
-                izid.append({"path": self.streznik.dodaj_tok(torrenti.tok(tid, j), ZMOZNOST_PREDVAJALNIK), "name": ime})
+                izid.append({"path": self.streznik.dodaj_tok(torrenti.tok(tid, j), ZMOZNOST_PREDVAJALNIK, tid), "name": ime})
         except Exception:  # noqa: BLE001 - podnapisi niso nujni za predvajanje
             pass
         return izid
@@ -2316,15 +2347,14 @@ class Datoteke:
         if int(tid) < 0:
             if self.gledanje is None or self.odstrani_gledanje is None:
                 return False
-            hash_ = next((str(v.get("hash") or "") for v in self.gledanje() if oznaka_gledanja(str(v.get("hash") or "")) == int(tid)), "")
+            hash_ = _hash_gledanja(self.gledanje(), int(tid))
             if not hash_:
                 return False
-            self.streznik.pozabi_tokove()
             return bool(self.odstrani_gledanje(hash_))
         torrenti = torrenti if torrenti is not None else torrenti_za_naprave()
         if not torrenti.tece():
             torrenti.seznam()   # zazene rqbit, ce ima shranjeno stanje
-        self.streznik.pozabi_tokove()
+        self.streznik.pozabi_tokove(int(tid))
         return torrenti.odstrani(int(tid), z_datotekami=True)
 
 
@@ -2352,7 +2382,7 @@ class Datoteke:
         if int(tid) < 0:
             if self.gledanje is None or self.obdrzi_gledanje is None:
                 return False
-            hash_ = next((str(v.get("hash") or "") for v in self.gledanje() if oznaka_gledanja(str(v.get("hash") or "")) == int(tid)), "")
+            hash_ = _hash_gledanja(self.gledanje(), int(tid))
             return bool(hash_ and self.obdrzi_gledanje(hash_, bool(obdrzi)))
         torrenti = torrenti if torrenti is not None else torrenti_za_naprave()
         if not torrenti.tece():
@@ -2389,8 +2419,7 @@ def nastavi_obdrzi(pot_opisov: str, hash_: str, obdrzi: bool) -> bool:
             opisi[hash_] = vnos
         else:
             opisi.pop(hash_, None)
-        _pisi_rabo(pot_opisov, opisi)
-    return True
+        return _pisi_rabo(pot_opisov, opisi)
 
 
 def oznaka_gledanja(hash_: str) -> int:
@@ -2399,6 +2428,12 @@ def oznaka_gledanja(hash_: str) -> int:
         return -1 - int(str(hash_)[:7], 16)
     except ValueError:
         return -1
+
+
+def _hash_gledanja(vnosi, tid: int) -> str:
+    """Hash prenosa z oznako `tid`; "" tudi, ce se dva ujemata (oznaka je 28 bitov hasha): raje nic kot napacen film."""
+    ujemanja = {h for h in (str(v.get("hash") or "") for v in vnosi) if h and oznaka_gledanja(h) == tid}
+    return ujemanja.pop() if len(ujemanja) == 1 else ""
 
 
 def _osvezi_rabo_gledanja(hash_: str, pot_rabe_naprave: Optional[str]) -> None:
@@ -2461,6 +2496,8 @@ def ze_preneseno(hash_: str, indeks: Optional[int], mape_stanja=None) -> Tuple[s
                 meta, _ = _bdekodiraj(d.read())
             info = meta[b"info"]
             dolzina_kosa = int(info[b"piece length"])
+            if dolzina_kosa <= 0:
+                continue
             if b"files" in info:
                 datoteke = [(int(f[b"length"]), [x.decode("utf-8", "replace") for x in f[b"path"]]) for f in info[b"files"]]
             else:
@@ -2526,7 +2563,7 @@ def prosta_zmogljivost(mapa: str, potrebno: int, procesor: bool = True) -> str:
         if shutil.disk_usage(mapa).free < potrebno + REZERVA_DISKA_POMOCI:
             return "ni_prostora"
     except OSError:
-        pass
+        return "ni_prostora"        # diska ni mogoce prebrati: prenos vanj ne bi uspel
     return ""
 
 
@@ -2563,14 +2600,15 @@ def _beri_rabo(pot: str) -> dict:
         return {}
 
 
-def _pisi_rabo(pot: str, raba: dict) -> None:
+def _pisi_rabo(pot: str, raba: dict) -> bool:
     try:
         os.makedirs(os.path.dirname(pot), exist_ok=True)
         from core import shramba_json
         with shramba_json.atomsko_odpri(pot) as d:
             json.dump(raba, d)
+        return True
     except OSError:
-        pass
+        return False
 
 
 def zabelezi_rabo(hash_: str, pot: Optional[str] = None, zdaj: Optional[float] = None) -> None:
@@ -2604,8 +2642,10 @@ def v_seji_motorja(torrenti, hash_: str) -> bool:
         with open(os.path.join(mapa, "session.json"), encoding="utf-8") as d:
             seja = json.load(d)
         return any(str(t.get("info_hash") or "").lower() == str(hash_).lower() for t in (seja.get("torrents") or {}).values())
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError, AttributeError):
+        return True                 # seje zdaj ni mogoce prebrati (motor jo pise): zapisa ne zavrzemo na slepo
 
 
 def pocisti_neuporabljene(torrenti, pot: Optional[str] = None, zdaj: Optional[float] = None,

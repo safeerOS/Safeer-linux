@@ -207,6 +207,8 @@ ZIVO_NADALJUJ_ZALOGA = 0.1
 #: Tok brez znane dolzine, ki po nalaganju tece vsaj toliko sekund, je prenos v zivo (radio, ki je na seznamu kot skladba):
 #: stran ga oznaci »V zivo« in ga samodejni prehod vrste preskoci (sicer bi vrsta na njem obstala - prenos nima konca).
 ZIVO_PREPOZNAJ_S = 3.0
+#: Posnetek brez trajanja, ki se konca prej kot v tem casu, je prazen: vrsta samih praznih se ne ponavlja brez konca.
+PRAZEN_S = 1.0
 
 
 def je_zivi_tok(s: Skladba | None) -> bool:
@@ -224,6 +226,10 @@ class Predvajalnik:
         self._skok_tece, self._skok_cilj = False, 0.0       # med skokom GStreamer za polozaj pove 0, zato velja cilj
         self._cakaj_natanko = False                         # cakajoci premik je izbral uporabnik (ne »nadaljuj«)
         self._cakaj_naprej = False                          # cakajoci premik je korak naprej (glej skok)
+        self._zadnji_cas = 0.0                              # zadnji znani polozaj: ob napaki vira poizvedba spodleti
+        self._imel_trajanje = False                         # trajanje je bilo ze znano: film, ne prenos v zivo
+        self._brez_trajanja = False                         # tok ze tece, trajanja pa ni: velja njegov cas, ne cakajoce mesto
+        self._zaceto, self._praznih = 0.0, 0                # zacetek posnetka in stevilo zaporednih praznih (PRAZEN_S)
         self.vrsta: list[Skladba] = []
         self.indeks = -1
         #: »Nakljucno«: izvirna mesta vnosov v premesani vrsti (izklop vrne prvotni red); None = naravni red.
@@ -317,11 +323,13 @@ class Predvajalnik:
         if zacetek > 0 and vrsta in ("medij", "video"):
             vnos = replace(vnos, zacetek=max(0, int(zacetek)))
         if len(self.vrsta) >= 500:
-            prvi = 1 if self.indeks == 0 else 0              # posnetek, ki igra, ostane
+            # Najstarejsi vnos (v premesani vrsti po prvotnem redu); posnetek, ki igra, ostane.
+            red = self._izvirni_red or range(len(self.vrsta))
+            prvi = min((i for i in range(len(self.vrsta)) if i != self.indeks), key=lambda i: red[i])
             self.vrsta.pop(prvi)
             if self._izvirni_red is not None:
                 self._izvirni_red.pop(prvi)
-            self.indeks = max(-1, self.indeks - (not prvi))
+            self.indeks -= prvi < self.indeks
         self.vrsta.append(vnos)
         if self._izvirni_red is not None:
             self._izvirni_red.append(max(self._izvirni_red, default=-1) + 1)
@@ -344,6 +352,7 @@ class Predvajalnik:
         self.vrsta = preverjeni
         self._izvirni_red = None
         self.indeks = -1
+        self._praznih = 0
         return self.predvajaj(zacni)
 
     def nastavi_nakljucno(self, vklop: bool) -> None:
@@ -376,7 +385,9 @@ class Predvajalnik:
         self.indeks = indeks
         self.napaka = ""
         self._cakaj_zacetek = self.vrsta[indeks].zacetek
-        self._cakaj_natanko = self._cakaj_naprej = self._skok_tece = False
+        self._cakaj_natanko = self._cakaj_naprej = self._skok_tece = self._brez_trajanja = False
+        self._imel_trajanje = False
+        self._zadnji_cas, self._zaceto = 0.0, self._ura()
         if self._cakaj_zacetek:
             self.vrsta[indeks] = replace(self.vrsta[indeks], zacetek=0)
         if self.vrsta[indeks].uri.startswith("dvd://"):
@@ -817,6 +828,7 @@ class Predvajalnik:
         if not self.element.seek_simple(self.gst.Format.TIME, zastavice, int(cilj * self.gst.SECOND)):
             return False
         self._skok_tece, self._skok_cilj, self._cakaj_naprej = True, cilj, naprej
+        self._zadnji_cas = cilj
         self._cakaj_zacetek = 0          # zadnji ukaz velja, »nadaljuj« ga ne prepise
         return True
 
@@ -828,13 +840,16 @@ class Predvajalnik:
             return False
 
     def _ohrani_mesto(self) -> None:
-        """Pred ponovnim odpiranjem vira: mesto (ali se neopravljen premik s smerjo) pocaka na trajanje."""
+        """Pred ponovnim odpiranjem vira: mesto pocaka na trajanje. Neopravljen premik (ali »nadaljuj«) ostane, kot je,
+        tudi ce tok medtem tece od zacetka; prikaz do takrat kaze, kje je tok res bil."""
         mesto = self._polozaj()
-        caka = bool(self._cakaj_zacetek) and mesto == self._cakaj_zacetek
-        self._cakaj_naprej = self._cakaj_naprej and (caka or self._skok_tece)
-        self._cakaj_natanko = self._cakaj_natanko or not caka      # cakajoci »nadaljuj« ostane »nadaljuj«
-        self._cakaj_zacetek = self._skok_cilj = mesto
-        self._skok_tece = True
+        # Prenos v zivo po ponovni povezavi steje cas znova; film, ki ob napaki vira trajanja ne pove, to ni.
+        if not self._skok_tece and not self._imel_trajanje and self.je_v_zivo(mesto, self.trajanje()):
+            self._brez_trajanja = True
+        if not self._cakaj_zacetek:
+            self._cakaj_naprej = self._cakaj_naprej and self._skok_tece
+            self._cakaj_natanko, self._cakaj_zacetek = True, mesto
+        self._skok_tece, self._skok_cilj = True, mesto
 
     def _polozaj(self) -> float:
         """Kje posnetek je ali bo, ko bo pripravljen (shranjeno mesto, cakajoci ali tekoci premik)."""
@@ -842,12 +857,18 @@ class Predvajalnik:
             return float(self._skok_cilj)
         try:
             ok, ns = self.element.query_position(self.gst.Format.TIME)
-            cas = max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
+            ok = ok and ns != self.gst.CLOCK_TIME_NONE
         except Exception:
-            cas = 0.0
+            ok = False
+        igra = self.stanje in ("predvaja", "premor")
+        cas = max(0.0, ns / self.gst.SECOND) if ok else self._zadnji_cas if igra else 0.0
         # Trajanja se ni: velja cakajoce mesto. Tok, ki brez trajanja ze tece (v zivo), kaze svoj cas.
-        if self._cakaj_zacetek and (not self._nalozeno or cas < ZIVO_PREPOZNAJ_S):
-            return float(self._cakaj_zacetek)
+        if self._cakaj_zacetek and not self._brez_trajanja:
+            if not self._nalozeno or cas < ZIVO_PREPOZNAJ_S:
+                return float(self._cakaj_zacetek)
+            self._brez_trajanja = True
+        if ok and self._nalozeno:
+            self._zadnji_cas = cas
         return cas
 
     def poskusi_nadaljevati(self) -> bool:
@@ -884,7 +905,10 @@ class Predvajalnik:
         if self.trenutna is None:
             return 0.0
         ok, ns = self.element.query_duration(self.gst.Format.TIME)
-        return max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
+        trajanje = max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
+        self._brez_trajanja = self._brez_trajanja and trajanje <= 0
+        self._imel_trajanje = self._imel_trajanje or self._nalozeno and trajanje > 0
+        return trajanje
 
     def podatki(self) -> dict:
         pozicija = self._polozaj()
@@ -903,7 +927,9 @@ class Predvajalnik:
                 "vrstaSeznam": [{"naslov": v.naslov, "vrsta": v.vrsta, "izvor": v.izvor}
                                 for v in self.vrsta[zacetek:zacetek + 18]],
                 "pozicija": pozicija, "trajanje": dolzina, "napaka": self.napaka,
-                "zivo": self.je_v_zivo(0.0 if self._skok_tece or pozicija == self._cakaj_zacetek else pozicija, dolzina),   # cilj ni cas teka
+                # Cilj premika ni cas teka; tok, ki je brez trajanja ze tekel, ostane v zivo tudi med ponovno povezavo.
+                "zivo": self.je_v_zivo(ZIVO_PREPOZNAJ_S if self._brez_trajanja else
+                                       0.0 if self._skok_tece or self._cakaj_zacetek else pozicija, dolzina),
                 "nakljucno": self._izvirni_red is not None, "ponovi": self.ponovi,
                 "nalaga": nalaga,
                 "zvokov": self._stevilo("n-audio"), "slik": self._stevilo("n-video"),
@@ -916,7 +942,7 @@ class Predvajalnik:
             return False
         if s.vrsta in ("tv", "radio"):
             return True
-        return bool(self._nalozeno and dolzina <= 0 and pozicija >= ZIVO_PREPOZNAJ_S
+        return bool(self._nalozeno and not self._imel_trajanje and dolzina <= 0 and pozicija >= ZIVO_PREPOZNAJ_S
                     and urlsplit(s.uri).scheme in ("http", "https"))
 
     def _stevilo(self, tokov: str) -> int:
@@ -946,7 +972,7 @@ class Predvajalnik:
     def ustavi(self) -> None:
         self._rod += 1
         self._obnavljam = self._skok_tece = False
-        self._cakaj_zacetek = 0
+        self._cakaj_zacetek = self._praznih = 0
         self.element.set_state(self.gst.State.NULL)
         self._zivo_konec()
         self._utisaj(False)
@@ -1041,10 +1067,12 @@ class Predvajalnik:
         if self._zivo and self._zivo_sporocilo(sporocilo):
             return
         if sporocilo.type == self.gst.MessageType.EOS:
+            prazen = self.trajanje() <= 0 and self._ura() - self._zaceto < PRAZEN_S
+            self._praznih = self._praznih + 1 if prazen else 0
             if self.trenutna:
                 self.konec(self.trenutna.uri)
-            # Ponovi samo po pravem koncu, ne po napaki: vrsta samih nedosegljivih posnetkov bi se vrtela brez konca.
-            if not self._naslednja_samodejno(ponovi=self.ponovi):
+            # Ponovi samo po pravem koncu, ne po napaki: vrsta samih nedosegljivih (ali praznih) posnetkov bi se vrtela brez konca.
+            if not self._naslednja_samodejno(ponovi=self.ponovi and self._praznih < len(self.vrsta)):
                 self.ustavi()
         elif sporocilo.type == self.gst.MessageType.ASYNC_DONE:
             prvic, self._nalozeno = not self._nalozeno, True

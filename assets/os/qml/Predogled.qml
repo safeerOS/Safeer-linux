@@ -77,16 +77,19 @@ Okno {
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
                 Text {
+                    textFormat: Text.PlainText
                     objectName: "predogledIme"
                     Layout.fillWidth: true; elide: Text.ElideMiddle
                     text: okno.e ? okno.e.ime : ""; color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true
                 }
                 Text {
+                    textFormat: Text.PlainText
                     visible: okno.seznam.length > 1
                     text: (okno.i + 1) + " / " + okno.seznam.length; color: koren.paleta.medlo; font.pixelSize: koren.px(12)
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true; elide: Text.ElideLeft
                 color: koren.paleta.medlo; font.pixelSize: koren.px(12)
                 text: okno.e ? [koren.velikost(okno.r.velikost !== undefined ? okno.r.velikost : okno.e.velikost), koren.cas(okno.r.spremenjeno || okno.e.spremenjeno),
@@ -133,10 +136,11 @@ Okno {
                         Layout.alignment: Qt.AlignHCenter
                         width: koren.px(84); height: koren.px(84); radius: 20
                         color: koren.barvaVrste(okno.e ? okno.e.vrsta : "")
-                        Text { anchors.centerIn: parent; color: koren.prekriv(1); font.pixelSize: koren.px(22); font.bold: true
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; color: koren.prekriv(1); font.pixelSize: koren.px(22); font.bold: true
                                text: okno.e ? (String(okno.e.ime).split(".").pop() || "?").slice(0, 4).toUpperCase() : "" }
                     }
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "predogledRazlog"
                         Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                         visible: text !== ""
@@ -145,11 +149,13 @@ Okno {
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent; visible: okno.nalagam
                     text: koren.t("nalagam"); color: koren.paleta.medlo; font.pixelSize: koren.px(13)
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 objectName: "predogledOdrezano"
                 Layout.fillWidth: true; visible: okno.nacin === "besedilo" && !!okno.r.odrezano; wrapMode: Text.WordWrap
                 text: visible ? koren.t("predogledZacetek", { velikost: koren.velikost(okno.r.prebrano || 0),
@@ -158,7 +164,7 @@ Okno {
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
-                Text { Layout.fillWidth: true; text: koren.t(okno.seznam.length > 1 ? "predogledNamig" : "predogledNamigEna"); color: Qt.darker(koren.paleta.medlo, 1.1)
+                Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: koren.t(okno.seznam.length > 1 ? "predogledNamig" : "predogledNamigEna"); color: Qt.darker(koren.paleta.medlo, 1.1)
                        font.pixelSize: koren.px(11); elide: Text.ElideRight }
                 Gumb { objectName: "predogledPredvajaj"; visible: okno.nacin === "medij"; poudarjen: true; besedilo: koren.t("predvajaj"); onKlik: okno.potrdi() }
                 Gumb { objectName: "predogledOdpri"; visible: okno.nacin !== "medij"; poudarjen: true; besedilo: koren.t("odpri"); onKlik: okno.potrdi() }

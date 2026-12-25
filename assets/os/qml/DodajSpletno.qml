@@ -36,7 +36,7 @@ Okno {
 
     ColumnLayout {
         anchors.fill: parent; spacing: 10
-        Text { Layout.fillWidth: true; text: koren.t("spletnaDodaj"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
+        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: koren.t("spletnaDodaj"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
         TextField {
             id: naslov
             objectName: "spletnaNaslov"
@@ -61,6 +61,7 @@ Okno {
             Keys.onEnterPressed: okno.potrdi()
         }
         Text {
+            textFormat: Text.PlainText
             objectName: "spletnaNapaka"
             visible: okno.napaka !== ""; text: okno.napaka; Layout.fillWidth: true; wrapMode: Text.WordWrap
             color: koren.paleta.rdeca || koren.paleta.besedilo; font.pixelSize: koren.px(12)

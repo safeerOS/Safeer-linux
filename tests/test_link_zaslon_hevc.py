@@ -752,6 +752,8 @@ def _bez_aud(ukaz):
 @pytest.mark.parametrize("zmoznosti", [{}, {"kodeki": None, "najvecja": None}, {"kodeki": ["h264", "hevc"]},
                                        {"kodeki": "hevc"}, {"najvecja": {"hevc": [3840, 2160]}}])
 def test_head_zacni_h264_enako(head, monkeypatch, vaapi, kms, izvor, zmoznosti):
+    # Hitrost stopenj je bila namerno dvignjena na 25 Mbit/s (deddb282, 11. 12. 2026): primerjamo vse drugo.
+    monkeypatch.setattr(head, "KAKOVOSTI", {k: dict(v, bitrate=lz.KAKOVOSTI[k]["bitrate"]) for k, v in head.KAKOVOSTI.items()})
     for kakovost in sorted(lz.KAKOVOSTI):
         star = _zacni_v(head, monkeypatch, vaapi, kms, kakovost, izvor)
         nov = _zacni_v(lz, monkeypatch, vaapi, kms, kakovost, izvor, **zmoznosti)

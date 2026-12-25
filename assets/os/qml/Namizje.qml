@@ -38,7 +38,7 @@ Item {
             if (vrsta === "videz" && p) koren.uporabiVidez(p)
             if (vrsta === "jezik" && p && p.jezik) koren.nastaviJezik(p.jezik)   // izbira v vodniku ob prvem zagonu
             if (vrsta === "iskanjeOdDrugod" && p && p.q) { polje.text = p.q; polje.forceActiveFocus() }
-            if (vrsta === "predvajalnik" && p) koren.medij = p
+            if (vrsta === "predvajalnik" && p) koren.prejmiMedij(++koren.medijKlic, p)
             if (vrsta === "medijskaKnjiznica") koren.osveziMedij()
             if (vrsta === "prostori") zasloniPlosca.preklopi()   // tudi bližnjica, vendar niso odvisni od nje
             if (vrsta === "prilagodi") prilagodi.odpri()   // Nastavitve Safeer OS -> Namizje -> Prilagodi namizje
@@ -132,7 +132,7 @@ Item {
             if (r && r.potrjeno) koren.obvesti(r.ostalo ? koren.t("smetiOstalo", { n: r.ostalo, velikost: r.ostaloBajtov ? " (" + koren.velikost(r.ostaloBajtov) + ")" : "" })
                                                         : koren.t("smetiIzpraznjene"))
             potem()
-        }, function () { koren.obvesti(koren.t("niUspelo")) })
+        }, function () { potem(); koren.obvesti(koren.t("niUspelo")) })
     }
     // Stavek za Safeer Agenta (core/agent/storitev.vprasaj_tukaj): izid pove obvestilo - brez modela to tudi pove.
     function vprasajAgenta(q) {
@@ -259,13 +259,14 @@ Item {
             Accessible.description: "Ctrl+K"
             onTextChanged: casovnikIskanja.restart()
             onActiveFocusChanged: if (activeFocus) koren.osveziAgenta()
-            Keys.onReturnPressed: function (d) {
+            Keys.onReturnPressed: function (d) { potrdiNiz(d) }
+            Keys.onEnterPressed: function (d) { potrdiNiz(d) }
+            function potrdiNiz(d) {
                 if (d.modifiers & Qt.ShiftModifier) { if (polje.text.trim()) zadetki.izberiVnos({ vrsta: "splet", kljuc: polje.text.trim() }) }
                 // Ctrl+Enter: stavek gre Safeer Agentu (kot v oknu Safeer OS).
                 else if ((d.modifiers & Qt.ControlModifier) && koren.agentNaVoljo) { if (polje.text.trim()) zadetki.izberiVnos({ vrsta: "agent", kljuc: polje.text.trim() }) }
                 else zadetki.enter()
             }
-            Keys.onEnterPressed: zadetki.enter()
             Keys.onDownPressed: { zadetki.premaknjen = true; zadetki.trenutni = Math.min(zadetki.trenutni + 1, zadetkiModel.count - 1) }
             Keys.onUpPressed: { zadetki.premaknjen = true; zadetki.trenutni = Math.max(zadetki.trenutni - 1, 0) }
             // Escape: najprej zapre, kar je odprto (besedilo, govor); prazna lupa se zlozi (fokus gre namizju).
@@ -273,6 +274,7 @@ Item {
         }
         Lupa { x: 20; anchors.verticalCenter: parent.verticalCenter }
         Text {
+            textFormat: Text.PlainText
             id: namigLupe
             objectName: "namigLupe"
             visible: !koren.lupaOdprta
@@ -359,7 +361,7 @@ Item {
             koren.klic("govorNamesti", [], function (ok) {
                 if (ok) { govor.odstotek = 0; govor.plosca = "prenos"; govor.stanje = "namescam" }
                 else { govor.plosca = ""; koren.obvesti(koren.t("govorNiPodprto")) }
-            })
+            }, function () { govor.plosca = ""; koren.obvesti(koren.t("govorNiPodprto")) })
         }
         property string zadnjiGlas: ""       // Lini povemo, ali je bil ukaz izgovorjen
         function dogodek(d) {
@@ -397,10 +399,10 @@ Item {
         ColumnLayout {
             id: govorVsebina
             anchors.fill: parent; anchors.margins: 16; spacing: 10
-            Text { visible: govor.plosca === "ponudba"; text: koren.t("govorNamestiNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
-            Text { visible: govor.plosca === "ponudba"; text: koren.t("govorNamestiOpis", { mb: govor.mb }); Layout.fillWidth: true; wrapMode: Text.WordWrap
+            Text { textFormat: Text.PlainText; visible: govor.plosca === "ponudba"; text: koren.t("govorNamestiNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true }
+            Text { textFormat: Text.PlainText; visible: govor.plosca === "ponudba"; text: koren.t("govorNamestiOpis", { mb: govor.mb }); Layout.fillWidth: true; wrapMode: Text.WordWrap
                    color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
-            Text { visible: govor.plosca === "prenos"; text: koren.t("govorPrenasam", { o: govor.odstotek }); color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
+            Text { textFormat: Text.PlainText; visible: govor.plosca === "prenos"; text: koren.t("govorPrenasam", { o: govor.odstotek }); color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
             Rectangle {
                 visible: govor.plosca === "prenos"; Layout.fillWidth: true; height: 6; radius: 3; color: koren.prekriv(0.12)
                 Accessible.role: Accessible.ProgressBar; Accessible.name: govor.odstotek + " %"
@@ -425,7 +427,7 @@ Item {
                 }
                 GumbIkona { pot: "M7 7h10v10H7z"; polnilo: true; poudarjen: true; ime: koren.t("govorKoncaj"); onKlik: koren.klic("govorUstavi", []) }
             }
-            Text { visible: govor.plosca === "poslusam" && govor.delno !== ""; text: govor.delno; Layout.fillWidth: true; wrapMode: Text.WordWrap
+            Text { textFormat: Text.PlainText; visible: govor.plosca === "poslusam" && govor.delno !== ""; text: govor.delno; Layout.fillWidth: true; wrapMode: Text.WordWrap
                    color: koren.paleta.besedilo; font.pixelSize: koren.px(14) }
             RowLayout {
                 visible: govor.plosca === "ponudba" || govor.plosca === "prenos"; Layout.alignment: Qt.AlignRight; spacing: 8
@@ -448,9 +450,11 @@ Item {
         property int zahteva: 0
         property int caka: 0
         property bool poEnter: false
+        property var miska: null            // zadnje mesto kazalca nad zadetki; null, dokler se seznam ne pokaze in premakne
+        onVisibleChanged: miska = null
         visible: polje.text.length > 0 && zadetkiModel.count > 0 && govor.plosca === ""
         width: iskanje.width; x: iskanje.x; y: iskanje.y + iskanje.height + 8
-        height: Math.min(Math.max(220, koren.height - y - koren.robSpodaj - 40), seznamZadetkov.contentHeight + 16)
+        height: Math.min(Math.max(80, koren.height - y - koren.robSpodaj - 40), seznamZadetkov.contentHeight + 16)
         // Skoraj neprosojno: zadetki lezijo cez plosce Datoteke in Programi, njihovo besedilo (opozorilo o prostoru,
         // kategorije) se je pri 0,82 videlo skozi (posnetek 1440 x 900, 15. 10. 2026).
         barva: koren.plosca(Math.max(0.96, koren.prosojnostPlosc))
@@ -591,7 +595,10 @@ Item {
                 caka++
                 koren.klic(metoda, args, function (r) {
                     if (st !== zahteva) return
-                    var dd = zadetki.deli; dd[kam] = obdelaj(r || []); zadetki.deli = dd; zadetki.caka--; zadetki.sestavi()
+                    var dd = zadetki.deli
+                    zadetki.caka--
+                    try { dd[kam] = obdelaj(r || []) } catch (e) {}     // nepricakovan odgovor: ta vir je brez zadetkov, Enter ne visi
+                    zadetki.deli = dd; zadetki.sestavi()
                 }, function () { if (st !== zahteva) return; zadetki.caka--; zadetki.sestavi() })
             }
             // Vpis, ki je spletni naslov (core/config.naslov_za_lupo - isto pravilo kot naslovna vrstica Spleta): prvi zadetek
@@ -666,7 +673,8 @@ Item {
                          kljuc: n.kljuc || n.datoteke || n.programi, ikona: "", podatki: JSON.stringify({ n: n, poImenu: zadetki.ujema(n.ime, bs) }) })
             })
             d.sporocila.forEach(function (s) {
-                var p = s.pogovori[0]
+                // Pogovor, ki se ujema (oseba jih ima lahko vec); ob ujemanju po imenu osebe zadnji.
+                var p = s.pogovori.filter(function (x) { return zadetki.ujema((x.zadeva || "") + " " + (x.zadnje_sporocilo || ""), bs) })[0] || s.pogovori[0]
                 v.push({ vrsta: "pogovor", skupina: koren.t("skSporocila"), ime: (s.oseba || {}).ime || "", opis: p.zadnje_sporocilo || p.zadeva || "",
                          kljuc: "pogovor:" + p.kanal_id + ":" + p.id, ikona: "", podatki: "{}" })
             })
@@ -697,26 +705,29 @@ Item {
             var I = Iskanje.SafeerIskanje
             for (var n = 0; n < v.length; n++) if (v[n].vrsta === "spletNaslov") return n      // vpisan naslov: Enter ga odpre
             if (q && I.jeNaslov(q)) { for (var s = 0; s < v.length; s++) if (v[s].vrsta === "splet") return s }
-            var RANG = { naCilj: 4, program: 3, safeer: 2, naprava: 1 }, prvi = 0, rang = 0
+            var RANG = { naCilj: 4, program: 3, safeer: 2, naprava: 1 }, prvi = 0, rang = 0, ocena = 0
             for (var i = 0; i < v.length; i++) {
-                var x = v[i], r = RANG[x.vrsta] || 0
+                var x = v[i], r = RANG[x.vrsta] || 0, o = 0
                 if (x.vrsta === "naprava" && !JSON.parse(x.podatki).poImenu) r = 0
                 // Oseba po imenu: za programom, pred razdelki Safeer OS (kot namera »sporocila« v iskanju aplikacije).
-                if (x.vrsta === "pogovor" && I.oceni(x.ime, q) >= 70) r = 2.5
+                if (x.vrsta === "pogovor") { o = I.oceni(x.ime, q); if (o >= 70) r = 2.5 }
                 if (x.vrsta === "datoteka" || x.vrsta === "mapa" || x.vrsta === "medij" || x.vrsta === "zapisek") {
                     var ime = x.ime, brez = ime.replace(/\.[^.\s]{1,8}$/, "")
-                    var o = Math.max(I.oceni(ime, q), I.oceni(brez, q))
+                    o = Math.max(I.oceni(ime, q), I.oceni(brez, q))
                     if (o >= 70 || ((x.vrsta === "datoteka" || x.vrsta === "mapa") && I.jePotAliKoncnica(q) && o > 0)) r = 2.5
                 }
-                if (r > rang) { rang = r; prvi = i }
+                // Med enako vrednimi datotekami odloci ujemanje imena, ne vrstni red.
+                if (r > rang || (r === rang && r > 0 && o > ocena)) { rang = r; ocena = o; prvi = i }
             }
             return prvi
         }
         // Enter pred prihodom vseh zadetkov: odlocimo, ko pridejo (najvec 1,5 s), kot na delovni povrsini.
-        function enter() {
+        // rok: cas cakanja je potekel (npr. iskanje datotek na neodzivnem disku) - odpremo, kar je.
+        function enter(rok) {
             var q = polje.text.trim()
             if (!q) return
-            if (!premaknjen && (casovnikIskanja.running || q !== zadnjiNiz || caka > 0)) {
+            // Izbira (premaknjen) velja samo za niz, za katerega so zadetki; po tipkanju se najprej poisce novi niz.
+            if (q !== zadnjiNiz || (!rok && !premaknjen && (casovnikIskanja.running || caka > 0))) {
                 if (q !== zadnjiNiz) { casovnikIskanja.stop(); isci(q) }
                 poEnter = true; enterCasovnik.restart(); return
             }
@@ -740,7 +751,7 @@ Item {
                 })
             }
         }
-        Timer { id: enterCasovnik; interval: 1500; onTriggered: if (zadetki.poEnter) { zadetki.poEnter = false; zadetki.enter() } }
+        Timer { id: enterCasovnik; interval: 1500; onTriggered: if (zadetki.poEnter) { zadetki.poEnter = false; zadetki.enter(true) } }
         function izberi(i) {
             if (i < 0 || i >= zadetkiModel.count) return
             var z = zadetkiModel.get(i)
@@ -829,6 +840,7 @@ Item {
             Accessible.role: Accessible.List; Accessible.name: koren.t("isci")
             section.property: "skupina"
             section.delegate: Text {
+                textFormat: Text.PlainText
                 required property string section
                 text: section.toUpperCase(); leftPadding: 10; topPadding: 8; bottomPadding: 2
                 color: Qt.darker(koren.paleta.medlo, 1.15); font.pixelSize: koren.px(10); font.letterSpacing: 1
@@ -840,7 +852,7 @@ Item {
                 Row {
                     anchors.verticalCenter: parent.verticalCenter; x: 10; spacing: 12
                     Image { source: model.ikona; width: 26; height: 26; visible: model.ikona !== ""; sourceSize: Qt.size(52, 52) }
-                    Text { text: (model.vrsta === "splet" || model.vrsta === "spletNaslov") ? "🌐" : model.vrsta === "spletZadetek" ? "↗" : model.vrsta === "mapa" ? "📁" : model.vrsta === "zapisek" ? "📝" : model.vrsta === "pogovor" ? "✉"
+                    Text { textFormat: Text.PlainText; text: (model.vrsta === "splet" || model.vrsta === "spletNaslov") ? "🌐" : model.vrsta === "spletZadetek" ? "↗" : model.vrsta === "mapa" ? "📁" : model.vrsta === "zapisek" ? "📝" : model.vrsta === "pogovor" ? "✉"
                                : (model.vrsta === "medij" || model.vrsta === "katalog" || model.vrsta === "mediji") ? "🎵"
                                : (model.vrsta === "naprava" || model.vrsta === "naCilj") ? "📺" : (model.vrsta === "safeer" || model.vrsta === "agent" || model.vrsta === "lina") ? "✦"
                                : model.vrsta === "program" ? "▣" : "📄"
@@ -851,9 +863,17 @@ Item {
                         Text { text: model.opis; textFormat: Text.PlainText; color: koren.paleta.medlo; font.pixelSize: koren.px(11); elide: Text.ElideMiddle; width: seznamZadetkov.width - 70; visible: text !== "" }
                     }
                 }
+                // Izbere premik kazalca, ne izris vrstice pod mirujoco misko (novi zadetki bi zamenjali, kar odpre Enter).
+                // Vrstice Line kazalec sploh ne izbere (le klik ali puscica).
                 MouseArea { id: mz; anchors.fill: parent; hoverEnabled: true; onClicked: zadetki.izberi(index)
-                            // Vrstice Line kazalec ne izbere (le klik ali puscica): izris pod mirujoco misko bi jo dal pod Enter.
-                            onContainsMouseChanged: if (containsMouse && model.vrsta !== "lina") { zadetki.trenutni = index; zadetki.premaknjen = true } }
+                            function kazalec() {
+                                var t = mapToItem(null, mouseX, mouseY), prej = zadetki.miska
+                                if (prej && Math.abs(prej.x - t.x) < 1 && Math.abs(prej.y - t.y) < 1) return
+                                zadetki.miska = t
+                                if (prej && model.vrsta !== "lina") { zadetki.trenutni = index; zadetki.premaknjen = true }
+                            }
+                            onEntered: kazalec()
+                            onPositionChanged: kazalec() }
             }
         }
     }
@@ -894,7 +914,7 @@ Item {
             Row {
                 id: linkVrstica; anchors.centerIn: parent; spacing: 7
                 Rectangle { width: 7; height: 7; radius: 4; color: koren.napravVLinku > 0 ? koren.paleta.poudarek : koren.paleta.medlo; anchors.verticalCenter: parent.verticalCenter }
-                Text { objectName: "linkBesedilo"
+                Text { textFormat: Text.PlainText; objectName: "linkBesedilo"
                        text: koren.linkNepovezan() ? koren.t("linkPovezi")
                            : koren.t("link") + (koren.napravVLinku > 0 ? " · " + koren.steviloNaprav(koren.napravVLinku) : "")
                        color: koren.paleta.besedilo; font.pixelSize: koren.px(12) }
@@ -935,15 +955,18 @@ Item {
         Timer {
             id: spremljajPosodobitev
             interval: 2000; repeat: true
+            property int napak: 0            // Safeer OS se po namestitvi znova zazene: en odgovor manjka
+            onRunningChanged: napak = 0
             onTriggered: koren.klic("posodobitveStanje", [false], function (st) {
+                spremljajPosodobitev.napak = 0
                 var p = st && st.posodabljanje
                 if (!p || p.tece) return
                 spremljajPosodobitev.stop()
                 if (p.faza === "napaka") {
                     koren.obvesti(koren.t("posodobitevNapaka"))
                     koren.klic("odpriRazdelek", ["nastavitve#blokPosodobitve"])
-                }
-            }, function () { spremljajPosodobitev.stop() })
+                } else if (p) koren.posodobitev = ""
+            }, function () { if (++spremljajPosodobitev.napak > 15) spremljajPosodobitev.stop() })
         }
     }
 
@@ -1010,8 +1033,9 @@ Item {
         Accessible.name: koren.t("nastavitve")
         activeFocusOnTab: true
         Keys.onReturnPressed: meniNamizja.popup(gumbNastavitve, 0, height + 6)
+        Keys.onEnterPressed: meniNamizja.popup(gumbNastavitve, 0, height + 6)
         Keys.onSpacePressed: meniNamizja.popup(gumbNastavitve, 0, height + 6)
-        Text { anchors.centerIn: parent; text: "\u2699"; color: koren.paleta.besedilo; font.pixelSize: koren.px(20) }
+        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "\u2699"; color: koren.paleta.besedilo; font.pixelSize: koren.px(20) }
         MouseArea { id: mn; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: meniNamizja.popup(gumbNastavitve, 0, gumbNastavitve.height + 6) }
         ToolTip.visible: mn.containsMouse; ToolTip.text: koren.t("nastavitve"); ToolTip.delay: 500
@@ -1036,13 +1060,17 @@ Item {
     // Drugje (Windows) ostane branje kot prej.
     property var medij: ({})
     readonly property bool medijIgra: !!medij.naslov && medij.stanje !== "ustavljeno"
-    function osveziMedij() { koren.klic("predvajalnikStanje", [], function (p) { koren.medij = p || {} }) }
+    // Odgovori tecejo vsak v svoji niti: starejsi od ze prejetega (tudi od dogodka) ne velja, sicer bi drsnik skocil nazaj.
+    property int medijKlic: 0
+    property int medijOdgovor: 0
+    function prejmiMedij(st, p) { if (st < medijOdgovor) return; medijOdgovor = st; medij = p || {} }
+    function osveziMedij() { var st = ++medijKlic; koren.klic("predvajalnikStanje", [], function (p) { koren.prejmiMedij(st, p) }) }
     function medijUkaz(u, v) { koren.klic("predvajalnikUkaz", v === undefined ? [u] : [u, v], function () { koren.osveziMedij() }) }
     // Premik po posnetku samo, ce ga predvajalnik res zna (kot drsnik vrstice »Predvaja se« v Medijskem centru): ne prenos v
-    // zivo, ne Spotify (njegov trak vodi stran v Safeer DRM). Prej je bil napredek na namizju le prikaz (popis 3.1, 18. 10. 2026).
+    // zivo; Spotify med oglasom nima trajanja. Prej je bil napredek na namizju le prikaz (popis 3.1, 18. 10. 2026).
     // Ukaze skok, ustavi in predvajaj <n> pozna most na Linuxu (safeer_os._medijski_ukaz); drugje gumbov ni.
     readonly property bool medijLinux: medijIgra && platforma === "linux"
-    readonly property bool medijPremik: medijLinux && Number(medij.trajanje) > 0 && !medij.zivo && !medij.spotify
+    readonly property bool medijPremik: medijLinux && Number(medij.trajanje) > 0 && !medij.zivo
                                         && medij.vrsta !== "tv" && medij.vrsta !== "radio"
     function casMedija(s) {
         s = Math.max(0, Math.floor(Number(s) || 0))
@@ -1056,8 +1084,15 @@ Item {
     }
     // Glasnost privzetega izhoda (isti pactl/wpctl kot vrstica Medijskega centra in hitre nastavitve): beremo ob odprtju.
     property var zvokSistema: null
-    function naloziGlasnost() { koren.klic("zvokGlasnost", [], function (z) { koren.zvokSistema = z || null }) }
-    Timer { interval: koren.platforma === "linux" ? 30000 : koren.medij.stanje === "predvaja" ? 1000 : 3000
+    // Odgovori tecejo vsak v svoji niti: velja samo zadnji, starejsi bi drsnik ali stevilo naprav vrnil nazaj.
+    property var zadnjiKlic: ({})
+    function klicZadnji(metoda, argumenti, ok) {
+        var st = zadnjiKlic[metoda] = (zadnjiKlic[metoda] || 0) + 1
+        klic(metoda, argumenti, function (r) { if (st === koren.zadnjiKlic[metoda]) ok(r) })
+    }
+    function naloziGlasnost() { klicZadnji("zvokGlasnost", [], function (z) { koren.zvokSistema = z || null }) }
+    // Spotify polozaja ne javlja z dogodki (samo menjavo skladbe): med njegovim predvajanjem beremo vsako sekundo.
+    Timer { interval: koren.platforma === "linux" && !(koren.medij.spotify && koren.medij.stanje === "predvaja") ? 30000 : koren.medij.stanje === "predvaja" ? 1000 : 3000
             running: true; repeat: true; triggeredOnStart: true; onTriggered: koren.osveziMedij() }
     function opisMedija() {
         var p = koren.medij
@@ -1099,7 +1134,7 @@ Item {
             anchors.fill: parent; anchors.margins: 18; spacing: 10
             RowLayout {
                 width: parent.width; spacing: 6
-                Text { text: koren.t("medijski"); color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true; Layout.fillWidth: true
+                Text { textFormat: Text.PlainText; text: koren.t("medijski"); color: koren.paleta.besedilo; font.pixelSize: koren.px(16); font.bold: true; Layout.fillWidth: true
                        elide: Text.ElideRight }
                 // Cakalna vrsta domacega predvajalnika (skladbe in videi iz Datotek ali knjiznice): izbira z misko ali tipkami.
                 GumbIkona {
@@ -1157,7 +1192,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent; radius: 12
                         gradient: Gradient { GradientStop { position: 0; color: koren.paleta.poudarek } GradientStop { position: 1; color: koren.paleta.vnos } }
-                        Text { anchors.centerIn: parent; text: "♫"; color: koren.paleta.besedilo; font.pixelSize: koren.px(24) }
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "♫"; color: koren.paleta.besedilo; font.pixelSize: koren.px(24) }
                     }
                     // Naslovnica iz kataloga (ce jo predvajalnik pozna), z zaobljenimi robovi kot znak.
                     Image {
@@ -1187,12 +1222,14 @@ Item {
                 Column {
                     Layout.fillWidth: true; spacing: 4
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "medijNaslov"
                         width: parent.width; elide: Text.ElideRight
                         text: koren.medijIgra ? koren.medij.naslov : koren.t("niPredvajanja")
                         color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true
                     }
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "medijOpis"
                         width: parent.width; elide: Text.ElideRight
                         text: koren.opisMedija()
@@ -1231,13 +1268,13 @@ Item {
                     }
                 }
             }
-            // Polozaj samo, ce ga predvajalnik pozna (ne tok v zivo, ne Spotify) - brez laznega drsnika.
+            // Polozaj samo, ce ga predvajalnik pozna (ne tok v zivo) - brez laznega drsnika.
             // Premik: miska (klik ali vlecenje) ali puscici levo/desno po 10 s; casa sta levo in desno kot v Medijskem centru.
             RowLayout {
                 objectName: "medijNapredek"
                 visible: koren.medijIgra && Number(koren.medij.trajanje) > 0
                 width: parent.width; spacing: 8
-                Text { objectName: "medijCas"; text: koren.casMedija(drsnikMedija.pressed ? drsnikMedija.value : koren.medij.pozicija)
+                Text { textFormat: Text.PlainText; objectName: "medijCas"; text: koren.casMedija(drsnikMedija.pressed ? drsnikMedija.value : koren.medij.pozicija)
                        color: koren.paleta.medlo; font.pixelSize: koren.px(11); font.family: "monospace" }
                 Slider {
                     id: drsnikMedija
@@ -1246,9 +1283,11 @@ Item {
                     from: 0; to: Math.max(1, Number(koren.medij.trajanje) || 1); stepSize: 10
                     enabled: koren.medijPremik; focusPolicy: Qt.StrongFocus
                     Accessible.name: koren.t("polozajPredvajanja") + " " + koren.casMedija(value) + " / " + koren.casMedija(to)
-                    Binding on value { value: Number(koren.medij.pozicija) || 0; when: !drsnikMedija.pressed; restoreMode: Binding.RestoreNone }
+                    Binding on value { value: Number(koren.medij.pozicija) || 0; when: !drsnikMedija.pressed && !poTipki.running; restoreMode: Binding.RestoreNone }
                     // Tipkovnica premakne takoj, miska ob spustu (med vlecenjem tece cas naprej, drsnik ne skace).
-                    onMoved: if (!pressed) koren.medijUkaz("skok", value)
+                    // Po tipki drsnik kratko ne sledi predvajalniku: naslednja puscica bi sicer stela od starega polozaja.
+                    Timer { id: poTipki; interval: 1500 }
+                    onMoved: if (!pressed) { poTipki.restart(); koren.medijUkaz("skok", value) }
                     onPressedChanged: if (!pressed && enabled) koren.medijUkaz("skok", value)
                     background: Rectangle {
                         x: drsnikMedija.leftPadding; y: drsnikMedija.topPadding + drsnikMedija.availableHeight / 2 - height / 2
@@ -1263,7 +1302,7 @@ Item {
                         visible: drsnikMedija.enabled && (drsnikMedija.hovered || drsnikMedija.pressed || drsnikMedija.activeFocus)
                     }
                 }
-                Text { objectName: "medijTrajanje"; text: koren.casMedija(koren.medij.trajanje)
+                Text { textFormat: Text.PlainText; objectName: "medijTrajanje"; text: koren.casMedija(koren.medij.trajanje)
                        color: koren.paleta.medlo; font.pixelSize: koren.px(11); font.family: "monospace" }
             }
         }
@@ -1281,10 +1320,13 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         readonly property int zacetek: koren.medij.zacetniIndeks || 0
         function izberi(i) { if (i >= 0) koren.medijUkaz("predvajaj", zacetek + i) }
-        onOpened: {
+        // Medij se osvezi vsako sekundo (polozaj); seznam se zamenja samo, ko so v njem res druge skladbe - sicer bi izbira
+        // s tipkovnico skakala na prvo in Enter bi predvajal napacno.
+        readonly property string podpis: JSON.stringify(koren.medij.vrstaSeznam || [])
+        onOpened: { naTrenutno(); seznamVrste.forceActiveFocus() }
+        function naTrenutno() {
             seznamVrste.currentIndex = Math.max(0, Math.min((koren.medij.indeks || 0) - zacetek, seznamVrste.count - 1))
             seznamVrste.positionViewAtIndex(seznamVrste.currentIndex, ListView.Contain)
-            seznamVrste.forceActiveFocus()
         }
         onClosed: gumbVrsta.forceActiveFocus()
         background: Rectangle { radius: 14; color: koren.paleta.vnos; border.color: koren.crta(0.14) }
@@ -1292,14 +1334,15 @@ Item {
             spacing: 8
             RowLayout {
                 width: parent.width
-                Text { text: koren.t("cakalnaVrsta"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true }
-                Text { text: String(koren.medij.skupaj || 0); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
+                Text { textFormat: Text.PlainText; text: koren.t("cakalnaVrsta"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true }
+                Text { textFormat: Text.PlainText; text: String(koren.medij.skupaj || 0); color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
             }
             ListView {
                 id: seznamVrste
                 objectName: "seznamVrste"
                 width: parent.width; height: Math.min(contentHeight, 300)
-                model: koren.medij.vrstaSeznam || []; clip: true; spacing: 2
+                model: JSON.parse(vrstaPopup.podpis); clip: true; spacing: 2
+                onModelChanged: vrstaPopup.naTrenutno()
                 keyNavigationEnabled: true; activeFocusOnTab: true
                 Accessible.role: Accessible.List; Accessible.name: koren.t("cakalnaVrsta")
                 Keys.onReturnPressed: vrstaPopup.izberi(currentIndex)
@@ -1318,17 +1361,18 @@ Item {
                     border.width: izbran ? 2 : 0; border.color: koren.paleta.poudarek
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.naslov + ", " + pod
-                    Accessible.selected: zdaj
+                    Accessible.selected: index === seznamVrste.currentIndex
                     Text {
+                        textFormat: Text.PlainText
                         x: 10; width: 26; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignHCenter
                         text: vrsticaVrste.zdaj ? "♫" : String(vrstaPopup.zacetek + vrsticaVrste.index + 1)
                         color: vrsticaVrste.zdaj ? koren.paleta.poudarek : koren.paleta.medlo; font.pixelSize: koren.px(12)
                     }
                     Column {
                         x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54; spacing: 2
-                        Text { text: vrsticaVrste.modelData.naslov || ""; width: parent.width; elide: Text.ElideRight
+                        Text { textFormat: Text.PlainText; text: vrsticaVrste.modelData.naslov || ""; width: parent.width; elide: Text.ElideRight
                                color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: vrsticaVrste.zdaj }
-                        Text { text: vrsticaVrste.pod; width: parent.width; elide: Text.ElideRight; color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
+                        Text { textFormat: Text.PlainText; text: vrsticaVrste.pod; width: parent.width; elide: Text.ElideRight; color: koren.paleta.medlo; font.pixelSize: koren.px(11) }
                     }
                     MouseArea { id: mv; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: { seznamVrste.currentIndex = vrsticaVrste.index; vrstaPopup.izberi(vrsticaVrste.index) } }
@@ -1350,7 +1394,8 @@ Item {
         onClosed: gumbGlasnost.forceActiveFocus()
         background: Rectangle { radius: 14; color: koren.paleta.vnos; border.color: koren.crta(0.14) }
         Timer { id: casovnikGlasnosti; interval: 120
-                onTriggered: koren.klic("glasnost", [Math.round(drsnikGlasnosti.value)], function () { koren.naloziGlasnost() }) }
+                onTriggered: koren.klic("glasnost", [Math.round(drsnikGlasnosti.value)], function () { koren.naloziGlasnost() },
+                                         function () { koren.naloziGlasnost(); koren.obvesti(koren.t("niUspelo")) }) }
         contentItem: RowLayout {
             spacing: 8
             GumbIkona {
@@ -1383,7 +1428,7 @@ Item {
                     border.width: drsnikGlasnosti.activeFocus ? 2 : 0; border.color: koren.paleta.fokus
                 }
             }
-            Text { objectName: "glasnostOdstotek"; text: Math.round(drsnikGlasnosti.value) + " %"; color: koren.paleta.medlo; font.pixelSize: koren.px(12)
+            Text { textFormat: Text.PlainText; objectName: "glasnostOdstotek"; text: Math.round(drsnikGlasnosti.value) + " %"; color: koren.paleta.medlo; font.pixelSize: koren.px(12)
                    Layout.preferredWidth: koren.px(40); horizontalAlignment: Text.AlignRight }
         }
     }
@@ -1413,9 +1458,11 @@ Item {
                      video: function () { var p = koren.medij; return !!(p && p.stanje !== "ustavljeno" && /^(video|tv|film|serija|filmi|serije|dvd)$/.test(p.vrsta || "")) } }
         }
         function narisi() {
-            var z = koren.izhodZ, i = seznamIzhodov.currentIndex
+            var z = koren.izhodZ, i = seznamIzhodov.currentIndex, id = (moznosti[i] || {}).id
             moznosti = z ? Izhod.SafeerIzhod.moznosti(z) : []
-            seznamIzhodov.currentIndex = Math.max(0, Math.min(i, moznosti.length - 1))
+            // Izbira sledi napravi: nova naprava visje na seznamu ne sme zamenjati, kam gre Enter.
+            var n = moznosti.map(function (m) { return m.id }).indexOf(id)
+            seznamIzhodov.currentIndex = n >= 0 ? n : Math.max(0, Math.min(i, moznosti.length - 1))
             isce = !!st.isce
             stanjeBesedilo = !z ? koren.t("izhodNalagam") : st.isce ? koren.t("zvokIscem")
                            : Izhod.SafeerIzhod.imaDruge(z) ? "" : koren.t("zvokNiIzhodov")
@@ -1429,12 +1476,13 @@ Item {
         }
         function izberi(i) { if (i >= 0 && i < moznosti.length) Izhod.SafeerIzhod.izberi(st, moznosti[i], koren.izhodZ, gost()) }
         onOpened: {
+            st.potrdi = {}                   // privolitev velja samo, dokler je seznam odprt
             narisi()
             for (var i = 0; i < moznosti.length; i++) if (moznosti[i].aktiven) seznamIzhodov.currentIndex = i
             seznamIzhodov.forceActiveFocus()
             koren.klic("zvok", [], function (z) {
                 koren.izhodZ = z || {}; izhodi.narisi()
-                if (!((koren.izhodZ.link || {}).zvocniki || []).length && !izhodi.st.isce) Izhod.SafeerIzhod.isci(izhodi.st, izhodi.gost())
+                if (!((koren.izhodZ.link || {}).zvocniki || []).length && !izhodi.st.isce && izhodi.visible) Izhod.SafeerIzhod.isci(izhodi.st, izhodi.gost())
             })
         }
         onClosed: gumbIzhod.forceActiveFocus()
@@ -1444,7 +1492,7 @@ Item {
             spacing: 8
             RowLayout {
                 width: parent.width
-                Text { text: koren.t("predvajajNaNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true }
+                Text { textFormat: Text.PlainText; text: koren.t("predvajajNaNaslov"); color: koren.paleta.besedilo; font.pixelSize: koren.px(15); font.bold: true; Layout.fillWidth: true }
                 GumbIkona {
                     objectName: "izhodIsci"
                     pot: koren.ikone.ponovno; width: 30; height: 30; velikostIkone: 16; ime: koren.t("zvokIsci")
@@ -1485,8 +1533,8 @@ Item {
                     }
                     Column {
                         x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 48 - 36; spacing: 2
-                        Text { text: vrsticaIzhoda.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true; width: parent.width; elide: Text.ElideRight }
-                        Text { text: vrsticaIzhoda.pod; visible: text !== ""; color: koren.paleta.medlo; font.pixelSize: koren.px(11); width: parent.width; elide: Text.ElideRight }
+                        Text { textFormat: Text.PlainText; text: vrsticaIzhoda.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); font.bold: true; width: parent.width; elide: Text.ElideRight }
+                        Text { textFormat: Text.PlainText; text: vrsticaIzhoda.pod; visible: text !== ""; color: koren.paleta.medlo; font.pixelSize: koren.px(11); width: parent.width; elide: Text.ElideRight }
                     }
                     Shape {
                         visible: !!vrsticaIzhoda.modelData.aktiven
@@ -1499,6 +1547,7 @@ Item {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 objectName: "izhodStanje"
                 width: parent.width; wrapMode: Text.WordWrap; visible: text !== ""
                 text: izhodi.stanjeBesedilo; color: koren.paleta.medlo; font.pixelSize: koren.px(12)
@@ -1552,7 +1601,7 @@ Item {
             // Nova namestitev: vodnik ob prvem zagonu (jezik, racuni, Scit, Safeer Link) v oknu Nastavitve - prej ga je
             // pokazalo samo staro glavno okno, uporabnik namizja ga ni videl (popis 3.1, 18. 10. 2026).
             if (z.vodnik && koren.platforma === "linux") koren.klic("odpriRazdelek", ["vodnik"])
-        })
+        }, function () { datoteke.zacni([]); koren.obvesti(koren.t("niUspelo")) })
         programi.nalozi()
         koren.klic("lupaUcenje", [], function (p) { zadetki.izbire = (p && p.izbire) || [] })
         osveziLink()
@@ -1570,8 +1619,8 @@ Item {
     // »brez«: namizje Hubov v omrezju ne kaze - prej je vsak klic (na 20 s) nepovezanega racunalnika 1,5 s iskal Hube
     // po mDNS (nova nit in vticnice, poizvedbe v omrezju; meritev 19. 10. 2026: odgovor do 2,3 s).
     function osveziLink() {
-        koren.klic("napraveNamizja", [], function (n) { koren.naprave = n || []; koren.napravVLinku = koren.naprave.length })
-        if (platforma === "linux") koren.klic("povezava", ["brez"], function (p) { koren.linkStanje = p || null })
+        klicZadnji("napraveNamizja", [], function (n) { koren.naprave = n || []; koren.napravVLinku = koren.naprave.length })
+        if (platforma === "linux") klicZadnji("povezava", ["brez"], function (p) { koren.linkStanje = p || null })
     }
     Timer { interval: 20000; running: true; repeat: true; onTriggered: koren.osveziLink() }
     SequentialAnimation {
@@ -1636,11 +1685,13 @@ Item {
             skrijObv.interval = Math.min(30000, Math.max(dejanje ? 12000 : 6000, String(b).length * 60))
             opacity = 1; skrijObv.restart()
         }
+        // Enkrat, tudi ob dvojnem kliku med bledenjem; obvestilo, ki ga pokaze samo dejanje (npr. »ni uspelo«), ostane vidno.
+        function izvedi() { var d = ob; ob = null; opacity = 0; if (d) d() }
         Row {
             id: vrsticaObv; anchors.centerIn: parent; spacing: 14
             Text { id: napisObv; objectName: "napisObvestila"; textFormat: Text.PlainText; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, koren.width * 0.6); wrapMode: Text.Wrap; maximumLineCount: 8; elide: Text.ElideRight }
-            Gumb { id: gumbObv; visible: besedilo !== ""; onKlik: { if (obvestilo.ob) obvestilo.ob(); obvestilo.opacity = 0 } }
+            Gumb { id: gumbObv; visible: besedilo !== ""; onKlik: obvestilo.izvedi() }
         }
         Timer { id: skrijObv; interval: 6000; onTriggered: obvestilo.opacity = 0 }
     }
@@ -1680,6 +1731,7 @@ Item {
         Row {
             id: vrsticaStanja; anchors.centerIn: parent; spacing: koren.px(14)
             Text {
+                textFormat: Text.PlainText
                 id: napisStanja
                 anchors.verticalCenter: parent.verticalCenter
                 color: koren.paleta.besedilo; font.pixelSize: koren.px(13)

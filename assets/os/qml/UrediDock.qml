@@ -39,7 +39,7 @@ Okno {
     }
     function premakni(i, smer) {
         var j = i + smer
-        if (j < 0 || j >= dock.length) return
+        if (j < 0 || j >= dock.length || odstranjujem) return
         var d = dock.slice(), x = d[i]; d[i] = d[j]; d[j] = x
         dock = d
         seznam.currentIndex = j
@@ -57,22 +57,31 @@ Okno {
         if (k < 0) k = Math.min(privzeto, dock.length - 1)
         if (k >= 0) seznam.currentIndex = k
     }
+    // Po odstranitvi ostane izbira na istem mestu: novo nalozen seznam bi jo dal na prvi program in naslednji Delete bi
+    // odstranil tega.
+    property bool odstranjujem: false
+    function odstrani(i) {
+        var x = dock[i]
+        if (!x || odstranjujem) return
+        odstranjujem = true
+        preklopi(x.id, x.ime, false, function () { okno.odstranjujem = false; okno.izberi("", i) })
+    }
     function preklopi(id, ime, dodaj, potem) {
         koren.klic(dodaj ? "dockDodaj" : "dockOdstrani", [id], function (r) {
-            if (!r || r.ok === false) { koren.obvesti(koren.t("niUspelo")); return }
+            if (!r || r.ok === false) { okno.odstranjujem = false; koren.obvesti(koren.t("niUspelo")); return }
             koren.obvesti(koren.t(dodaj ? "dockDodano" : "dockOdstranjeno", { ime: ime }))
             okno.nalozi(potem)
-        }, function () { koren.obvesti(koren.t("niUspelo")) })
+        }, function () { okno.odstranjujem = false; koren.obvesti(koren.t("niUspelo")) })
     }
 
     contentItem: ColumnLayout {
         spacing: 10
         Keys.onEscapePressed: function (d) { if (okno.izbiram) { okno.izbiram = false; seznam.forceActiveFocus() } else okno.close(); d.accepted = true }
-        Text { text: okno.izbiram ? koren.t("dockDodajProgram") : koren.t("dockNaslov"); color: koren.paleta.besedilo
+        Text { textFormat: Text.PlainText; text: okno.izbiram ? koren.t("dockDodajProgram") : koren.t("dockNaslov"); color: koren.paleta.besedilo
                font.pixelSize: koren.px(15); font.bold: true }
-        Text { visible: !okno.plank; text: koren.t("dockBrezPlanka"); Layout.fillWidth: true; wrapMode: Text.WordWrap
+        Text { textFormat: Text.PlainText; visible: !okno.plank; text: koren.t("dockBrezPlanka"); Layout.fillWidth: true; wrapMode: Text.WordWrap
                color: koren.paleta.besedilo; font.pixelSize: koren.px(13) }
-        Text { visible: okno.plank && !okno.izbiram; text: koren.t("dockOpis"); Layout.fillWidth: true; wrapMode: Text.WordWrap
+        Text { textFormat: Text.PlainText; visible: okno.plank && !okno.izbiram; text: koren.t("dockOpis"); Layout.fillWidth: true; wrapMode: Text.WordWrap
                color: koren.paleta.medlo; font.pixelSize: koren.px(12) }
         TextField {
             id: polje
@@ -95,10 +104,10 @@ Okno {
                 if ((d.modifiers & Qt.AltModifier) && (d.key === Qt.Key_Up || d.key === Qt.Key_Down)) {
                     okno.premakni(currentIndex, d.key === Qt.Key_Up ? -1 : 1); d.accepted = true
                 } else if (d.key === Qt.Key_Delete && okno.dock[currentIndex]) {
-                    var x = okno.dock[currentIndex]; okno.preklopi(x.id, x.ime, false, null); d.accepted = true
+                    okno.odstrani(currentIndex); d.accepted = true
                 }
             }
-            Text { anchors.centerIn: parent; visible: seznam.count === 0; text: koren.t("dockPrazen"); color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
+            Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: seznam.count === 0; text: koren.t("dockPrazen"); color: koren.paleta.medlo; font.pixelSize: koren.px(13) }
             delegate: Rectangle {
                 id: vrstica
                 required property var modelData
@@ -110,10 +119,10 @@ Okno {
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6; spacing: 8
                     Image { source: okno.ikona(vrstica.modelData); sourceSize: Qt.size(48, 48); Layout.preferredWidth: 24; Layout.preferredHeight: 24 }
-                    Text { Layout.fillWidth: true; text: vrstica.modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight }
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: vrstica.modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight }
                     Gumb { besedilo: "↑"; enabled: vrstica.index > 0; Accessible.name: koren.t("dockGor"); onKlik: okno.premakni(vrstica.index, -1) }
                     Gumb { besedilo: "↓"; enabled: vrstica.index < okno.dock.length - 1; Accessible.name: koren.t("dockDol"); onKlik: okno.premakni(vrstica.index, 1) }
-                    Gumb { besedilo: "✕"; Accessible.name: koren.t("dockOdstrani"); onKlik: okno.preklopi(vrstica.modelData.id, vrstica.modelData.ime, false, null) }
+                    Gumb { besedilo: "✕"; Accessible.name: koren.t("dockOdstrani"); onKlik: okno.odstrani(vrstica.index) }
                 }
             }
         }
@@ -138,8 +147,8 @@ Okno {
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 12; spacing: 8
                     Image { source: moznost.modelData.ikona || ""; sourceSize: Qt.size(48, 48); Layout.preferredWidth: 24; Layout.preferredHeight: 24 }
-                    Text { Layout.fillWidth: true; text: moznost.modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight }
-                    Text { text: "+"; color: koren.paleta.poudarek; font.pixelSize: koren.px(16); font.bold: true }
+                    Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: moznost.modelData.ime; color: koren.paleta.besedilo; font.pixelSize: koren.px(13); elide: Text.ElideRight }
+                    Text { textFormat: Text.PlainText; text: "+"; color: koren.paleta.poudarek; font.pixelSize: koren.px(16); font.bold: true }
                 }
                 MouseArea { id: mi; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: izbira.dodaj(moznost.modelData) }
             }

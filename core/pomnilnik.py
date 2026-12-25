@@ -98,6 +98,17 @@ def obrezuj() -> bool:
         return False
 
 
+def obrezuj_po_zagonu() -> bool:
+    """Obrezovanje po zagonu; predmete, ki so do takrat nastali (moduli, Qt, QML), polno ciscenje poslej preskoci.
+
+    Zivijo do konca procesa, ciscenje pa se je vsakih nekaj minut dotaknilo vseh: ko jih je sistem izrinil na disk, jih je
+    glavna nit brala nazaj in namizje je obstalo (testni racunalnik 25. 12. 2026). Izmerjeno po izrinjenju: 1155 -> 20
+    branj z diska, 0,138 -> 0,001 s. Stetje referenc jih se vedno sprosti; samo nov krog med njimi ostane."""
+    gc.collect()  # glavna nit: klice samo QTimer v lupina_proces
+    gc.freeze()
+    return obrezuj()
+
+
 #: Periodicno obrezovanje samo, ce je anonimni RSS od zadnjega obrezovanja zrasel vsaj za toliko (KiB).
 PRAG_OBREZOVANJA_KIB = 4096
 #: anon: RSS po zadnjem obrezovanju; po_rasti: zadnje obrezovanje je bilo zaradi rasti (delo morda se tece).
