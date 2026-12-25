@@ -59,3 +59,5 @@ b94e7371 opuscen: prazen commit, samo zapis odlocitve o f85b0f30
 04d61d0a odlozen: orodje rezervira 15 px desno in 48 px zgoraj (strut) za Plank; izdaja rob docka samo uposteva, prostora ne rezervira - brez lastnikove odlocitve
 9289d460 odlozen: vidna sprememba teme (odmik pulta, ikone 30 px, stalnih 50 px zgoraj) brez lastnikove odlocitve
 f8d0dc02 odlozen: samo preizkus HSTS (obcasno zasedena vrata v CI), izdelka ne spremeni
+94141660 nadomescen: vse dodane vrstice preizkusa enote evdi so v HEAD (okolica se je premaknila z ee5af06d)
+d7c05c12 nadomescen: enota evdi brez PrivateNetwork je v HEAD; opozorilo ob neznanem uporabniku je zamenjala ustavitev pred prvo spremembo (ee5af06d)
