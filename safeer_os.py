@@ -4743,6 +4743,10 @@ class SafeerOS(Gtk.Application):
         stanje = {"iz": RAZLICICA, "pid": os.getpid(),
                   "splet": nova_razlicica.zavihki([self._spletni, self._spletni_namizje]),
                   "okna": list(okna), "pomanjsana": [ime for ime, okno in okna.items() if _pomanjsano(okno)]}
+        # Zavihki ostanejo tudi v zaprtem ali pomanjsanem oknu Splet (plosca na namizju ali glavno okno v nacinu Splet).
+        glavno = self.okno if self._spletni_nacin else None
+        if not any(o is not None and o.get_visible() and not _pomanjsano(o) for o in (self._plosca_spleta, glavno)):
+            stanje["pomanjsana"].append("splet")
         servis = self._medijski_predvajalnik
         if servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
             try:
@@ -4826,11 +4830,25 @@ class SafeerOS(Gtk.Application):
                     okno.minimize()             # sicer bi se po posodobitvi odprlo cez namizje in zakrilo zadetke lupe
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova okna:", ime, e, flush=True)
+        # Splet, ki ni bil odprt spredaj (ali stanje brez seznama), dobi zavihke nazaj, ne da bi prisel v ospredje.
+        tiho = "splet" in (stanje.get("pomanjsana", ("splet",)) or ())
+        v_glavno = tiho and self.okno is not None and self.okno.get_visible() and not self._spletni_nacin
+        plosca = self._plosca_spleta
+        spleta_ni_bilo = plosca is None or not plosca.get_visible()     # odprtega pred obnovo ne pomanjsamo
         for naslov in stanje.get("splet") or []:
             try:
+                if tiho and not self._peskovnik_na_voljo():
+                    continue        # brez peskovnika bi _splet zavihke odprl v privzetem brskalniku, spredaj
+                if v_glavno:        # glavno okno ostane na svojem razdelku (_splet bi ga preklopil na Splet)
+                    if self._ustvari_spletni():
+                        self._spletni.odpri_povezavo(str(naslov))
+                    continue
                 self._splet(str(naslov), True)
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova zavihka:", e, flush=True)
+        plosca = self._plosca_spleta
+        if tiho and spleta_ni_bilo and plosca is not None and plosca.get_visible():
+            plosca.minimize()       # plosca na namizju, ki jo je pokazala ta obnova, ne ostane cez cel zaslon
         p = stanje.get("predvajanje") or {}
         pot = nova_razlicica.lokalni_medij(p.get("pot", ""))
         if pot:
