@@ -1200,7 +1200,7 @@
   function izprazniSmeti() {
     // Trajni izbris potrdi sistemsko okno Safeer OS (ne stran); odgovor pride, ko je konec.
     klic("izprazniSmeti").then(function (r) {
-      if (r && r.potrjeno) obvesti(t("smetiIzpraznjene"));
+      if (r && r.potrjeno) obvesti(r.ostalo ? t("smetiOstalo", { n: r.ostalo, velikost: r.ostaloBajtov ? " (" + velikost(r.ostaloBajtov) + ")" : "" }) : t("smetiIzpraznjene"));
       if (D.vir && D.vir.vrsta === "smeti") odpriVir(D.vir);
     }).catch(function () { obvesti(t("niUspelo")); });
   }

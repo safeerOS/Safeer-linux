@@ -242,6 +242,113 @@ class Predpomnilniki(Osnova):
                     os.chmod(podmapa, 0o755)
             self.assertEqual([p for p in paket if not os.path.exists(p)], [], oct(pravice))
 
+    def test_mapa_skrbnika_ni_v_obljubi_in_jo_povemo(self):
+        # Program, zagnan s sudo, pusti v predpomnilniku mapo, iz katere uporabnik ne more brisati.
+        for oznaka, moje, tuje in (("uv", ".cache/uv/archive-v0/moj/a", ".cache/uv/archive-v0/sudo/x/a"),
+                                   ("pip", ".cache/pip/moj/a", ".cache/pip/sudo/a")):
+            moja, tuja = self.pisi(moje, mb=2), self.pisi(tuje, mb=2)
+            self.staraj(moja, tuja)
+            pravi = os.access
+            with mock.patch.object(c.os, "access", lambda p, n: p != os.path.dirname(tuja) and pravi(p, n)):
+                p = c.pregled(self.dom, procesi=lambda: set())
+                r = c.pocisti([oznaka], self.dom, procesi=lambda: set())
+            self.assertEqual([(s["id"], s["velikost"] // 2**20) for s in p["skupine"]], [(oznaka, 2)])
+            self.assertEqual(p["zaprto"], [{"id": oznaka, "ime": oznaka}])
+            self.assertEqual((os.path.exists(moja), os.path.exists(tuja), r["ostalo"]), (False, True, True))
+            shutil.rmtree(os.path.join(self.dom, ".cache"))
+
+    def test_paketa_ki_ga_ne_moremo_preimenovati_ne_obljubimo(self):
+        # Paket najprej preimenujemo: za to rabimo pravico v mapi NAD njim, ne le v njem.
+        for oznaka, nad in (("uv", ".cache/uv/archive-v0"), ("gradle", ".gradle/caches/modules-2")):
+            self.staraj(self.pisi(nad + "/paket/x/a", mb=2))
+            pravi, zaprta = os.access, os.path.join(self.dom, nad)
+            with mock.patch.object(c.os, "access", lambda p, n: p != zaprta and pravi(p, n)):
+                p = c.pregled(self.dom, procesi=lambda: set())
+            self.assertEqual((p["skupine"], [z["id"] for z in p["zaprto"]]), ([], [oznaka]))
+            self.assertEqual(len(c.pregled(self.dom, procesi=lambda: set())["skupine"]), 1)
+            shutil.rmtree(zaprta)
+
+    def test_datoteka_v_korenu_paketnega_predpomnilnika_ni_zaprta(self):
+        # uv in gradle imata v korenu CACHEDIR.TAG in .lock: niso v paketu, brisljivi so kot vsaka druga datoteka.
+        for oznaka, rel in (("uv", ".cache/uv/CACHEDIR.TAG"), ("uv", ".cache/uv/archive-v0/znak"), ("gradle", ".gradle/caches/CACHEDIR.TAG")):
+            pot = self.pisi(rel, mb=2)
+            self.staraj(pot)
+            p = c.pregled(self.dom, procesi=lambda: set())
+            self.assertEqual(([s["id"] for s in p["skupine"]], p["zaprto"]), ([oznaka], []), rel)
+            self.assertFalse(c.pocisti([oznaka], self.dom, procesi=lambda: set())["ostalo"])
+            self.assertFalse(os.path.exists(pot))
+
+    def test_neberljivo_mapo_povemo(self):
+        for oznaka, rel in (("uv", ".cache/uv/archive-v0/sudo/x"), ("uv", ".cache/uv/archive-v0"), ("pip", ".cache/pip/a/sudo")):
+            tuja = os.path.dirname(self.pisi(rel + "/a", mb=2))
+            pravi, prava_pot, seznam = os.access, os.scandir, os.listdir
+
+            def brez(funkcija):
+                def f(pot="."):
+                    if pot == tuja:
+                        raise PermissionError(13, "EACCES", pot)
+                    return funkcija(pot)
+                return f
+            self.assertEqual(c.pregled(self.dom, procesi=lambda: set())["zaprto"], [], "sicer ni zaprto")
+            with mock.patch.object(c.os, "access", lambda p, n: p != tuja and pravi(p, n)), \
+                    mock.patch.object(c.os, "scandir", brez(prava_pot)), mock.patch.object(c.os, "listdir", brez(seznam)):
+                p = c.pregled(self.dom, procesi=lambda: set())
+            self.assertEqual([z["id"] for z in p["zaprto"]], [oznaka], rel)
+            shutil.rmtree(os.path.join(self.dom, ".cache"))
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root bere povsod")
+    def test_mapo_brez_vstopa_povemo(self):
+        self.pisi(".cache/uv/archive-v0/paket/a", mb=2)
+        for rel in (".cache/uv/archive-v0/paket", ".cache/uv/archive-v0", ".cache/uv"):
+            for pravice in (0o000, 0o600):
+                m = os.path.join(self.dom, rel)
+                os.chmod(m, pravice)
+                try:
+                    p = c.pregled(self.dom, procesi=lambda: set())
+                finally:
+                    os.chmod(m, 0o755)
+                self.assertEqual([z["id"] for z in p["zaprto"]], ["uv"], (rel, oct(pravice)))
+
+    def test_mape_ki_je_ne_moremo_preveriti_ne_beremo(self):
+        # Ce ne vemo, na katerem disku je mapa, vanjo ne gremo (lahko je priklop).
+        paket = self.pisi(".cache/uv/archive-v0/paket/a", mb=2)
+        self.staraj(paket)
+        mapa, pravi = os.path.dirname(paket), os.stat
+
+        def brez(pot, *a, **k):
+            if pot == mapa and k.get("follow_symlinks") is False:
+                raise OSError(5, "EIO", pot)
+            return pravi(pot, *a, **k)
+        with mock.patch.object(c.os, "stat", brez):
+            self.assertEqual(c.pregled(self.dom, procesi=lambda: set())["skupine"], [])
+
+    def test_priklop_ni_zaprta_mapa(self):
+        # Priklopne tocke se niti ne dotaknemo: mrtev omrezni disk bi obvisel.
+        for rel in (".cache/pip/vez", ".cache/uv/archive-v0/paket/vez"):
+            self.pisi(rel + "/a", mb=2)
+            vez, pravi = os.path.join(self.dom, rel), os.path.isdir
+            with mock.patch.object(c, "_priklopi", lambda: {"/", vez}), \
+                    mock.patch.object(c.os.path, "isdir", side_effect=pravi) as isdir:
+                self.assertEqual(c.pregled(self.dom, procesi=lambda: set())["zaprto"], [])
+            self.assertNotIn(mock.call(vez), isdir.call_args_list)
+
+    def test_izid_pove_ali_je_kaj_ostalo(self):
+        a = self.pisi(".cache/pip/a", mb=2)
+        self.staraj(a)
+        with mock.patch.object(c, "_izbrisi_enoto", return_value=0):       # medtem spremenjeno
+            self.assertTrue(c.pocisti(["pip"], self.dom, procesi=lambda: set())["ostalo"])
+        self.assertTrue(c.pocisti(["pip"], self.dom, procesi=lambda: {"pip"})["ostalo"])
+        self.assertFalse(c.pocisti(["pip"], self.dom, procesi=lambda: set())["ostalo"])
+        self.assertFalse(os.path.exists(a))
+
+    def test_prikazane_ure_so_dejanska_meja(self):
+        ur = c.pregled(self.dom, procesi=lambda: set())["ur"]
+        mlajsa, starejsa = self.pisi(".cache/pip/a"), self.pisi(".cache/pip/b")
+        self.staraj(mlajsa, ur=ur - 0.1)
+        self.staraj(starejsa, ur=ur + 0.1)
+        c.pocisti(["pip"], self.dom, procesi=lambda: set())
+        self.assertEqual((os.path.exists(mlajsa), os.path.exists(starejsa)), (True, False))
+
     def test_paket_z_obstojecim_priklopom_ostane_cel(self):
         paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "vez/b")]
         self.staraj(*paket)

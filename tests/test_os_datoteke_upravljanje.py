@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 KOREN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOREN)
@@ -125,8 +126,128 @@ class TestSmeti(Osnova):
         link_urejanje._v_smeti_rocno(self.pisi(os.path.join(self.a, "1.txt")))
         self.pisi(os.path.join(self.a, "mapa", "2.txt"))
         link_urejanje._v_smeti_rocno(os.path.join(self.a, "mapa"))
-        self.assertEqual(D.izprazni_smeti(), {"ok": True, "izbrisano": 2})
+        self.assertEqual(D.izprazni_smeti(), {"ok": True, "izbrisano": 2, "ostalo": 0, "ostaloBajtov": 0})
         self.assertEqual(D.smeti()["skupaj"], 0)
+
+    def v_smeteh(self, *poti):
+        for p in poti:
+            self.pisi(os.path.join(D._mapa_smeti(), "files", p), "x" * 5000)
+
+    def test_izprazni_izbrise_vse_kar_se_da_in_pove_kaj_ostane(self):
+        # Ena datoteka v lasti skrbnika (ostanek gradnje s sudo) ne sme zadrzati ostalih; izid ne sme biti »izpraznjeno«.
+        self.v_smeteh("projekt/skrbnik/zaprta", *["projekt/m%d/d" % i for i in range(20)], "prosta.txt")
+        pravi = os.unlink
+
+        def unlink(pot, **k):
+            if os.path.basename(os.fspath(pot)) == "zaprta":
+                raise PermissionError(13, "EACCES", pot)
+            return pravi(pot, **k)
+        with mock.patch.object(D.os, "unlink", unlink):
+            r = D.izprazni_smeti()
+        self.assertEqual(os.listdir(os.path.join(D._mapa_smeti(), "files", "projekt")), ["skrbnik"])
+        self.assertEqual((r["ok"], r["izbrisano"], r["ostalo"]), (True, 1, 1))
+        self.assertGreaterEqual(r["ostaloBajtov"], 5000)
+
+    def test_izprazni_tudi_lastne_mape_samo_za_branje(self):
+        # Npr. ~/go/pkg/mod: mape so uporabnikove, le brez pravice pisanja. Cilja simbolne povezave ne spremenimo.
+        zunaj = os.path.join(self.tmp, "zunaj")
+        self.pisi(os.path.join(zunaj, "dokument.txt"))
+        os.chmod(zunaj, 0o500)
+        self.v_smeteh("mod/a/b/x")
+        mod = os.path.join(D._mapa_smeti(), "files", "mod")
+        os.symlink(zunaj, os.path.join(mod, "vez"))
+        for m, pravice in (("a/b", 0o000), ("a", 0o555), ("", 0o555)):
+            os.chmod(os.path.join(mod, m), pravice)
+        odprte, pravi = [], shutil.rmtree
+
+        def rmtree(pot, *a, **k):       # root brise tudi brez pravic: preverimo pravice same
+            odprte.extend(os.stat(os.path.join(mod, m)).st_mode & 0o700 for m in ("", "a", "a/b"))
+            return pravi(pot, *a, **k)
+        try:
+            with mock.patch.object(D.shutil, "rmtree", rmtree):
+                self.assertEqual(D.izprazni_smeti()["ostalo"], 0)
+            self.assertEqual(odprte, [0o700] * 3)
+            self.assertFalse(os.path.lexists(mod))
+            self.assertEqual(os.stat(zunaj).st_mode & 0o777, 0o500)
+            self.assertTrue(os.path.exists(os.path.join(zunaj, "dokument.txt")))
+        finally:
+            os.chmod(zunaj, 0o700)
+
+    def test_izprazni_mape_s_priklopom_ne_odpre(self):
+        # V mapi, ki je sla v Smeti, je lahko priklopljen drug disk ali mapa (sshfs, mount --bind): vsebina ni v Smeteh.
+        from core import os_ciscenje
+        self.v_smeteh("projekt/disk/dokument", "drugo/a")
+        files = os.path.join(D._mapa_smeti(), "files")
+        disk = os.path.join(files, "projekt", "disk")
+        os.chmod(disk, 0o555)
+        try:
+            for priklopi in ({"/", os.path.realpath(disk)}, None):
+                with mock.patch.object(os_ciscenje, "_priklopi", return_value=priklopi):
+                    r = D.izprazni_smeti()
+                self.assertTrue(os.path.exists(os.path.join(disk, "dokument")), priklopi)
+                self.assertEqual(os.stat(disk).st_mode & 0o777, 0o555)
+                # velikosti ne merimo skozi priklop: ni v Smeteh, omrezni disk pa lahko obvisi
+                self.assertEqual((sorted(os.listdir(files)), r["ostalo"], r["ostaloBajtov"]), (["projekt"], 1, 0))
+        finally:
+            os.chmod(disk, 0o755)
+
+    def test_izprazni_pregloboko_drevo_ne_ustavi_ostalih(self):
+        self.v_smeteh("globoko/a", "prosto/b")
+
+        def rmtree(pot, *a, _pravi=shutil.rmtree, **k):
+            if os.path.basename(pot) == "globoko":
+                raise RecursionError
+            return _pravi(pot, *a, **k)
+        def walk(pot, *a, _pravi=os.walk, **k):         # Python 3.10 in 3.11: tudi os.walk je rekurziven
+            if os.path.basename(pot) == "globoko":
+                raise RecursionError
+            return _pravi(pot, *a, **k)
+        for krog in (mock.patch.object(D.os, "walk", os.walk), mock.patch.object(D.os, "walk", walk)):
+            self.v_smeteh("prosto/b")
+            with mock.patch.object(D.shutil, "rmtree", rmtree), krog:
+                r = D.izprazni_smeti()
+            self.assertEqual((r["izbrisano"], r["ostalo"]), (1, 1))
+
+    def test_velikost_ostanka_ne_sledi_povezavi(self):
+        self.pisi(os.path.join(self.tmp, "zunaj", "velika"), "x" * 500000)
+        os.makedirs(os.path.join(D._mapa_smeti(), "files"), exist_ok=True)
+        os.symlink(os.path.join(self.tmp, "zunaj"), os.path.join(D._mapa_smeti(), "files", "vez"))
+        with mock.patch.object(D.os, "remove", side_effect=PermissionError(13, "EACCES")):
+            r = D.izprazni_smeti()
+        self.assertEqual(r["ostalo"], 1)
+        self.assertLess(r["ostaloBajtov"], 100000)
+
+    def test_izprazni_nedostopno_steje_med_ostalo(self):
+        # Ce sistem ne pove, ali datoteka se obstaja (EACCES), ne trdimo, da je izbrisana; njen opis ostane.
+        self.v_smeteh("a")
+        info = os.path.join(D._mapa_smeti(), "info", "a.trashinfo")
+        self.pisi(info)
+        a, pravi = os.path.join(D._mapa_smeti(), "files", "a"), os.lstat
+
+        def zaprto(pot, **k):
+            if os.fspath(pot) == a:
+                raise PermissionError(13, "EACCES", pot)
+            return pravi(pot, **k)
+        with mock.patch.object(D.os, "lstat", zaprto), mock.patch.object(D.os, "remove", side_effect=PermissionError(13, "EACCES")):
+            r = D.izprazni_smeti()
+        self.assertEqual((r["izbrisano"], r["ostalo"], os.path.exists(info)), (0, 1, True))
+
+    def test_izprazni_neberljivi_opisi_ne_skrijejo_izida(self):
+        self.v_smeteh("a")
+        self.pisi(os.path.join(D._mapa_smeti(), "info", "a.trashinfo"))
+        pravi = os.listdir
+
+        def listdir(pot="."):
+            if os.path.basename(pot) == "info":
+                raise PermissionError(13, "EACCES", pot)
+            return pravi(pot)
+        with mock.patch.object(D.os, "listdir", listdir):
+            self.assertEqual(D.izprazni_smeti()["izbrisano"], 1)
+
+    def test_izprazni_neberljivih_smeti_ne_razglasi_za_prazne(self):
+        self.v_smeteh("a")
+        with mock.patch.object(D.os, "listdir", side_effect=PermissionError(13, "EACCES")):
+            self.assertRaises(PermissionError, D.izprazni_smeti)
 
 
 class TestNosilci(unittest.TestCase):

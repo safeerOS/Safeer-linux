@@ -402,7 +402,8 @@ def test_opis_v_smeteh_ostane_ce_predmeta_ni_bilo_mogoce_izbrisati(dom, monkeypa
         raise PermissionError(13, "EACCES", pot)
     with monkeypatch.context() as m:
         m.setattr(D.shutil, "rmtree", ne_gre)
-        assert D.izprazni_smeti() == {"ok": True, "izbrisano": 1}
+        r = D.izprazni_smeti()
+        assert (r["ok"], r["izbrisano"], r["ostalo"]) == (True, 1, 1)
     assert sorted(os.listdir(os.path.join(smeti, "files"))) == ["Stare slike"]
     # Opis predmeta, ki je ostal, je se tu (izvirna pot); opis izbrisanega je sel z njim.
     assert sorted(os.listdir(os.path.join(smeti, "info"))) == ["Stare slike.trashinfo"]

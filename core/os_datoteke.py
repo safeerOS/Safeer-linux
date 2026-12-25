@@ -7,10 +7,12 @@ na uporabnikovo zahtevo; nicesar ne prepise, brisanje gre samo v Smeti.
 
 from __future__ import annotations
 
+import contextlib
 import mimetypes
 import os
 import re
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -894,30 +896,84 @@ def obnovi_iz_smeti(id_: str) -> dict:
     return {"ok": True, "pot": cilj}
 
 
+def _izbrisi_mapo(pot: str) -> bool:
+    """Izbrise vse, kar se da: ena mapa brez pravic (npr. ostanek programa, zagnanega s sudo) ne zadrzi ostalih.
+    Lastnim mapam, ki so le brez pravice pisanja (npr. ~/go/pkg/mod), jo prej vrnemo; tujim je ne moremo.
+    Mapa, v kateri je kaj priklopljeno (sshfs, mount --bind), ostane cela (False): tista vsebina ni v Smeteh."""
+    from core import os_ciscenje        # ta modul uvozi nas: uvoz na vrhu bi bil krozen
+    priklopi = os_ciscenje._priklopi()
+    if not priklopi or any(os_ciscenje._pod(p, {os.path.realpath(pot)}) for p in priklopi):
+        return False
+    def odpri(mapa: str) -> None:
+        with contextlib.suppress(OSError):
+            st = os.lstat(mapa)
+            if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o700 != 0o700:      # povezavi ne sledimo
+                os.chmod(mapa, stat.S_IMODE(st.st_mode) | 0o700)
+    odpri(pot)
+    for mapa, podmape, _d in os.walk(pot):      # od zgoraj navzdol: podmapo odpremo, preden walk vstopi vanjo
+        for ime in podmape:
+            odpri(os.path.join(mapa, ime))
+    shutil.rmtree(pot, ignore_errors=True)
+    return True
+
+
+def _se_obstaja(pot: str) -> bool:
+    """Kot lexists, le da »ne vem« (npr. EACCES) steje za obstaja: izbrisa ne trdimo brez dokaza."""
+    try:
+        os.lstat(pot)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def _na_disku(pot: str) -> int:
+    """Bajti, ki jih pot zaseda (brez sledenja povezavam); neberljivo steje 0."""
+    vsota, poti = 0, [pot]
+    with contextlib.suppress(RecursionError):       # pregloboko drevo (Python 3.10, 3.11): velikost je le za prikaz
+        if not os.path.islink(pot):                 # walk bi izhodiscni povezavi sledil
+            poti.extend(os.path.join(m, i) for m, mape, dat in os.walk(pot) for i in (*mape, *dat))
+    for p in poti:
+        with contextlib.suppress(OSError):
+            st = os.lstat(p)
+            vsota += 0 if stat.S_ISDIR(st.st_mode) else getattr(st, "st_blocks", 0) * 512 or st.st_size
+    return vsota
+
+
 def izprazni_smeti() -> dict:
-    """TRAJNO izbrise vsebino Smeti. Klicatelj (Safeer OS) mora prej dobiti potrditev v sistemskem oknu."""
+    """TRAJNO izbrise vsebino Smeti. Klicatelj (Safeer OS) mora prej dobiti potrditev v sistemskem oknu.
+    `ostalo`: predmeti, ki jih ni bilo mogoce izbrisati (v celoti); vmesnik takrat ne sme reci »izpraznjeno«."""
     koren = _mapa_smeti()
-    izbrisano = 0
+    izbrisano, ostalo, bajtov = 0, 0, 0
     for podmapa in ("files", "info"):
         mapa = os.path.join(koren, podmapa)
         try:
             imena = os.listdir(mapa)
-        except OSError:
+        except OSError as e:
+            if podmapa == "files" and not isinstance(e, FileNotFoundError):
+                raise           # Smeti ne moremo prebrati: niso »prazne«
             continue
         for ime in imena:
             pot = os.path.join(mapa, ime)
             if (podmapa == "info" and ime.endswith(".trashinfo")
-                    and os.path.lexists(os.path.join(koren, "files", ime[:-len(".trashinfo")]))):
+                    and _se_obstaja(os.path.join(koren, "files", ime[:-len(".trashinfo")]))):
                 continue        # predmeta ni bilo mogoce izbrisati: opis (izvirna pot) ostane, da se da obnoviti
+            merljivo = True         # velikosti ne merimo skozi priklop: omrezni disk lahko obvisi
             try:
                 if os.path.isdir(pot) and not os.path.islink(pot):
-                    shutil.rmtree(pot)
+                    merljivo = _izbrisi_mapo(pot)
                 else:
                     os.remove(pot)
-                izbrisano += podmapa == "files"
-            except OSError:
+            except (OSError, RecursionError):       # tudi pregloboko drevo ne ustavi ostalih
                 pass
-    return {"ok": True, "izbrisano": izbrisano}
+            if podmapa == "files":
+                if _se_obstaja(pot):
+                    ostalo += 1
+                    bajtov += _na_disku(pot) if merljivo else 0
+                else:
+                    izbrisano += 1
+    return {"ok": True, "izbrisano": izbrisano, "ostalo": ostalo, "ostaloBajtov": bajtov}
 
 
 # ---------------------------------------------------------------------- nosilci (USB, drugi diski, omrezna mesta)

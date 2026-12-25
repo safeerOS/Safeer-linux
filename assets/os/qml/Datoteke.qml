@@ -733,10 +733,7 @@ Steklo {
     function izprazniSmeti() {
         // Linux: trajni izbris potrdi sistemsko okno Safeer OS (stran ga ne more preskociti) - brez drugega vprasanja tu.
         if (linux) {
-            koren.klic("izprazniSmeti", [], function (r) {
-                if (r && r.potrjeno) koren.obvesti(koren.t("smetiIzpraznjene"))
-                panel.nalozi(true)
-            }, function () { koren.obvesti(koren.t("niUspelo")) })
+            koren.izprazniSmeti(function () { panel.nalozi(true) })
             return
         }
         potrdi.open()

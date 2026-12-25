@@ -27,7 +27,7 @@ ColumnLayout {
         if (!oznake.length) return
         koren.klic("ciscenjePocisti", [oznake], function (r) {
             if (!r || r.potrjeno === false) return
-            koren.obvesti(koren.t("cisSprosceno", { velikost: koren.velikost(r.sproscenih) || "0 B" }))
+            koren.obvesti(koren.t(r.ostalo ? "cisSproscenoDelno" : "cisSprosceno", { velikost: koren.velikost(r.sproscenih) || "0 B" }))
             cis.preglej()
         }, function () { koren.obvesti(koren.t("niUspelo")) })
     }
@@ -80,12 +80,14 @@ ColumnLayout {
     Naslov { text: koren.t("cisNaslov").toUpperCase() }
     RowLayout {
         Layout.fillWidth: true; spacing: 8
-        Opis { text: koren.t("cisOpis", { ur: cis.p ? cis.p.ur : 44 }) }
+        Opis { text: koren.t("cisOpis", { ur: cis.p ? cis.p.ur : 68 }) }
         Gumb { objectName: "cisPreglej"; besedilo: koren.t("cisPreglej"); visible: !cis.berem; onKlik: cis.preglej() }
     }
     Opis { visible: cis.berem; text: koren.t("nalagam") }
     Opis { visible: !!cis.p && cis.p.popolno !== false && !cis.p.skupine.length; text: koren.t("cisNic") }
     Opis { visible: !!cis.p && cis.p.popolno === false; text: koren.t("cisDelno") }
+    Opis { objectName: "cisZaprto"; visible: !!cis.p && !!cis.p.zaprto && cis.p.zaprto.length > 0
+           text: koren.t("cisZaprto", { n: cis.p && cis.p.zaprto ? cis.p.zaprto.map(function (z) { return z.ime || koren.t("cisSlicice") }).join(", ") : "" }) }
     Repeater {
         model: cis.p ? cis.p.skupine : []
         delegate: Izbira {
@@ -101,7 +103,7 @@ ColumnLayout {
     RowLayout {
         visible: !!cis.p && cis.p.smeti > 0; Layout.fillWidth: true; spacing: 8
         Opis { text: koren.t("smeti") + " · " + (cis.p ? koren.velikost(cis.p.smeti) : "") }
-        Gumb { besedilo: koren.t("izprazni"); onKlik: koren.klic("izprazniSmeti", [], function () { cis.preglej() }) }
+        Gumb { objectName: "cisIzprazni"; besedilo: koren.t("izprazni"); onKlik: koren.izprazniSmeti(function () { cis.preglej() }) }
     }
     RowLayout {
         visible: !!cis.p && cis.p.prenosi.stevilo > 0; Layout.fillWidth: true; spacing: 8

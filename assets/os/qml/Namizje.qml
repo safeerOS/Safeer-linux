@@ -126,6 +126,14 @@ Item {
         return d.toLocaleDateString(Qt.locale(l), Locale.ShortFormat)
     }
     function obvesti(besedilo, dejanje, ob) { obvestilo.pokazi(besedilo, dejanje, ob) }
+    // Linux: trajni izbris potrdi sistemsko okno Safeer OS. »Izpraznjeno« recemo samo, ce ni ostalo nic.
+    function izprazniSmeti(potem) {
+        koren.klic("izprazniSmeti", [], function (r) {
+            if (r && r.potrjeno) koren.obvesti(r.ostalo ? koren.t("smetiOstalo", { n: r.ostalo, velikost: r.ostaloBajtov ? " (" + koren.velikost(r.ostaloBajtov) + ")" : "" })
+                                                        : koren.t("smetiIzpraznjene"))
+            potem()
+        }, function () { koren.obvesti(koren.t("niUspelo")) })
+    }
     // Stavek za Safeer Agenta (core/agent/storitev.vprasaj_tukaj): izid pove obvestilo - brez modela to tudi pove.
     function vprasajAgenta(q) {
         obvesti(t("agentDela"))

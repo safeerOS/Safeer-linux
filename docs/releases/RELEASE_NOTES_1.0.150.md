@@ -1,7 +1,7 @@
 # Safeer Browser 1.0.150 · Safeer OS 0.4.111 · Safeer Control 2.1.103
 
 ## Slovenščina
-- **Čiščenje:** v »O tem računalniku« Safeer pokaže, koliko zasedajo predpomnilniki programov, ki jih nisi uporabil več kot 44 ur, Smeti in prenosi, starejši od 90 dni. Predpomnilniki se trajno izbrišejo šele po tvoji potrditvi; programi, ki tečejo, ostanejo nedotaknjeni.
+- **Čiščenje:** v »O tem računalniku« Safeer pokaže, koliko zasedajo predpomnilniki programov, ki jih nisi uporabil več kot 68 ur, Smeti in prenosi, starejši od 90 dni. Predpomnilniki se trajno izbrišejo šele po tvoji potrditvi; programi, ki tečejo, ostanejo nedotaknjeni.
 - **Podvojene datoteke:** poišče enake datoteke (od 1 MB) v tvojih mapah. Izbrane gredo v Smeti, en izvod vedno ostane.
 - **Obvestilo o prostoru:** osveži se vsako minuto in ne opozarja več, kadar je prostega vsaj 15 GB.
 - **Deljenje zaslona na starejši Intelovi grafiki:** temne barve na TV niso več zmečkane; sliko tam pretvori procesor.
@@ -11,7 +11,7 @@
 - **Zajem zaslona (KMS):** ustavi se takoj, ko na zaslonu ni več aktivne seje (prej po približno 3 sekundah).
 
 ## English
-- **Cleanup:** About this computer shows the size of program caches unused for more than 44 hours, the Trash and downloads older than 90 days. Caches are deleted permanently only after you confirm; caches of running programs are left alone.
+- **Cleanup:** About this computer shows the size of program caches unused for more than 68 hours, the Trash and downloads older than 90 days. Caches are deleted permanently only after you confirm; caches of running programs are left alone.
 - **Duplicate files:** finds identical files (1 MB and larger) in your folders. Selected ones go to the Trash, one copy always stays.
 - **Low space notice:** refreshes every minute and no longer warns when at least 15 GB is free.
 - **Screen sharing on older Intel graphics:** dark colours are no longer crushed on the TV; the picture is converted on the processor there.

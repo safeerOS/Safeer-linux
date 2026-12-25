@@ -327,6 +327,7 @@ class MostInBesedila(unittest.TestCase):
             self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)
 
     def test_ciscenje_most_in_besedila(self):
+        from core import os_ciscenje
         vir = open(os.path.join(KOREN, "safeer_os.py"), encoding="utf-8").read()
         ozadje = vir[vir.index("ozadje = {"):]
         for m in ("ciscenjePregled", "ciscenjePodvojene", "ciscenjePreklici", "ciscenjePodvojeneSmeti"):
@@ -336,6 +337,10 @@ class MostInBesedila(unittest.TestCase):
         qml = open(os.path.join(KOREN, "assets", "os", "qml", "Ciscenje.qml"), encoding="utf-8").read()
         kljuci = {k for k in set(re.findall(r'koren\.t\((?:[^)]*?\? )?"(cis\w+)"', qml))} | {"cisNiVse"}
         self.assertIn('visible: !!cis.p && cis.p.popolno === false; text: koren.t("cisDelno")', qml)      # rok pregleda
+        self.assertIn('text: koren.t("cisZaprto", {', qml)
+        self.assertIn('koren.t(r.ostalo ? "cisSproscenoDelno" : "cisSprosceno", {', qml)
+        self.assertIn("cis.p ? cis.p.ur : %d }" % os_ciscenje.DEJANSKO_UR, qml)
+        kljuci |= {"cisSprosceno", "cisSproscenoDelno", "smetiOstalo", "smetiIzpraznjene"}
         self.assertGreater(len(kljuci), 15)
         for k in sorted(kljuci):
             self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)
@@ -349,6 +354,27 @@ class MostInBesedila(unittest.TestCase):
             razred._obdelaj_klic(lazni, None, 1, "ciscenjePocisti", [["go", "chrome", "slicice"]])
         self.assertTrue(lazni._potrdi.call_args[0][1].startswith("Go, Google Chrome, Sličice: "),
                         lazni._potrdi.call_args[0][1])
+
+    def test_potrditev_pove_dejansko_mejo_v_vseh_jezikih(self):
+        import safeer_os as so
+        from core import os_ciscenje
+        ur = str(os_ciscenje.pregled(tempfile.gettempdir())["ur"])
+        razred = next(v for v in vars(so).values() if isinstance(v, type) and "_obdelaj_klic" in vars(v))
+        for jezik in razred.BESEDILA_CISCENJE:
+            lazni = mock.MagicMock()
+            lazni.BESEDILA_CISCENJE = razred.BESEDILA_CISCENJE
+            with mock.patch.object(so, "_jezik", return_value=jezik):
+                razred._obdelaj_klic(lazni, None, 1, "ciscenjePocisti", [["go"]])
+            self.assertEqual(re.findall(r"\d+", lazni._potrdi.call_args[0][1]), [ur], jezik)
+
+    def test_izid_praznjenja_smeti_pove_kaj_ostane(self):
+        # Isto obvestilo v Datotekah, Ciscenju in delovni povrsini; »izpraznjeno« samo, ce ni ostalo nic.
+        beri = lambda *d: open(os.path.join(KOREN, "assets", "os", *d), encoding="utf-8").read()  # noqa: E731
+        self.assertIn('r.ostalo ? koren.t("smetiOstalo", {', beri("qml", "Namizje.qml"))
+        self.assertIn('r.ostalo ? t("smetiOstalo", {', beri("delovna.js"))
+        for ime in ("Datoteke.qml", "Ciscenje.qml"):
+            self.assertIn("koren.izprazniSmeti(", beri("qml", ime), ime)
+            self.assertNotIn("smetiIzpraznjene", beri("qml", ime), ime)
 
     def test_potrditvena_polja_imajo_viden_okvir(self):
         qml = open(os.path.join(KOREN, "assets", "os", "qml", "Ciscenje.qml"), encoding="utf-8").read()
@@ -453,14 +479,15 @@ class ORacunalnikuQml(tq.NamizjeQml):
 
     def test_ciscenje(self):
         self.odgovori["ciscenjePregled"] = {
-            "ok": True, "lahko": True, "ur": 44, "smeti": 3e8,
+            "ok": True, "lahko": True, "ur": 68, "smeti": 3e8, "zaprto": [{"id": "npm", "ime": "npm"}],
             "skupine": [{"id": "chrome", "velikost": 1.3e9, "skupaj": 1.3e9, "tece": True},
                         {"id": "firefox", "velikost": 4.4e8, "skupaj": 7e8, "tece": False}],
             "prenosi": {"pot": self.DOM + "/Prenosi", "stevilo": 3, "velikost": 2e9, "dni": 90}}
         self.odgovori["ciscenjePodvojene"] = {
             "ok": True, "popolno": True, "preklicano": False, "odvec": 5e6,
             "skupine": [{"velikost": 5e6, "poti": [self.DOM + "/Dokumenti/a.iso", self.DOM + "/Prenosi/a.iso"]}]}
-        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4.4e8, "preskoceno": []}
+        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4.4e8, "preskoceno": [], "ostalo": True}
+        self.odgovori["izprazniSmeti"] = {"ok": True, "potrjeno": True, "izbrisano": 3, "ostalo": 2, "ostaloBajtov": 1e9}
         self.odgovori["ciscenjePodvojeneSmeti"] = {"ok": True, "idji": ["1"], "narejeno": [self.DOM + "/Prenosi/a.iso"], "preskoceno": []}
         self._namizje()
         self.koren.setProperty("width", 1920)
@@ -485,6 +512,10 @@ class ORacunalnikuQml(tq.NamizjeQml):
         self.assertTrue(self._klicano("ciscenjePodvojeneSmeti", [[pot]]))
         self._obj("cisPocisti").klik.emit()
         self.assertTrue(self._klicano("ciscenjePocisti", [["firefox"]]))
+        self.assertTrue(self._obj("cisZaprto").property("visible"))
+        self.assertIn("npm", self._obj("cisZaprto").property("text"))
+        self._obj("cisIzprazni").klik.emit()
+        self.assertTrue(self._klicano("izprazniSmeti", []))
 
     def test_napaka_mostu(self):
         self.odgovori["sistemPodatki"] = None
