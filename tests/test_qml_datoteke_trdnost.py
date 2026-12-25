@@ -182,6 +182,23 @@ class Trdnost(qd.Osnova):
         self._pocakaj(lambda: False, 0.3)
         self.assertEqual(self._jd("shrani.id_"), "")
 
+    def test_zaprtje_med_brisanjem_izvirnika_seznam_vseeno_osvezi(self):
+        self._namizje()
+        self.odgovori["shraniNaNapravo"] = {"ok": True, "id": "s1", "stanje": "kopija"}
+        self.odgovori["shrambaIzbrisi"] = {"ok": True}
+        self._jd('shrani.izbrisano.connect(function () { shrani.ime = "IZBRISANO" }); shrani.zacni({ ime: "a", pot: "/a" })')
+        self.assertTrue(self._pocakaj(lambda: self._jd("shrani.kopija") is True))
+        self._jd("shrani.izbrisi(); shrani.close()")
+        self.assertTrue(self._pocakaj(lambda: self._jd("shrani.ime") == "IZBRISANO"))
+
+    def test_delna_obnova_iz_smeti_ni_neuspeh(self):
+        self._namizje()
+        self.odgovori["obnoviIzSmeti"] = {"ok": False, "napaka": "delno"}
+        self._js('datoteke.obnoviVec([{ id: "1" }, { id: "2" }])')
+        self.assertTrue(self._pocakaj(lambda: self._obj("napisObvestila").property("text") not in ("", None)))
+        self.assertEqual(self._obj("napisObvestila").property("text"), self._js('koren.t("obnovljenoDelno")'))
+        self.assertIn("Smeteh", self._js('koren.t("obnovljenoDelno")'))
+
     def test_poslano_samo_ko_je_res_poslano(self):
         self._namizje()
         self.odgovori["posljiNapravi"] = {"ok": True, "stanje": "napaka"}

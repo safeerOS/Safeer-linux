@@ -508,6 +508,82 @@ class ShraniInObnovi(unittest.TestCase):
             self.assertIn("splet", oznake)
             self.assertEqual("splet-zaprt" in oznake, zaprt, (plosca, glavni))
 
+    def test_dovoli_zavihki_zaprte_plosce_ob_glavnem_oknu_ne_gredo_v_stanje(self):
+        """Zavihki zaprte plosce in pomanjsanega glavnega okna: pri »dovoli« se zaprti ne obnovijo (lahko bi igrali)."""
+        def splet(uri):
+            return SimpleNamespace(zavihki=[{"pogled": SimpleNamespace(get_uri=lambda: uri)}])
+
+        povrsina = SimpleNamespace(get_state=lambda: self.os_.Gdk.ToplevelState.MINIMIZED)
+        for nastavitev, naslovi in (("dovoli", ["https://a.example/"]),
+                                    ("", ["https://a.example/", "https://b.example/"])):
+            app = self._app("premor")
+            app._spletni, app._spletni_namizje = splet("https://a.example/"), splet("https://b.example/")
+            app._plosca_spleta = SimpleNamespace(get_visible=lambda: False)
+            app.okno = SimpleNamespace(get_visible=lambda: True, get_surface=lambda: povrsina)
+            app._spletni_nacin = True
+            app._config_spleta = lambda: {"samodejno_predvajanje": nastavitev}
+            self.assertEqual(self.os_.SafeerOS._stanje_za_obnovo(app)["splet"], naslovi, nastavitev)
+
+    def test_dovoli_vidna_plosca_zavihek_vseeno_dobi(self):
+        """Uporabnik je plosco po zagonu ze sam odprl: ni vec nevidna, zato zavihek dobi tudi pri »dovoli«."""
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = True
+        lazna._plosca_spleta.get_visible.return_value = True
+        lazna._config_spleta.return_value = {"samodejno_predvajanje": "dovoli"}
+        with mock.patch.object(self.os_, "x11"):
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho="zaprt")
+        lazna._spletni_namizje.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")
+
+    def test_tiho_obnovljena_plosca_ima_velikost_in_monitor(self):
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = True
+        lazna._plosca_spleta.get_visible.return_value = False
+        lazna._delovno_obmocje.return_value = SimpleNamespace(x=1920, y=0, width=1600, height=900)
+        with mock.patch.object(self.os_, "x11") as x:
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho=True)
+        lazna._plosca_spleta.set_default_size.assert_called_once_with(1600, 900)
+        x.premakni.assert_called_once_with(lazna._plosca_spleta, 1920, 0)
+
+    def test_dovoli_zaprt_splet_ne_gre_v_nevidno_glavno_okno(self):
+        for nastavitev, klicev in (("dovoli", 0), ("", 1)):
+            lazna = mock.MagicMock()
+            lazna.okno.get_visible.return_value = True
+            lazna._config_spleta.return_value = {"samodejno_predvajanje": nastavitev}
+            self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True, tiho="zaprt")
+            self.assertEqual(lazna._spletni.odpri_povezavo.call_count, klicev, nastavitev)
+
+    def test_drugi_casovnik_sprostitve_ne_nastane(self):
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = True
+        lazna._config_spleta.return_value = {}
+        lazna._plosca_spleta.get_visible.return_value = False
+        lazna._sprosti_splet_id = 7
+        with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho="zaprt")
+        cas.assert_not_called()
+
+    def test_prehodna_odpoved_peskovnika_tihih_zavihkov_ne_izgubi(self):
+        app = self._app("premor")
+        app._spletni_nacin = False
+        app._plosca_spleta = SimpleNamespace(get_visible=lambda: False)
+        self.os_.SafeerOS._znova_v_novo(app)
+        nova = mock.Mock()
+        nova._peskovnik_na_voljo.return_value = False
+        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
+                mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
+            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+        nova._splet.assert_not_called()
+        nova._peskovnik_na_voljo.return_value = True
+        self.assertGreater(cas.call_args.args[0], self.os_.PESKOVNIK_PONOVNO_S)     # prej bi preverba vrnila staro
+        self.assertFalse(cas.call_args.args[1]())       # enkratni ponovni poskus
+        nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=True)
+
+    def test_zavihek_ki_caka_na_zascito_pride_v_stanje(self):
+        pogled = SimpleNamespace(get_uri=lambda: "")
+        zascita_zagona = SimpleNamespace(cakajoci=lambda: [(pogled, "https://caka.example/")])
+        splet = SimpleNamespace(zavihki=[{"pogled": pogled}], _zascita_zagona=zascita_zagona)
+        self.assertEqual(nr.zavihki([splet]), ["https://caka.example/"])
+
     @unittest.skipIf(os_splet is None, "WebKitGTK 6.0 ni na voljo")
     def test_vsi_zavihki_ob_hladnem_zagonu(self):
         """Zascita zagona drzi naslov v cakanju, zavihek je se prazen: naslednja povezava ga ne sme prepisati."""
@@ -527,14 +603,16 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertEqual([u for _p, u in zascita_zagona.cakajoci()],
                          ["https://a.example/", "https://b.example/", "https://c.example/"])
 
-    def test_uspan_zavihek_ostane_v_stanju_in_ni_prost(self):
+    def test_uspan_zavihek_ostane_v_stanju(self):
         """Uspan zavihek ima prazen get_uri, naslov je v _safeer_spi_uri (core/splet_spanje.naslov_pogleda)."""
         from core import nova_razlicica
         uspan = mock.Mock(_safeer_spi_uri="https://spi.example/", _safeer_https=None, **{"get_uri.return_value": ""})
         splet = SimpleNamespace(zavihki=[{"pogled": uspan}])
         self.assertEqual(nova_razlicica.zavihki([splet]), ["https://spi.example/"])
-        if os_splet is None:
-            return
+
+    @unittest.skipIf(os_splet is None, "WebKitGTK 6.0 ni na voljo")
+    def test_uspan_zavihek_ni_prost(self):
+        uspan = mock.Mock(_safeer_spi_uri="https://spi.example/", _safeer_https=None, **{"get_uri.return_value": ""})
         s = SimpleNamespace(koren=KOREN, _zascita_zagona=None, trenutni=lambda: uspan, nov_zavihek=mock.Mock(),
                             _nalozi_zasciteno=mock.Mock())
         self.assertTrue(os_splet.VdelaniSplet.odpri_povezavo(s, "https://b.example/"))
@@ -545,14 +623,13 @@ class ShraniInObnovi(unittest.TestCase):
         lazna = mock.Mock(okno=None)
         lazna._splet_na_namizju.return_value = True
         self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True))
-        lazna._splet_na_namizju.assert_called_once_with("https://www.24ur.com/", aplikacija=False, nov_zavihek=True)
-        for nov, klic, drugi in ((True, "odpri_povezavo", "odpri"), (False, "odpri", "odpri_povezavo")):
-            lazna = mock.MagicMock()
-            lazna._peskovnik_na_voljo.return_value = True
-            with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje"):
-                self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", nov_zavihek=nov)
-            getattr(lazna._spletni_namizje, klic).assert_called_once_with("https://www.24ur.com/")
-            getattr(lazna._spletni_namizje, drugi).assert_not_called()
+        lazna._splet_na_namizju.assert_called_once_with("https://www.24ur.com/", aplikacija=False)
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = True
+        with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje"):
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/")
+        lazna._spletni_namizje.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")
+        lazna._spletni_namizje.odpri.assert_not_called()
 
     def test_ploscica_splet_brez_niza_ne_prepise_odprte_strani(self):
         lazna = mock.MagicMock()

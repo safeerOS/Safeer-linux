@@ -758,7 +758,7 @@
     b.appendChild(x);
     b.addEventListener("click", function () {
       obvesti(t("odpiram", { ime: a.ime }));
-      klic(kotMedij ? "medij" : "splet", [a.url]);
+      klic(kotMedij ? "medij" : "splet", kotMedij ? [a.url] : [a.url, "aplikacija"]);
     });
     return b;
   }
@@ -6136,7 +6136,7 @@
       var spletniNaslov = namera.zadetek && namera.zadetek.url;
       if (!spletniNaslov && namera.razlog === "naslov") spletniNaslov = normalizirajNaslov(niz);
       setTimeout(function () {
-        if (spletniNaslov) odpriSplet(spletniNaslov);
+        if (spletniNaslov) odpriVSpletu(spletniNaslov, namera.razlog === "aplikacija" && "aplikacija");
         else klic("iskanjeSplet", [niz]).catch(function () { obvesti(t("niUspelo")); });
       }, 200);
       return;

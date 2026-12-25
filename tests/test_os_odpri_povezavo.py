@@ -38,7 +38,7 @@ class Lupina(unittest.TestCase):
         for naslov in ("Https://example.org/a", "HTTP://EXAMPLE.ORG", "https://example.org/"):
             lazna = self._lazna()
             self.assertTrue(self.os_.SafeerOS._splet(lazna, naslov), naslov)
-            lazna._spletni.odpri.assert_called_once_with(naslov)
+            lazna._spletni.odpri_povezavo.assert_called_once_with(naslov)
 
     def test_naslov_ki_se_ne_bo_odprl_ne_zozi_lupine(self):
         # Prej: lupina se je zožila v način Splet, šele nato je brskalnik naslov zavrnil.
@@ -62,9 +62,9 @@ class Lupina(unittest.TestCase):
         lazna._spletni.odpri_povezavo.assert_called_once_with("https://example.org/")
         lazna._spletni.odpri.assert_not_called()
         lazna = self._lazna()
-        self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://example.org/"))        # drugi klici: kot doslej
-        lazna._spletni.odpri.assert_called_once_with("https://example.org/")
-        lazna._spletni.odpri_povezavo.assert_not_called()
+        self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://example.org/"))        # brez oznake enako
+        lazna._spletni.odpri_povezavo.assert_called_once_with("https://example.org/")
+        lazna._spletni.odpri.assert_not_called()
 
     def test_most_posreduje_nov_zavihek(self):
         self.assertIn('"splet": lambda: self._splet(str(a[0]) if a else "", len(a) > 1 and a[1] in (True, "aplikacija"),\n'
@@ -82,6 +82,15 @@ class Lupina(unittest.TestCase):
         self.assertIn('odpriVSpletu(a.url, "aplikacija")', risi)
         self.assertIn('[naslov, novZavihek === "aplikacija" ? "aplikacija" : true]', js)
 
+    def test_vse_ploscice_spletnih_aplikacij_uporabijo_isti_zavihek(self):
+        # Od 1.0.150 povezava odpre nov zavihek, zato mora ploscica povedati, da je aplikacija (sicer se kopicijo).
+        for pot, klic in ((("qml", "Programi.qml"), 'koren.klic("splet", [p.url, "aplikacija"]); return'),
+                          (("delovna.js",), 'if (p.naprava === "splet") { klic("splet", [p.url, "aplikacija"]); return; }'),
+                          (("delovna.js",), 'function () { klic("splet", [p.url, "aplikacija"]); }'),
+                          (("os.js",), 'klic(kotMedij ? "medij" : "splet", kotMedij ? [a.url] : [a.url, "aplikacija"]);'),
+                          (("os.js",), 'odpriVSpletu(spletniNaslov, namera.razlog === "aplikacija" && "aplikacija");')):
+            self.assertIn(klic, beri("assets", "os", *pot))
+
     def test_ploscica_aplikacije_brez_glavnega_okna(self):
         # CodeRabbit 9. 11. 2026: brez vidnega glavnega okna (okno razdelka, Safeer Player) gre ploscica v Splet na
         # namizju - tudi tam obstojeci zavihek istega izvora ali nov zavihek, ne trenutni zavihek.
@@ -90,14 +99,14 @@ class Lupina(unittest.TestCase):
         lazna._splet_na_namizju.return_value = True
         self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://mail.example/", True, True))
         lazna._splet_na_namizju.assert_called_once_with("https://mail.example/", aplikacija=True)
-        for aplikacija, klic in ((True, "odpri_aplikacijo"), (False, "odpri")):
+        for aplikacija, klic in ((True, "odpri_aplikacijo"), (False, "odpri_povezavo")):
             lazna = mock.MagicMock()
             lazna._peskovnik_na_voljo.return_value = True
             with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje"):
                 self.assertTrue(self.os_.SafeerOS._splet_na_namizju(lazna, "https://mail.example/", aplikacija=aplikacija))
             getattr(lazna._spletni_namizje, klic).assert_called_once_with("https://mail.example/")
-            drugi = "odpri" if aplikacija else "odpri_aplikacijo"
-            getattr(lazna._spletni_namizje, drugi).assert_not_called()
+            for drugi in {"odpri", "odpri_povezavo", "odpri_aplikacijo"} - {klic}:
+                getattr(lazna._spletni_namizje, drugi).assert_not_called()
 
 
 class Brskalnik(unittest.TestCase):
@@ -114,14 +123,15 @@ class Brskalnik(unittest.TestCase):
         return brskalnik, pogled
 
     def test_v_zavihku_z_zacetno_stranjo_se_odpre_tam(self):
-        for uri in (None, "", "about:blank", "file://" + os.path.join(KOREN, "ui", "splet.html")):
+        for uri in (None, "", "file://" + os.path.join(KOREN, "ui", "splet.html")):
             brskalnik, pogled = self._brskalnik(uri)
             self.assertTrue(os_splet.VdelaniSplet.odpri_povezavo(brskalnik, "https://example.org/x"), uri)
             pogled.load_uri.assert_called_once_with("https://example.org/x")
             brskalnik.nov_zavihek.assert_not_called()
 
     def test_odprta_stran_ostane(self):
-        for uri in ("https://banka.example/obrazec", "http://192.0.2.1/", "file:///tmp/dokument.html"):
+        # about:blank je prazno prijavno okno, ki ga je odprla stran: povezava od drugod ga ne zamenja.
+        for uri in ("https://banka.example/obrazec", "http://192.0.2.1/", "file:///tmp/dokument.html", "about:blank"):
             brskalnik, pogled = self._brskalnik(uri)
             self.assertTrue(os_splet.VdelaniSplet.odpri_povezavo(brskalnik, "https://example.org/x"), uri)
             pogled.load_uri.assert_not_called()

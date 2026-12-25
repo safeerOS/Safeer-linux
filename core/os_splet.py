@@ -1288,8 +1288,11 @@ def _prost(splet, pogled) -> bool:
     zascita_zagona = getattr(splet, "_zascita_zagona", None)
     # Ob hladnem zagonu je zavihek, ki se caka na zascito, se prazen - a ni prost (sicer ostane samo zadnji naslov).
     caka = zascita_zagona is not None and any(p is pogled for p, _u in zascita_zagona.cakajoci())
-    return (pogled is not None and not caka                 # uspan zavihek ima prazen get_uri, a ni prost
-            and ozadje_strani.nasa_stran(splet_spanje.naslov_pogleda(pogled), os.path.join(splet.koren, "ui")))
+    if pogled is None or caka:                              # uspan zavihek ima prazen get_uri, a ni prost
+        return False
+    naslov = splet_spanje.naslov_pogleda(pogled)
+    # about:blank je lahko okno za prijavo, ki ga je odprla stran: ni prost.
+    return naslov != "about:blank" and ozadje_strani.nasa_stran(naslov, os.path.join(splet.koren, "ui"))
 
 
 class VdelaniSplet:
@@ -2925,7 +2928,7 @@ class VdelaniSplet:
     def odpri_zacetno(self) -> None:
         """Zacetna stran s ploscice ali iz iskanja brez niza: odprte strani ne zamenja."""
         pogled = self.trenutni()
-        # Strozje kot _prost: about:blank je lahko okno za prijavo, ki ga je odprla stran (Grok, 25. 12. 2026).
+        # Strozje kot _prost: prazen naslov se ni nasa zacetna stran.
         if _prost(self, pogled) and je_domaca_stran(splet_spanje.naslov_pogleda(pogled), self.koren):
             self._nalozi_zasciteno(pogled, self.domaci_uri())
         else:

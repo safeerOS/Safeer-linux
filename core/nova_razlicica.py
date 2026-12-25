@@ -383,10 +383,14 @@ def zavihki(splet_objekti: Iterable) -> List[str]:
     """Naslovi odprtih zavihkov Spleta (http/https, brez podvojenih, najvec NAJVEC_ZAVIHKOV)."""
     izid: List[str] = []
     for splet in splet_objekti:
+        # Ob hladnem zagonu zavihek se caka na zascito in naslova se nima.
+        zascita = getattr(splet, "_zascita_zagona", None)
+        caka = {id(p): u for p, u in zascita.cakajoci()} if zascita is not None else {}
         for z in list(getattr(splet, "zavihki", None) or []):
             try:
                 # Uspan zavihek ima prazen get_uri, naslov hrani sam (splet_spanje.naslov_pogleda; brez uvoza: paketi).
-                uri = str(getattr(z["pogled"], "_safeer_spi_uri", "") or z["pogled"].get_uri() or "")
+                uri = str(caka.get(id(z["pogled"])) or getattr(z["pogled"], "_safeer_spi_uri", "")
+                          or z["pogled"].get_uri() or "")
             except Exception:  # noqa: BLE001
                 continue
             if uri.lower().startswith(("http://", "https://")) and uri not in izid:

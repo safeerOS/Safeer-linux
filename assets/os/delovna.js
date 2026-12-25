@@ -1163,7 +1163,7 @@
   }
   function obnoviIzSmeti(e) {
     klic("obnoviIzSmeti", [e.smeti]).then(function (r) {
-      obvesti(r && r.ok ? t("obnovljeno", { ime: e.ime }) : t("niUspelo"));
+      obvesti(r && r.ok ? t("obnovljeno", { ime: e.ime }) : t(r && r.napaka === "delno" ? "obnovljenoDelno" : "niUspelo"));
       if (D.vir) odpriVir(D.vir);
     }).catch(function () { obvesti(t("niUspelo")); });
   }
@@ -1176,9 +1176,13 @@
     }, Promise.resolve()).then(function () { return izidi; });
   }
   function obnoviIzSmetiVec(vnosi) {
-    zapored(vnosi, function (e) { return klic("obnoviIzSmeti", [e.smeti]); }).then(function (izidi) {
+    var delno = false;
+    zapored(vnosi, function (e) {
+      return klic("obnoviIzSmeti", [e.smeti]).then(function (r) { if (r && r.napaka === "delno") delno = true; return r; });
+    }).then(function (izidi) {
       var ok = izidi.filter(Boolean).length;
-      obvesti(ok === vnosi.length ? t("obnovljenoN", { ime: steviloElementov(ok) }) : t("delnoUspelo", { ok: ok, ne: vnosi.length - ok }));
+      obvesti(ok === vnosi.length ? t("obnovljenoN", { ime: steviloElementov(ok) })
+        : delno ? t("obnovljenoDelno") : t("delnoUspelo", { ok: ok, ne: vnosi.length - ok }));
       if (D.vir) odpriVir(D.vir);
     });
   }
@@ -2053,7 +2057,7 @@
     b.title = p.ime + " · " + p.imeNaprave + (p.opis ? "\n" + p.opis : "");
     b.addEventListener("click", function (e) {
       if (p.lokalni) { zazeniLokalni(p); return; }
-      if (p.naprava === "splet") { klic("splet", [p.url]); return; }
+      if (p.naprava === "splet") { klic("splet", [p.url, "aplikacija"]); return; }
       var r = b.getBoundingClientRect();
       if (p.ponudnikOblaka) { meniOblaka(p, r.left + 12, r.bottom - 6); return; }
       meniPrograma(p, r.left + 12, r.bottom - 6, e);
@@ -2381,7 +2385,7 @@
   function meniPrograma(p, x, y) {
     var m = [];
     if (p.naprava === "splet") {
-      m.push([t("odpri"), function () { klic("splet", [p.url]); }]);
+      m.push([t("odpri"), function () { klic("splet", [p.url, "aplikacija"]); }]);
     } else if (p.lokalni) {
       m.push([t("odpri"), function () { zazeniLokalni(p); }]);
     } else {

@@ -425,7 +425,7 @@ class Most(_Lupina):
         lazna.okno.is_active.return_value = False
         self.SafeerOS._splet(lazna, "https://example.org/")
         lazna.okno.present.assert_called_once_with()                  # glavno okno z vgrajenim Spletom pride naprej
-        lazna._spletni.odpri.assert_called_once_with("https://example.org/")
+        lazna._spletni.odpri_povezavo.assert_called_once_with("https://example.org/")
         lazna._odpri_v_brskalniku.assert_not_called()
 
 

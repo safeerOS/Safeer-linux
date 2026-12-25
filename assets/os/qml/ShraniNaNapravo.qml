@@ -54,6 +54,14 @@ Okno {
         casovnik.restart()
     }
     onClosed: { casovnik.stop(); rod += 1 }
+    function izbrisi() {
+        var g = rod
+        koren.klic("shrambaIzbrisi", [id_], function (x) {
+            if (x && x.ok) okno.izbrisano()     // tudi po zaprtju okna: seznam ne sme kazati izbrisanega izvirnika
+            if (g !== okno.rod) return
+            if (!x || !x.ok) okno.napaka(x); else okno.koncaj(koren.t("shrIzbrisano", okno.zamenjave))
+        }, function () { if (g === okno.rod) okno.napaka(null) })
+    }
     function klic(metoda, ok, brezOdgovora) {
         var g = rod
         koren.klic(metoda, [id_], function (r) { if (g === okno.rod) ok(r) },
@@ -81,10 +89,7 @@ Okno {
             }
             Gumb {
                 visible: okno.kopija; besedilo: koren.t("shrIzbrisi"); poudarjen: true
-                onKlik: okno.klic("shrambaIzbrisi", function (x) {
-                    if (!x || !x.ok) { okno.napaka(x); return }
-                    okno.koncaj(koren.t("shrIzbrisano", okno.zamenjave)); okno.izbrisano()
-                })
+                onKlik: okno.izbrisi()
             }
             Gumb { id: zapri; visible: !okno.kopija; besedilo: koren.t("shrZapri"); onKlik: okno.close() }
         }

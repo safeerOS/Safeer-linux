@@ -657,13 +657,14 @@ Steklo {
         }, function () { panel.nalozi(true); koren.obvesti(koren.t("niUspelo")) })
     }
     function obnoviVec(v) {
-        var ostane = v.length, ok = 0, v0 = vir
+        var ostane = v.length, ok = 0, delno = 0, v0 = vir
         function konec(r) {
             if (r && r.ok) ok++
+            else if (r && r.napaka === "delno") delno++
             if (--ostane) return
             if (panel.vir === v0) { panel.pocistiIzbor(); panel.nalozi(true) }
             koren.obvesti(ok === v.length ? koren.t("obnovljenoN", { ime: panel.steviloElementov(ok) })
-                          : ok ? koren.t("delnoUspelo", { ok: ok, ne: v.length - ok }) : koren.t("niUspelo"))
+                          : delno ? koren.t("obnovljenoDelno") : ok ? koren.t("delnoUspelo", { ok: ok, ne: v.length - ok }) : koren.t("niUspelo"))
         }
         v.forEach(function (x) { koren.klic("obnoviIzSmeti", [x.id], konec, function () { konec(null) }) })
     }
@@ -1324,7 +1325,7 @@ Steklo {
         MeniVnos { text: koren.t("obnovi"); visible: panel.vir.vrsta === "smeti"
                    onTriggered: { var ime = meni.e.ime; koren.klic("obnoviIzSmeti", [meni.e.id], function (r) {
                        panel.nalozi(true); koren.obvesti(r && r.ok ? koren.t("obnovljeno", { ime: ime })
-                                                                   : r && r.napaka === "delno" ? koren.t("delnoUspelo", { ok: 1, ne: 1 }) : koren.t("niUspelo")) },
+                                                                   : r && r.napaka === "delno" ? koren.t("obnovljenoDelno") : koren.t("niUspelo")) },
                        function () { panel.nalozi(true); koren.obvesti(koren.t("niUspelo")) }) } }
         MeniVnos { text: koren.t("izprazniSmeti"); visible: panel.vir.vrsta === "smeti"; onTriggered: panel.izprazniSmeti() }
     }

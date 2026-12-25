@@ -127,7 +127,7 @@ Steklo {
     function naloziOblak() { if (linux) koren.klic("igreOblak", [], function (o) { panel.oblak = o || [] }) }
     function zazeni(p) {
         if (p.ponudnikOblaka) { meniOblaka.pokazi(p.ponudnikOblaka); return }
-        if (p.url) { koren.klic("splet", [p.url]); return }
+        if (p.url) { koren.klic("splet", [p.url, "aplikacija"]); return }
         if (!naprava) {
             koren.klic("zazeni", [p.id], function (ok) { if (!ok) koren.obvesti(koren.t("niUspelo")); else panel.zabeleziZagon(p) })
             return
