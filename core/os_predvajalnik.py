@@ -829,23 +829,39 @@ class Predvajalnik:
 
     def _ohrani_mesto(self) -> None:
         """Pred ponovnim odpiranjem vira: mesto (ali se neopravljen premik s smerjo) pocaka na trajanje."""
-        self._cakaj_naprej = self._cakaj_naprej and bool(self._cakaj_zacetek or self._skok_tece)
-        self._cakaj_zacetek = self._skok_cilj = float(self._cakaj_zacetek or self._polozaj())
-        self._cakaj_natanko = self._skok_tece = True
+        mesto = self._polozaj()
+        caka = bool(self._cakaj_zacetek) and mesto == self._cakaj_zacetek
+        self._cakaj_naprej = self._cakaj_naprej and (caka or self._skok_tece)
+        self._cakaj_natanko = self._cakaj_natanko or not caka      # cakajoci »nadaljuj« ostane »nadaljuj«
+        self._cakaj_zacetek = self._skok_cilj = mesto
+        self._skok_tece = True
 
     def _polozaj(self) -> float:
         """Kje posnetek je ali bo, ko bo pripravljen (shranjeno mesto, cakajoci ali tekoci premik)."""
         if self._skok_tece:
             return float(self._skok_cilj)
-        if not self._nalozeno and self._cakaj_zacetek:
-            return float(self._cakaj_zacetek)
         try:
             ok, ns = self.element.query_position(self.gst.Format.TIME)
-            return max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
+            cas = max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
         except Exception:
-            return 0.0
+            cas = 0.0
+        # Trajanja se ni: velja cakajoce mesto. Tok, ki brez trajanja ze tece (v zivo), kaze svoj cas.
+        if self._cakaj_zacetek and (not self._nalozeno or cas < ZIVO_PREPOZNAJ_S):
+            return float(self._cakaj_zacetek)
+        return cas
 
     def poskusi_nadaljevati(self) -> bool:
+        """Klice ob koncu priprave in vsako sekundo: opravi cakajoci premik ali zakljuci koncanega."""
+        if self._opravi_cakajoci_premik():
+            return True
+        # Tudi iz ure: ASYNC_DONE lahko pride, ko gre playbin se v PLAYING, drugega pa ni - cas bi obstal na cilju.
+        if self._skok_tece and self._nalozeno and not self._obnavljam and not self._skok_v_teku():
+            self._skok_tece = False
+            if not self._cakaj_zacetek:                  # premik, ki caka na trajanje, se ni opravljen
+                self.ob_skoku(self._polozaj())
+        return False
+
+    def _opravi_cakajoci_premik(self) -> bool:
         # Tudi v premoru: posnetek, obnovljen ustavljen (predvajaj(v_premoru=True)), skoci na shranjeni polozaj.
         # Ura klice tudi med cakanjem na ponovno povezavo: vir se ni odprt, mesto se ne sme porabiti.
         if self._obnavljam or not self._cakaj_zacetek or self.stanje not in ("predvaja", "premor"):
@@ -887,7 +903,7 @@ class Predvajalnik:
                 "vrstaSeznam": [{"naslov": v.naslov, "vrsta": v.vrsta, "izvor": v.izvor}
                                 for v in self.vrsta[zacetek:zacetek + 18]],
                 "pozicija": pozicija, "trajanje": dolzina, "napaka": self.napaka,
-                "zivo": self.je_v_zivo(0.0 if self._skok_tece else pozicija, dolzina),       # cilj premika ni cas teka
+                "zivo": self.je_v_zivo(0.0 if self._skok_tece or pozicija == self._cakaj_zacetek else pozicija, dolzina),   # cilj ni cas teka
                 "nakljucno": self._izvirni_red is not None, "ponovi": self.ponovi,
                 "nalaga": nalaga,
                 "zvokov": self._stevilo("n-audio"), "slik": self._stevilo("n-video"),
@@ -1034,11 +1050,7 @@ class Predvajalnik:
             prvic, self._nalozeno = not self._nalozeno, True
             self._po_nalaganju_podnapisi()
             self._po_nalaganju_zvok()
-            if (not self.poskusi_nadaljevati() and self._skok_tece and not self._obnavljam
-                    and not self._skok_v_teku()):
-                self._skok_tece = False
-                if not self._cakaj_zacetek:              # premik, ki caka na trajanje, se ni opravljen
-                    self.ob_skoku(self._polozaj())
+            self.poskusi_nadaljevati()
             if prvic:
                 self.sprememba()         # v premoru ura ne tece: prikaz bi sicer ostal na »Nalagam«
         elif sporocilo.type == self.gst.MessageType.ERROR:

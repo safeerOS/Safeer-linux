@@ -242,11 +242,33 @@ class TestSigtermFazeZagona(unittest.TestCase):
         self.td_conf.cleanup()
         self.td_run.cleanup()
 
-    def _zazeni_do_faze(self, ukaz, env, td_run, faza, zamik, caka_ready=True):
+    def _pocakaj_glavno_zanko(self, p, app_id, izpis=lambda: ""):
+        """Zagon je koncan, ko program odgovori na org.gtk.Actions.List: odgovori glavna zanka, ta pa stece sele po prvi
+        aktivaciji. Cas ni znak: pod obremenitvijo se je program na vodilu javil po 5 do 6 s (izmerjeno 25. 12. 2026),
+        SIGTERM po 1,5 oziroma 2,2 s je zato zadel uvoze (pravilno 143) in ne koncanega zagona."""
+        if not self.vodilo.naslov:
+            self.skipTest("ni dbus-daemon: konca zagona ni mogoce zanesljivo zaznati")
+        from gi.repository import Gio, GLib
+        povezava = self.vodilo.povezava(Gio)
+        self.addCleanup(povezava.close_sync, None)
+        rok = time.monotonic() + 40.0
+        while time.monotonic() < rok:
+            if p.poll() is not None:
+                self.fail(f"Program je koncal s kodo {p.returncode} pred koncem zagona; izpis:\n{izpis()}")
+            try:
+                povezava.call_sync(app_id, "/" + app_id.replace(".", "/"), "org.gtk.Actions", "List", None, None,
+                                   Gio.DBusCallFlags.NO_AUTO_START, 2000, None)
+                return
+            except GLib.Error:       # imena se ni ali glavna zanka se ne tece
+                time.sleep(0.1)
+        p.kill()
+        p.wait()
+        self.fail(f"Program v 40 s ni koncal zagona; izpis:\n{izpis()}")
+
+    def _zazeni_do_faze(self, ukaz, env, td_run, faza, zamik, app_id=""):
         """Zazene program in pocaka do faze. po_zagonu: na READY=1 prek NOTIFY_SOCKET (dolocljiv znak, da je zagon
         koncan, ne glede na hitrost stroja; rok 20 s), druge faze: casovnik (namenoma neodvisne od zagona).
-        Vrne (proces, pot izpisa). caka_ready=False: tudi po_zagonu
-        s casovnikom (Safeer OS --okno READY=1 ne poslje)."""
+        Vrne (proces, pot izpisa). app_id: program READY=1 ne poslje (Safeer OS --okno), po_zagonu caka na glavno zanko."""
         pot_izpisa = os.path.join(td_run, "izpis.log")
         vtic = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.addCleanup(vtic.close)
@@ -257,8 +279,11 @@ class TestSigtermFazeZagona(unittest.TestCase):
         finally:
             izpis.close()
         self.addCleanup(lambda: p.poll() is None and p.kill())
-        if faza != "po_zagonu" or not caka_ready:
+        if faza != "po_zagonu":
             time.sleep(zamik)
+            return p, pot_izpisa
+        if app_id:
+            self._pocakaj_glavno_zanko(p, app_id, lambda: self._izpis(pot_izpisa))
             return p, pot_izpisa
         rok = time.monotonic() + 20.0
         vtic.settimeout(0.2)
@@ -380,7 +405,7 @@ class TestSigtermFazeZagona(unittest.TestCase):
                 env["SAFEER_NOVA_RAZLICICA_MAPA"] = td_run
                 env["NOTIFY_SOCKET"] = os.path.join(td_run, "varuh.sock")
                 p, pot_izpisa = self._zazeni_do_faze([sys.executable, os.path.join(KOREN, "safeer_os.py"), "--okno"], env, td_run, faza, zamik,
-                                                     caka_ready=False)      # --okno ne poslje READY=1 (samo namizje, _ob_namizju)
+                                                     app_id="io.github.memelandfaner.SafeerOS")      # --okno ne poslje READY=1 (samo namizje, _ob_namizju)
                 z0 = time.monotonic()
                 p.send_signal(signal.SIGTERM)
                 try:
@@ -420,7 +445,8 @@ class TestSigtermFazeZagona(unittest.TestCase):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            time.sleep(1.5)
+            self.addCleanup(lambda: p.poll() is None and p.kill())
+            self._pocakaj_glavno_zanko(p, "io.github.memelandfaner.SafeerControl")
             p.send_signal(signal.SIGTERM)
             p.wait(timeout=5.0)
             self.assertEqual(p.returncode, 0)

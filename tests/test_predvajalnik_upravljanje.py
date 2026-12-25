@@ -216,6 +216,7 @@ class VrstaDatotek(TP.PredvajalnikTests):
         self.addCleanup(self.mapa.cleanup)
         self.gst.SeekFlags.SNAP_AFTER = 4
         self.gst.State.READY = "ready"
+        self.gst.StateChangeReturn.ASYNC = "async"
         self.p = next(v for v in vars(self).values() if isinstance(v, Predvajalnik))
         for i in range(6):
             self.p.dodaj(self._pot(i), naslov=str(i))
@@ -411,6 +412,7 @@ class VrstaDatotek(TP.PredvajalnikTests):
         self.p.ob_skoku = skoki.append
         self._konec_priprave()                           # premika se ni bilo
         self.assertEqual(skoki, [])
+        self.assertEqual(self.p.podatki()["pozicija"], 25)       # caka na trajanje: prikaz ne skoci na 0
         self.p._znova_zazeni(-1)                         # se ena menjava podnapisa pred premikom
         self.assertEqual(self.p._cakaj_zacetek, 25)
 
@@ -456,6 +458,46 @@ class VrstaDatotek(TP.PredvajalnikTests):
             self.element.skoki.clear()
             self._konec_priprave()
             self.assertEqual([s[1] for s in self.element.skoki], [3])
+
+    def test_konec_premika_ujame_ura_ce_cevovod_se_preklaplja(self):
+        # V zivo: ASYNC_DONE pride, ko gre playbin se iz PAUSED v PLAYING (get_state = ASYNC); drugega ASYNC_DONE ni,
+        # prikazani cas je zato obstal na cilju, film pa je tekel.
+        self._nalagam()
+        self._pripravljen()
+        koncani = []
+        self.p.ob_skoku = koncani.append
+        self.p.skok(30.0)
+        self.element.get_state = lambda _t: (self.p.gst.StateChangeReturn.ASYNC, None, None)
+        self._konec_priprave()
+        self.element.query_position = lambda _f: (True, 33_000_000_000)
+        self.p.poskusi_nadaljevati()                     # ura: premik se tece
+        self.assertEqual((self.p.podatki()["pozicija"], koncani), (30, []))
+        self.element.get_state = lambda _t: (self.p.gst.StateChangeReturn.SUCCESS, None, None)
+        self.p.poskusi_nadaljevati()
+        self.assertEqual((self.p.podatki()["pozicija"], koncani), (33, [33.0]))
+
+    def test_podnapis_med_nalaganjem_ne_nadaljuje_tik_pred_koncem(self):
+        self._nalagam()
+        konec = (self.element.__class__.query_duration(self.element, None)[1]) // 1_000_000_000
+        self.p.dodaj(self._pot(8), predvajaj=True, zacetek=konec - 5)
+        self.p._znova_zazeni(-1)
+        self.element.skoki.clear()
+        self._pripravljen()
+        self.assertEqual(self.element.skoki, [])         # »nadaljuj« v zadnjih 20 s zacne od zacetka
+
+    def test_tok_brez_trajanja_po_odpiranju_kaze_svoj_cas(self):
+        self.p.dodaj("https://film.test/tok", predvajaj=True, vrsta="video", zacetek=120)
+        self.element.query_duration = lambda _f: (False, 0)
+        self.element.query_position = lambda _f: (True, 1_000_000_000)
+        self._konec_priprave()
+        p = self.p.podatki()
+        self.assertEqual((p["pozicija"], p["zivo"]), (120, False))
+        self.element.query_position = lambda _f: (True, 4_000_000_000)   # tece, trajanja pa ni: v zivo
+        self.p.poskusi_nadaljevati()
+        p = self.p.podatki()
+        self.assertEqual((p["pozicija"], p["zivo"]), (4, True))
+        self.p._znova_zazeni(-1)
+        self.assertEqual(self.p._cakaj_zacetek, 4)                       # ne staro mesto
 
     def test_polna_vrsta_ne_vrze_posnetka_ki_igra(self):
         self.p.vrsta = [self.p.vrsta[0]] + [self.p.vrsta[1]] * 499
