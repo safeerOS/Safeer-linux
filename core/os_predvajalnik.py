@@ -6,6 +6,7 @@ predvajalnih vtičnikov. Vmesnik in baza knjižnice lahko uporabljata isto sejo.
 
 from __future__ import annotations
 
+import random
 import sys
 import time
 from dataclasses import dataclass, replace
@@ -218,8 +219,16 @@ class Predvajalnik:
         self.gst = gst
         self.sprememba = sprememba or (lambda: None)
         self.konec = konec or (lambda _uri: None)
+        #: Premik je koncan: dejanski polozaj (skok pristane na kljucni sliki, ne natanko na cilju).
+        self.ob_skoku = lambda _polozaj: None
+        self._skok_tece, self._skok_cilj = False, 0.0       # med skokom GStreamer za polozaj pove 0, zato velja cilj
+        self._cakaj_natanko = False                         # cakajoci premik je izbral uporabnik (ne »nadaljuj«)
+        self._cakaj_naprej = False                          # cakajoci premik je korak naprej (glej skok)
         self.vrsta: list[Skladba] = []
         self.indeks = -1
+        #: »Nakljucno«: izvirna mesta vnosov v premesani vrsti (izklop vrne prvotni red); None = naravni red.
+        self._izvirni_red: list[int] | None = None
+        self.ponovi = False            # po koncu zadnjega posnetka vrsta zacne znova
         self.stanje = "ustavljeno"
         self.napaka = ""
         self._cakaj_zacetek = 0
@@ -308,9 +317,14 @@ class Predvajalnik:
         if zacetek > 0 and vrsta in ("medij", "video"):
             vnos = replace(vnos, zacetek=max(0, int(zacetek)))
         if len(self.vrsta) >= 500:
-            self.vrsta.pop(0)
-            self.indeks = max(-1, self.indeks - 1)
+            prvi = 1 if self.indeks == 0 else 0              # posnetek, ki igra, ostane
+            self.vrsta.pop(prvi)
+            if self._izvirni_red is not None:
+                self._izvirni_red.pop(prvi)
+            self.indeks = max(-1, self.indeks - (not prvi))
         self.vrsta.append(vnos)
+        if self._izvirni_red is not None:
+            self._izvirni_red.append(max(self._izvirni_red, default=-1) + 1)
         if self.indeks < 0 or predvajaj or self.stanje in ("ustavljeno", "napaka"):
             self.predvajaj(len(self.vrsta) - 1, v_premoru=v_premoru)
         else:
@@ -328,8 +342,27 @@ class Predvajalnik:
                              nadomestni=cisti_nadomestne(v.nadomestni), preusmeritve=v.preusmeritve is not False)
                        for v in vnosi]
         self.vrsta = preverjeni
+        self._izvirni_red = None
         self.indeks = -1
         return self.predvajaj(zacni)
+
+    def nastavi_nakljucno(self, vklop: bool) -> None:
+        """Vklop: posnetek, ki igra, prvi, ostali premesani po enkrat; izklop vrne prvotni red. Predvajanja ne prekine."""
+        if bool(vklop) == (self._izvirni_red is not None):
+            return
+        mesta = list(range(len(self.vrsta)))
+        if vklop:
+            ostali = [i for i in mesta if i != self.indeks]
+            random.shuffle(ostali)
+            red = ([self.indeks] if 0 <= self.indeks < len(mesta) else []) + ostali
+            self._izvirni_red = red
+        else:
+            izvirni = self._izvirni_red
+            red = sorted(mesta, key=lambda i: izvirni[i])
+            self._izvirni_red = None
+        self.vrsta = [self.vrsta[i] for i in red]
+        self.indeks = red.index(self.indeks) if self.indeks in red else -1
+        self.sprememba()
 
     def predvajaj(self, indeks: int, v_premoru: bool = False) -> bool:
         """v_premoru: posnetek se nalozi in ostane ustavljen (obnova po ponovnem zagonu, core/nova_razlicica.py) -
@@ -343,6 +376,7 @@ class Predvajalnik:
         self.indeks = indeks
         self.napaka = ""
         self._cakaj_zacetek = self.vrsta[indeks].zacetek
+        self._cakaj_natanko = self._cakaj_naprej = self._skok_tece = False
         if self._cakaj_zacetek:
             self.vrsta[indeks] = replace(self.vrsta[indeks], zacetek=0)
         if self.vrsta[indeks].uri.startswith("dvd://"):
@@ -538,11 +572,7 @@ class Predvajalnik:
 
     def _znova_zazeni(self, zunanji: int) -> None:
         """playbin zamenja datoteko podnapisov samo ob ponovnem nalaganju: nadaljujemo na istem mestu."""
-        try:
-            ok, ns = self.element.query_position(self.gst.Format.TIME)
-            pozicija = int(ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0
-        except Exception:
-            pozicija = 0
+        self._ohrani_mesto()
         igra = self.stanje == "predvaja"
         try:
             self._obnovi_zvok = int(self.element.get_property("current-audio"))
@@ -551,11 +581,7 @@ class Predvajalnik:
         self.element.set_state(self.gst.State.READY)
         self._nastavi_zunanji(zunanji)
         self._besedilo(zunanji >= 0)
-        self._cakaj_zacetek = pozicija
         self.element.set_state(self.gst.State.PLAYING if igra else self.gst.State.PAUSED)
-        if not igra:
-            # Premor: skok opravimo takoj po nalaganju (poskusi_nadaljevati zahteva predvajanje).
-            self._premor_skok = pozicija
 
     # ------------------------------------------------------------------ zvocni posnetki
 
@@ -771,28 +797,67 @@ class Predvajalnik:
             self.stanje = "premor" if cilj == self.gst.State.PAUSED else "predvaja"
             self.sprememba()
 
-    def skok(self, sekunde: float) -> bool:
+    def skok(self, sekunde: float, naprej: bool = False) -> bool:
+        """naprej: na naslednjo kljucno sliko - korak +10 s bi se pri redkih kljucnih slikah vracal na isto mesto."""
         if self.trenutna is None or self.trenutna.vrsta in ("tv", "radio"):
             return False
         dolzina = self.trajanje()
+        pripravlja = self._obnavljam or (dolzina <= 0 and (not self._nalozeno or self._skok_tece))
+        if pripravlja and self.stanje in ("predvaja", "premor"):
+            # Posnetek se se pripravlja (tudi ponovna povezava): ukaz pocaka in se izvede, ko je dolzina znana (poskusi_nadaljevati).
+            self._cakaj_zacetek = self._skok_cilj = max(0.0, float(sekunde))
+            self._cakaj_natanko, self._cakaj_naprej = True, naprej
+            return True
         if dolzina <= 0:
             return False
         cilj = max(0.0, min(float(sekunde), dolzina))
-        return bool(self.element.seek_simple(self.gst.Format.TIME,
-                    self.gst.SeekFlags.FLUSH | self.gst.SeekFlags.KEY_UNIT, int(cilj * self.gst.SECOND)))
+        zastavice = self.gst.SeekFlags.FLUSH | self.gst.SeekFlags.KEY_UNIT
+        if naprej:
+            zastavice |= self.gst.SeekFlags.SNAP_AFTER
+        if not self.element.seek_simple(self.gst.Format.TIME, zastavice, int(cilj * self.gst.SECOND)):
+            return False
+        self._skok_tece, self._skok_cilj, self._cakaj_naprej = True, cilj, naprej
+        self._cakaj_zacetek = 0          # zadnji ukaz velja, »nadaljuj« ga ne prepise
+        return True
+
+    def _skok_v_teku(self) -> bool:
+        """ASYNC_DONE prejsnjega skoka, ko naslednji se tece: konca se zadnji."""
+        try:
+            return self.element.get_state(0)[0] == self.gst.StateChangeReturn.ASYNC
+        except Exception:
+            return False
+
+    def _ohrani_mesto(self) -> None:
+        """Pred ponovnim odpiranjem vira: mesto (ali se neopravljen premik s smerjo) pocaka na trajanje."""
+        self._cakaj_naprej = self._cakaj_naprej and bool(self._cakaj_zacetek or self._skok_tece)
+        self._cakaj_zacetek = self._skok_cilj = float(self._cakaj_zacetek or self._polozaj())
+        self._cakaj_natanko = self._skok_tece = True
+
+    def _polozaj(self) -> float:
+        """Kje posnetek je ali bo, ko bo pripravljen (shranjeno mesto, cakajoci ali tekoci premik)."""
+        if self._skok_tece:
+            return float(self._skok_cilj)
+        if not self._nalozeno and self._cakaj_zacetek:
+            return float(self._cakaj_zacetek)
+        try:
+            ok, ns = self.element.query_position(self.gst.Format.TIME)
+            return max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
+        except Exception:
+            return 0.0
 
     def poskusi_nadaljevati(self) -> bool:
         # Tudi v premoru: posnetek, obnovljen ustavljen (predvajaj(v_premoru=True)), skoci na shranjeni polozaj.
-        if not self._cakaj_zacetek or self.stanje not in ("predvaja", "premor"):
+        # Ura klice tudi med cakanjem na ponovno povezavo: vir se ni odprt, mesto se ne sme porabiti.
+        if self._obnavljam or not self._cakaj_zacetek or self.stanje not in ("predvaja", "premor"):
             return False
         try:
             trajanje = self.trajanje()
             if trajanje <= 0:
                 return False
-            if trajanje < self._cakaj_zacetek + 20:
+            if not self._cakaj_natanko and trajanje < self._cakaj_zacetek + 20:
                 self._cakaj_zacetek = 0
                 return False
-            if self.skok(self._cakaj_zacetek):
+            if self.skok(self._cakaj_zacetek, self._cakaj_naprej):
                 self._cakaj_zacetek = 0
                 return True
         except Exception:
@@ -806,12 +871,13 @@ class Predvajalnik:
         return max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
 
     def podatki(self) -> dict:
+        pozicija = self._polozaj()
         try:
-            ok, ns = self.element.query_position(self.gst.Format.TIME)
-            pozicija = max(0.0, ns / self.gst.SECOND) if ok and ns != self.gst.CLOCK_TIME_NONE else 0.0
             dolzina = self.trajanje()
         except Exception:
-            pozicija, dolzina = 0.0, 0.0
+            dolzina = 0.0
+        nalaga = bool(self.trenutna and self.stanje in ("predvaja", "premor") and not self._nalozeno
+                      and self.trenutna.vrsta not in ("tv", "radio"))
         zacetek = max(0, self.indeks - 2)
         return {"stanje": self.stanje, "naslov": self.trenutna.naslov if self.trenutna else "",
                 "vrsta": self.trenutna.vrsta if self.trenutna else "", "indeks": self.indeks,
@@ -821,8 +887,11 @@ class Predvajalnik:
                 "vrstaSeznam": [{"naslov": v.naslov, "vrsta": v.vrsta, "izvor": v.izvor}
                                 for v in self.vrsta[zacetek:zacetek + 18]],
                 "pozicija": pozicija, "trajanje": dolzina, "napaka": self.napaka,
-                "zivo": self.je_v_zivo(pozicija, dolzina),
-                "podnapisi": bool(self.trenutna and (self.trenutna.podnapisi or self._stevilo_besedil()))}
+                "zivo": self.je_v_zivo(0.0 if self._skok_tece else pozicija, dolzina),       # cilj premika ni cas teka
+                "nakljucno": self._izvirni_red is not None, "ponovi": self.ponovi,
+                "nalaga": nalaga,
+                "zvokov": self._stevilo("n-audio"), "slik": self._stevilo("n-video"),
+                "podnapisi": bool(self.trenutna and (self.trenutna.podnapisi or self._stevilo("n-text")))}
 
     def je_v_zivo(self, pozicija: float, dolzina: float) -> bool:
         """Trenutni posnetek je prenos v zivo: postaja ali TV, ali spletni tok, ki tece ZIVO_PREPOZNAJ_S brez dolzine."""
@@ -834,16 +903,16 @@ class Predvajalnik:
         return bool(self._nalozeno and dolzina <= 0 and pozicija >= ZIVO_PREPOZNAJ_S
                     and urlsplit(s.uri).scheme in ("http", "https"))
 
-    def _stevilo_besedil(self) -> int:
+    def _stevilo(self, tokov: str) -> int:
         try:
-            return int(self.element.get_property("n-text"))
+            return int(self.element.get_property(tokov) or 0)
         except Exception:
             return 0
 
     def naslednja(self) -> bool:
         return self.predvajaj(self.indeks + 1)
 
-    def _naslednja_samodejno(self) -> bool:
+    def _naslednja_samodejno(self, ponovi: bool = False) -> bool:
         """Samodejni prehod po koncu posnetka ali tihi napaki: postaj in TV v vrsti ne zacne (prenos nima konca, vrsta bi
         na njem obstala); izbere jih uporabnik sam. Iz prenosa v zivo (seznam postaj) gre naprej kot doslej."""
         s = self.trenutna
@@ -851,6 +920,8 @@ class Predvajalnik:
         if s is None or s.vrsta not in ("tv", "radio"):
             while i < len(self.vrsta) and self.vrsta[i].vrsta in ("tv", "radio"):
                 i += 1
+        if ponovi and i >= len(self.vrsta) > 1:
+            i = next((j for j, v in enumerate(self.vrsta) if v.vrsta not in ("tv", "radio")), i)
         return self.predvajaj(i)
 
     def prejsnja(self) -> bool:
@@ -858,7 +929,7 @@ class Predvajalnik:
 
     def ustavi(self) -> None:
         self._rod += 1
-        self._obnavljam = False
+        self._obnavljam = self._skok_tece = False
         self._cakaj_zacetek = 0
         self.element.set_state(self.gst.State.NULL)
         self._zivo_konec()
@@ -956,17 +1027,20 @@ class Predvajalnik:
         if sporocilo.type == self.gst.MessageType.EOS:
             if self.trenutna:
                 self.konec(self.trenutna.uri)
-            if not self._naslednja_samodejno():
+            # Ponovi samo po pravem koncu, ne po napaki: vrsta samih nedosegljivih posnetkov bi se vrtela brez konca.
+            if not self._naslednja_samodejno(ponovi=self.ponovi):
                 self.ustavi()
         elif sporocilo.type == self.gst.MessageType.ASYNC_DONE:
-            self._nalozeno = True
+            prvic, self._nalozeno = not self._nalozeno, True
             self._po_nalaganju_podnapisi()
             self._po_nalaganju_zvok()
-            if getattr(self, "_premor_skok", 0):
-                cilj, self._premor_skok = self._premor_skok, 0
-                self._cakaj_zacetek = 0
-                self.skok(cilj)
-            self.poskusi_nadaljevati()
+            if (not self.poskusi_nadaljevati() and self._skok_tece and not self._obnavljam
+                    and not self._skok_v_teku()):
+                self._skok_tece = False
+                if not self._cakaj_zacetek:              # premik, ki caka na trajanje, se ni opravljen
+                    self.ob_skoku(self._polozaj())
+            if prvic:
+                self.sprememba()         # v premoru ura ne tece: prikaz bi sicer ostal na »Nalagam«
         elif sporocilo.type == self.gst.MessageType.ERROR:
             if self._obnavljam:
                 return
@@ -998,9 +1072,8 @@ class Predvajalnik:
         if (not self._nalozeno or self._zivo or s is None or s.vrsta not in ("video", "medij")
                 or self.stanje != "predvaja" or self._obnovitve >= NAJVEC_OBNOVITEV):
             return False
-        ok, pozicija = self.element.query_position(self.gst.Format.TIME)
         self._obnovitve += 1
-        self._cakaj_zacetek = max(1, int(pozicija / self.gst.SECOND)) if ok else self._cakaj_zacetek
+        self._ohrani_mesto()
         self._obnavljam = True
         if self._dekoder:
             self._stari_dekoderji.add(self._dekoder)

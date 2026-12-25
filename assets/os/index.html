@@ -551,7 +551,9 @@
         <div class="media-player-komande">
           <button class="gumb-ikona" id="mediaPremesaj" type="button" data-naslov="mediaPremesaj" aria-pressed="false" hidden><svg data-ikona="premesaj"></svg></button>
           <button class="gumb-ikona" id="mediaPrejsnja" type="button" data-naslov="mediaPrejsnja"><svg data-ikona="prejsnja"></svg></button>
+          <button class="gumb-ikona" id="mediaNazaj10" type="button" data-naslov="mediaNazaj10" hidden><svg data-ikona="nazaj10"></svg></button>
           <button class="media-player-premor" id="mediaKatPremor" type="button" data-naslov="katPremor"><svg data-ikona="premor"></svg></button>
+          <button class="gumb-ikona" id="mediaNaprej10" type="button" data-naslov="mediaNaprej10" hidden><svg data-ikona="naprej10"></svg></button>
           <button class="gumb-ikona" id="mediaNaslednja" type="button" data-naslov="mediaNaslednja"><svg data-ikona="naslednja"></svg></button>
           <button class="gumb-ikona" id="mediaPonovi" type="button" data-naslov="mediaPonovi" aria-pressed="false" hidden><svg data-ikona="ponovi"></svg></button>
         </div>
@@ -562,6 +564,8 @@
         </div>
       </div>
       <div class="media-player-desno">
+        <button class="gumb-ikona" id="mediaBarMoznosti" type="button" data-naslov="mediaMoznosti" aria-haspopup="dialog" aria-expanded="false" aria-controls="mediaMoznostiPlosca" hidden><svg data-ikona="podnapisi"></svg></button>
+        <button class="gumb-ikona" id="mediaBarCelZaslon" type="button" data-naslov="celozaslonsko" hidden><svg data-ikona="celozaslonsko"></svg></button>
         <button class="gumb-ikona" id="mediaBarIzhod" type="button" data-naslov="predvajajNa" aria-haspopup="dialog" aria-expanded="false" aria-controls="mediaIzhodPlosca"><svg data-ikona="oddajaj"></svg></button>
         <button class="gumb-ikona" id="mediaBarVrstaGumb" type="button" data-naslov="mediaCakalna" aria-expanded="false" aria-controls="mediaVrstaPlosca" hidden><svg data-ikona="seznam"></svg></button>
         <div class="media-player-glasnost" id="mediaBarGlasnost" hidden>
@@ -577,6 +581,8 @@
         <div id="mediaIzhodi" class="media-izhodi" role="group" aria-labelledby="mediaIzhodNaslov"></div>
         <p id="mediaIzhodStanje" class="media-izhod-stanje" role="status" aria-live="polite"></p>
       </div>
+      <!-- Podnapisi in zvocni posnetek filma, ki igra v oknu Safeer Player (25. 12. 2026). -->
+      <div class="media-vrsta-plosca media-izhod-plosca" id="mediaMoznostiPlosca" role="dialog" aria-labelledby="mediaBarMoznosti" hidden></div>
       <div class="media-vrsta-plosca" id="mediaVrstaPlosca" role="dialog" aria-labelledby="mediaVrstaNaslov" hidden>
         <div class="media-cakalna-glava"><h3 id="mediaVrstaNaslov" data-t="mediaCakalna"></h3>
           <!-- Nakljucni vrstni red (lastnik, 18. 10. 2026): jasna oznaka, da plosca kaze premesan red, ki bo res igral. -->

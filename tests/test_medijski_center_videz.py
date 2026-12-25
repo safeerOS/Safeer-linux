@@ -378,6 +378,7 @@ class SpodnjaVrstica(unittest.TestCase):
         var el = {}; function $(id) { return el[id] || (el[id] = { hidden: true, setAttribute: function () {}, focus: function () {} }); }
         var document = { body: { classList: { toggle: function () {} } } };
         var S = { mediaPredvajalnik: null }, kat = { aktivni: null }, most = null;
+        function zapriMoznosti() { return false; }   // podnapisi in zvok (test_predvajalnik_upravljanje.py)
         function zapriIzhode() { return false; }     // izbira »Predvajaj na …« (preizkus: test_predvajaj_na.py)
         """ + "".join(_funkcija(self.js, f) for f in ("skladbaKataloga", "zapriVrstoPlosco", "uskladiTrak", "spTrenutna", "spNaTraku")) + """
         var izid = [];
@@ -397,8 +398,9 @@ class SpodnjaVrstica(unittest.TestCase):
 
     def test_polozaj_samo_ce_je_znan(self):
         telo = _funkcija(self.js, "narisiTrak")
-        self.assertIn('var polozaj = !(item && item.okno_youtube) && !!p.naslov && p.stanje !== "ustavljeno" && !zivo && Number(p.trajanje) > 0;', telo)
-        self.assertIn('$("mediaBarPolozaj").hidden = !polozaj;', telo)
+        self.assertIn('var polozaj = !tujeStanje && !!p.naslov && p.stanje !== "ustavljeno" && !zivo && Number(p.trajanje) > 0;', telo)
+        self.assertIn("narisiPolozajTraku(polozaj, p.pozicija, p.trajanje);", telo)
+        self.assertIn('$("mediaBarPolozaj").hidden = !znan;', _funkcija(self.js, "narisiPolozajTraku"))
         self.assertIn('<div class="media-player-polozaj" id="mediaBarPolozaj" hidden>', self.html)
         # Glasnost je sistemska in samo, ce jo sistem javi.
         self.assertIn("ovoj.hidden = !z;", _funkcija(self.js, "narisiGlasnostTraku"))

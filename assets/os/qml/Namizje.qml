@@ -1231,7 +1231,7 @@ Item {
                     }
                 }
             }
-            // Polozaj samo, ce ga predvajalnik pozna (ne tok v zivo, ne vgradni predvajalnik YouTuba) - brez laznega drsnika.
+            // Polozaj samo, ce ga predvajalnik pozna (ne tok v zivo, ne Spotify) - brez laznega drsnika.
             // Premik: miska (klik ali vlecenje) ali puscici levo/desno po 10 s; casa sta levo in desno kot v Medijskem centru.
             RowLayout {
                 objectName: "medijNapredek"

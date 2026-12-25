@@ -77,6 +77,9 @@
     ,premesaj: "M16 4h4v4 M4 20 20 4 M20 16v4h-4 M15 15l5 5 M4 4l5 5"
     ,prejsnja: "M6 5v14 M19 5 9 12l10 7z"
     ,naslednja: "M18 5v14 M5 5l10 7-10 7z"
+    ,nazaj10: "M4 12a8 8 0 1 0 2.6-5.9 M7 2v4.5h4.5 M9 10v5 M12.5 10h2.5v5h-2.5z"
+    ,naprej10: "M20 12a8 8 0 1 1-2.6-5.9 M17 2v4.5h-4.5 M9 10v5 M12.5 10h2.5v5h-2.5z"
+    ,podnapisi: "M3 5h18v14H3z M6.5 12h4 M13 12h4.5 M6.5 15.5h7 M16 15.5h1.5"
     ,ponovi: "M17 2l3 3-3 3 M4 11V9a4 4 0 0 1 4-4h12 M7 22l-3-3 3-3 M20 13v2a4 4 0 0 1-4 4H4"
     ,predvajaj: "M7 4.5v15l12.5-7.5z"
     ,premor: "M7 5h3.5v14H7z M13.5 5H17v14h-3.5z"
@@ -2011,12 +2014,13 @@
   }
   function casMedija(sekunde) {
     sekunde = Math.max(0, Math.floor(Number(sekunde) || 0));
-    return Math.floor(sekunde / 60) + ":" + String(sekunde % 60).padStart(2, "0");
+    var ure = Math.floor(sekunde / 3600), min = Math.floor(sekunde % 3600 / 60), sek = String(sekunde % 60).padStart(2, "0");
+    return ure ? ure + ":" + String(min).padStart(2, "0") + ":" + sek : min + ":" + sek;
   }
   // Spodnja vrstica »Predvaja se« (lastnik, 14. 10. 2026: kot v glasbenih aplikacijah) nadomesti desni stolpec in trak
   // kataloga. Vidna je samo, ko se kaj predvaja: domaci predvajalnik (premor steje, ustavljeno ne) ali skladba iz kataloga
-  // oziroma s seznama (tudi v oknu YouTube). Drsnik polozaja samo, kadar predvajalnik pozna dolzino (ne tok v zivo, ne okno
-  // YouTube) - sicer ga ni, namesto laznega. Glasnost je sistemska (ista kot v hitrih nastavitvah), samo ce jo sistem javi.
+  // oziroma s seznama (tudi v oknu YouTube). Drsnik polozaja samo, kadar predvajalnik pozna dolzino (ne tok v
+  // zivo) - sicer ga ni, namesto laznega. Glasnost je sistemska (ista kot v hitrih nastavitvah), samo ce jo sistem javi.
   function skladbaKataloga() { return typeof kat !== "undefined" && kat.aktivni && kat.aktivni.zvok ? kat.aktivni : null; }
   function uskladiTrak() {
     var p = S.mediaPredvajalnik, bar = $("mediaPlayerBar"); if (!bar) return false;
@@ -2025,7 +2029,7 @@
     var prej = !bar.hidden;
     bar.hidden = !vidno;
     document.body.classList.toggle("ima-trak", vidno);
-    if (!vidno) { zapriVrstoPlosco(false); zapriIzhode(false); }
+    if (!vidno) { zapriVrstoPlosco(false); zapriIzhode(false); zapriMoznosti(false); }
     else if (!prej && most) naloziIzhode();     // ali zvok ze gre na drugo napravo (znak na gumbu »Predvajaj na …«)
     return vidno;
   }
@@ -2066,6 +2070,7 @@
         zivo ? t("mediaVZivo") : (p.izvor || t("mediaTaRacunalnik"));
       igra = p.stanje === "predvaja";
       if (opis === t("mediaTaRacunalnik")) opis = "";
+      if (p.nalaga) opis = t("izhodNalagam");
     }
     // Zvok gre na drugo napravo ali zvocnik (»Predvajaj na …«): vrstica to pove, namesto »Ta racunalnik«.
     var izh = IZ && IZ.z && SafeerIzhod.aktivna(IZ.z);
@@ -2090,27 +2095,51 @@
     var dolzina = item ? (kat.vrsta || []).length : (p.skupaj || (p.vrstaSeznam || []).length || 0);
     $("mediaPrejsnja").disabled = item ? dolzina < 2 : !(p.indeks > 0);
     $("mediaNaslednja").disabled = item ? dolzina < 2 : !(p.indeks < dolzina - 1);
-    var vrstaStrani = !!item && dolzina > 1;
-    [["mediaPremesaj", "premesaj"], ["mediaPonovi", "ponovi"]].forEach(function (x) {
-      var g = $(x[0]), vklop = vrstaNastavitev(x[1], "0") === "1";
-      g.hidden = !vrstaStrani;
+    // Nakljucno in Ponovi: vrsta iz kataloga ima svojo nastavitev, vrsto datotek vodi domaci predvajalnik.
+    [["mediaPremesaj", "premesaj", p.nakljucno], ["mediaPonovi", "ponovi", p.ponovi]].forEach(function (x) {
+      var g = $(x[0]), vklop = item ? vrstaNastavitev(x[1], "0") === "1" : !!x[2];
+      g.hidden = dolzina < 2 || zivo;
       g.classList.toggle("vklopljen", vklop);
       g.setAttribute("aria-pressed", vklop ? "true" : "false");
     });
     // Položaj: samo če ga predvajalnik res pozna.
-    var polozaj = !(item && item.okno_youtube) && !!p.naslov && p.stanje !== "ustavljeno" && !zivo && Number(p.trajanje) > 0;
-    $("mediaBarPolozaj").hidden = !polozaj;
-    if (polozaj) {
-      $("mediaBarCas").textContent = casMedija(p.pozicija);
-      $("mediaBarTrajanje").textContent = casMedija(p.trajanje);
-      var drsnik = $("mediaBarNapredek");
-      if (!S.mediaDragging) drsnik.value = Math.round(1000 * Math.min(1, (Number(p.pozicija) || 0) / p.trajanje));
-      drsnik.setAttribute("aria-valuetext", casMedija(p.pozicija) + " / " + casMedija(p.trajanje));
-    }
+    var tujeStanje = !!(item && item.okno_youtube) && p.izvor !== "YouTube";      // ostanek prejsnjega vira
+    var polozaj = !tujeStanje && !!p.naslov && p.stanje !== "ustavljeno" && !zivo && Number(p.trajanje) > 0;
+    narisiPolozajTraku(polozaj, p.pozicija, p.trajanje);
+    // Posnetek se se pripravlja: koraka sta ze na voljo, predvajalnik ju izvede, ko je nared.
+    if (p.nalaga && !tujeStanje) { $("mediaNazaj10").hidden = false; $("mediaNaprej10").hidden = false; }
+    // Kar ima svoje okno (Safeer Player): cel zaslon, podnapisi in zvocni posnetek, a samo ce je res kaj izbrati.
+    var vOknu = !item && !!p.naslov && p.stanje !== "napaka";
+    $("mediaBarCelZaslon").hidden = !(vOknu && (Number(p.slik) > 0 || ikona === "video"));
+    var izbire = vOknu && !zivo && (!!p.podnapisi || Number(p.zvokov) > 1);
+    $("mediaBarMoznosti").hidden = !izbire;
+    if (!izbire) zapriMoznosti(false);
     $("mediaBarVrstaGumb").hidden = dolzina < 2;
     if (dolzina < 2) zapriVrstoPlosco(false);
     narisiGlasnostTraku();
     narisiVrstoTraku(item, p);
+  }
+  // Cas, drsnik in koraka po 10 s: skupno za vse vire (domaci predvajalnik, YouTube, Spotify).
+  function narisiPolozajTraku(znan, pozicija, trajanje) {
+    $("mediaBarPolozaj").hidden = !znan;
+    $("mediaNazaj10").hidden = !znan; $("mediaNaprej10").hidden = !znan;
+    if (!znan || S.mediaDragging) return;                      // med vlecenjem cas kaze cilj (pokaziCiljTraku)
+    $("mediaBarCas").textContent = casMedija(pozicija);
+    $("mediaBarTrajanje").textContent = casMedija(trajanje);
+    var drsnik = $("mediaBarNapredek");
+    drsnik.value = Math.round(1000 * Math.min(1, (Number(pozicija) || 0) / trajanje));
+    drsnik.setAttribute("aria-valuetext", casMedija(pozicija) + " / " + casMedija(trajanje));
+  }
+  function trajanjeTraku() { return Number(((spNaTraku() ? spTrenutna() : S.mediaPredvajalnik) || {}).trajanje) || 0; }
+  function pokaziCiljTraku(drsnik) {
+    var trajanje = trajanjeTraku(), cilj = casMedija(trajanje * Number(drsnik.value) / 1000);
+    $("mediaBarCas").textContent = cilj;
+    drsnik.setAttribute("aria-valuetext", cilj + " / " + casMedija(trajanje));
+  }
+  function premakniTrak(sekunde) {
+    if (!spNaTraku()) { klic("predvajalnikUkaz", ["premakni", sekunde]).catch(function () {}); return; }
+    var p = spTrenutna() || {}, trajanje = Number(p.trajanje);
+    if (trajanje > 0) spUkazTraka("cas", Math.max(0, Math.min(1, ((Number(p.polozaj) || 0) + sekunde) / trajanje)));
   }
   function narisiGlasnostTraku() {
     var z = S.stanje && S.stanje.zvok, ovoj = $("mediaBarGlasnost"); if (!ovoj) return;
@@ -2164,8 +2193,8 @@
       return;
     }
     var seznam = p.vrstaSeznam || [];
-    $("mediaVrstaNacin").hidden = true;
-    vrstaEl.classList.remove("nakljucno");
+    $("mediaVrstaNacin").hidden = !p.nakljucno;
+    vrstaEl.classList.toggle("nakljucno", !!p.nakljucno);
     $("mediaCakalnaStevec").textContent = String(p.skupaj || seznam.length);
     var kljuc = p.indeks + "|" + (p.zacetniIndeks || 0) + "|" + seznam.map(function (v) { return v.naslov + v.vrsta; }).join("|");
     if (kljuc === S.mediaQueueKey) return;
@@ -2263,7 +2292,7 @@
     return v;
   }
   function odpriIzhode() {
-    zapriVrstoPlosco(false);
+    zapriVrstoPlosco(false); zapriMoznosti(false);
     $("mediaIzhodPlosca").hidden = false;
     $("mediaBarIzhod").setAttribute("aria-expanded", "true");
     narisiIzhode();
@@ -2287,6 +2316,74 @@
     if (nazajNaGumb) $("mediaBarIzhod").focus();
     return true;
   }
+  // ---- Podnapisi in zvocni posnetek (25. 12. 2026): isti izbiri kot v oknu Safeer Player, brez preklopa vanj.
+  function narisiMoznosti(m) {
+    var c = $("mediaMoznostiPlosca"), a = document.activeElement;
+    var fokus = a && c.contains(a) ? a.getAttribute("data-id") : null;
+    c.innerHTML = "";
+    function skupina(naslov, ukaz, izbire, izbran) {
+      var h = el("h3", "", ubezi(t(naslov))), s = el("div", "media-izhodi", "");
+      h.id = "mediaMoznosti_" + ukaz;
+      s.setAttribute("role", "group"); s.setAttribute("aria-labelledby", h.id);
+      izbire.forEach(function (x) {
+        var da = x.kljuc === izbran;
+        var b = el("button", "media-izhod" + (da ? " izbran" : ""), "<span><b>" + ubezi(x.ime) + "</b></span>" + (da ? svg("kljukica") : ""));
+        b.type = "button";
+        b.setAttribute("data-id", ukaz + ":" + x.kljuc);
+        b.setAttribute("aria-pressed", da ? "true" : "false");
+        b.addEventListener("click", function () {
+          klic("predvajalnikUkaz", [ukaz, x.kljuc]).then(function (ok) { if (ok === false) obvesti(t("niUspelo")); return naloziMoznosti(); })
+            .catch(function () { obvesti(t("niUspelo")); });
+        });
+        s.appendChild(b);
+      });
+      c.appendChild(h); c.appendChild(s);
+    }
+    if ((m.podnapisi || []).length) skupina("mediaPodnapisi", "podnapis", [{ kljuc: "izklop", ime: t("mediaIzklopljeno") }].concat(m.podnapisi), m.podnapis);
+    if ((m.zvoki || []).length > 1) skupina("mediaZvocniPosnetek", "zvok", m.zvoki, m.zvok);
+    if (!c.firstChild) { zapriMoznosti(true); return; }
+    var cilj = (fokus && c.querySelector('[data-id="' + fokus.replace(/"/g, "") + '"]')) || c.querySelector(".izbran") || c.querySelector("button");
+    if (cilj) cilj.focus({ preventScroll: true });
+  }
+  function naloziMoznosti() {
+    var st = S.moznostiSt = (S.moznostiSt || 0) + 1;           // velja samo zadnji odgovor
+    return klic("predvajalnikMoznosti").then(function (m) { if (st === S.moznostiSt && !$("mediaMoznostiPlosca").hidden) narisiMoznosti(m || {}); });
+  }
+  function odpriMoznosti() {
+    zapriVrstoPlosco(false); zapriIzhode(false);
+    $("mediaMoznostiPlosca").hidden = false;
+    $("mediaBarMoznosti").setAttribute("aria-expanded", "true");
+    naloziMoznosti().catch(function () { zapriMoznosti(true); obvesti(t("niUspelo")); });
+  }
+  function zapriMoznosti(nazajNaGumb) {
+    var plosca = $("mediaMoznostiPlosca"); if (!plosca || plosca.hidden) return false;
+    plosca.hidden = true;
+    $("mediaBarMoznosti").setAttribute("aria-expanded", "false");
+    if (nazajNaGumb) $("mediaBarMoznosti").focus();
+    return true;
+  }
+  function pusciceVPlosci(plosca) {
+    plosca.addEventListener("keydown", function (e) {
+      var vsi = Array.prototype.slice.call(this.querySelectorAll("button:not(:disabled)")), i = vsi.indexOf(document.activeElement);
+      var j = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? vsi.length - 1 : null;
+      if (j === null || !vsi.length) return;
+      e.preventDefault();
+      vsi[Math.max(0, Math.min(vsi.length - 1, j))].focus();
+    });
+  }
+  function poveziMoznosti() {
+    $("mediaBarMoznosti").addEventListener("click", function () { if ($("mediaMoznostiPlosca").hidden) odpriMoznosti(); else zapriMoznosti(true); });
+    document.addEventListener("click", function (e) {
+      if (document.contains(e.target) && !e.target.closest("#mediaMoznostiPlosca") && !e.target.closest("#mediaBarMoznosti")) zapriMoznosti(false);
+    });
+    pusciceVPlosci($("mediaMoznostiPlosca"));
+    window.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && zapriMoznosti(true)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    $("mediaBarCelZaslon").addEventListener("click", function () { klic("predvajalnikUkaz", ["cel_zaslon"]).catch(function () {}); });
+    $("mediaNazaj10").addEventListener("click", function () { premakniTrak(-10); });
+    $("mediaNaprej10").addEventListener("click", function () { premakniTrak(10); });
+  }
   function poveziIzhode() {
     $("mediaBarIzhod").addEventListener("click", function () { if ($("mediaIzhodPlosca").hidden) odpriIzhode(); else zapriIzhode(true); });
     $("mediaIzhodIsci").addEventListener("click", function () { if (!IZ.st.isce) SafeerIzhod.isci(IZ.st, izhodGost()); });
@@ -2294,20 +2391,15 @@
       if (!e.target.closest("#mediaIzhodPlosca") && !e.target.closest("#mediaBarIzhod")) zapriIzhode(false);
     });
     // Puscice gor/dol, Home in End med izbirami; Escape (tipka Nazaj) zapre samo plosco.
-    $("mediaIzhodPlosca").addEventListener("keydown", function (e) {
-      var vsi = Array.prototype.slice.call(this.querySelectorAll("button:not(:disabled)")), i = vsi.indexOf(document.activeElement);
-      var j = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? vsi.length - 1 : null;
-      if (j === null || !vsi.length) return;
-      e.preventDefault();
-      vsi[Math.max(0, Math.min(vsi.length - 1, j))].focus();
-    });
+    pusciceVPlosci($("mediaIzhodPlosca"));
     window.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && zapriIzhode(true)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
   }
   function poveziTrak() {
     poveziIzhode();
-    $("mediaBarVrstaGumb").addEventListener("click", function () { zapriIzhode(false); if ($("mediaVrstaPlosca").hidden) odpriVrstoPlosco(); else zapriVrstoPlosco(true); });
+    poveziMoznosti();
+    $("mediaBarVrstaGumb").addEventListener("click", function () { zapriIzhode(false); zapriMoznosti(false); if ($("mediaVrstaPlosca").hidden) odpriVrstoPlosco(); else zapriVrstoPlosco(true); });
     document.addEventListener("click", function (e) {
       // Klik na vrstico vrste plosco na novo narise (vrstica ni vec v dokumentu): plosca ostane odprta, poudarjena je
       // nova skladba (pregled 18. 10. 2026 - prej se je plosca ob vsaki izbiri zaprla).
@@ -7530,14 +7622,8 @@
     $("mediaPremesaj").hidden = true; $("mediaPonovi").hidden = true;
     $("mediaBarVrstaGumb").hidden = true; zapriVrstoPlosco(false);
     var polozaj = Number(p.trajanje) > 0 && !p.oglas;
-    $("mediaBarPolozaj").hidden = !polozaj;
-    if (polozaj) {
-      $("mediaBarCas").textContent = casMedija(p.polozaj);
-      $("mediaBarTrajanje").textContent = casMedija(p.trajanje);
-      var drsnik = $("mediaBarNapredek");
-      if (!S.mediaDragging) drsnik.value = Math.round(1000 * Math.min(1, (Number(p.polozaj) || 0) / p.trajanje));
-      drsnik.setAttribute("aria-valuetext", casMedija(p.polozaj) + " / " + casMedija(p.trajanje));
-    }
+    narisiPolozajTraku(polozaj, p.polozaj, p.trajanje);
+    $("mediaBarCelZaslon").hidden = true; $("mediaBarMoznosti").hidden = true; zapriMoznosti(false);
     narisiGlasnostTraku();
   }
   function spZacni(item) {
@@ -10155,10 +10241,11 @@ function narisiKatViri() {
     ob("mediaNaslednja", "click", function () { if (spNaTraku()) spUkazTraka("naprej"); else if (skladbaKataloga()) predvajajIzVrste(1); else ukaz("naslednja"); });
     // Nakljucno in Ponovi: uporabnik je vrsto spremenil - ob koncu seznama Safeer ne izbere sam naslednjega.
     ob("mediaPremesaj", "click", function () {
+      if (!skladbaKataloga()) { ukaz("nakljucno"); return; }
       vrstaShrani("premesaj", nakljucnoVklopljeno() ? "0" : "1"); kat.vrstaSpremenjena = true; premesajVrsto();
       S.mediaQueueKey = ""; narisiVrsto();
     });
-    ob("mediaPonovi", "click", function () { vrstaShrani("ponovi", vrstaNastavitev("ponovi", "0") === "1" ? "0" : "1"); kat.vrstaSpremenjena = true; narisiVrsto(); });
+    ob("mediaPonovi", "click", function () { if (!skladbaKataloga()) { ukaz("ponovi"); return; } vrstaShrani("ponovi", vrstaNastavitev("ponovi", "0") === "1" ? "0" : "1"); kat.vrstaSpremenjena = true; narisiVrsto(); });
     ob("mediaKatPremor", "click", function () { if (spNaTraku()) spUkazTraka("premor"); else if (skladbaKataloga()) premorKatPredvajanja(); else ukaz("premor"); });
     ob("mediaZapri", "click", function () { if (spNaTraku()) spUstaviTrak(); else if (kat.aktivni) ustaviKatPredvajanje(); else ukaz("ustavi"); });
     ob("medijiDodatki", "click", function () { zapriMeniDodaj(false); odpriKatViri(); });
@@ -11732,7 +11819,8 @@ function narisiKatViri() {
         klic("predvajalnikUkaz", ["skok", p.trajanje * Number(this.value) / 1000]);
     });
     $("mediaBarNapredek").addEventListener("pointerdown", function () { S.mediaDragging = true; });
-    $("mediaBarNapredek").addEventListener("pointerup", function () { S.mediaDragging = false; });
+    ["pointerup", "pointercancel"].forEach(function (d) { $("mediaBarNapredek").addEventListener(d, function () { S.mediaDragging = false; }); });
+    $("mediaBarNapredek").addEventListener("input", function () { pokaziCiljTraku(this); });
     $("programiIskanje").addEventListener("input", function () {
       S.programIskanje = this.value.trim(); S.skupina = "vse"; narisiPrograme();
     });
@@ -12430,7 +12518,12 @@ function narisiKatViri() {
         if (S.vodnikPoZacetku) { S.vodnikPoZacetku = false; odpriVodnik(); }
         return;
       }
-      if (PREDVAJALNIK) return;     // stanje, odprta okna, nedavne datoteke in sporocila so v lupini Safeer OS
+      if (PREDVAJALNIK) {
+        // Glasnost v vrstici »Predvaja se«: samostojni Safeer Player nima lupine, ki bi stanje posiljala sama.
+        osveziStanje();
+        window.addEventListener("focus", osveziStanje);
+        return;     // odprta okna, nedavne datoteke in sporocila so v lupini Safeer OS
+      }
       if (z.vodnik) odpriVodnik(); else if (z.vrnitev) odpriVrnitev();
       osveziStanje();
       osveziOkna();

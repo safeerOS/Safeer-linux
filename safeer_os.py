@@ -38,6 +38,7 @@ urejen_izhod.namesti_zgodnje_signale("safeer-os")
 
 import hmac
 import json
+import math
 import secrets
 import shutil
 import socket
@@ -5086,10 +5087,7 @@ class SafeerOS(Gtk.Application):
             "dvdPogoni": lambda: __import__("core.os_dvd", fromlist=["pogoni"]).pogoni(),
             "dvdPredvajaj": lambda: self._predvajaj_disk(str(a[0]) if a else ""),
             "dvdMeni": lambda: bool(self._medijski_predvajalnik and self._medijski_predvajalnik.navigacija(str(a[0]) if a else "meni")),
-            "predvajalnikPodnapisi": lambda: (self._medijski_predvajalnik.podnapisi() if self._medijski_predvajalnik
-                                              else {"moznosti": [], "izbran": "izklop"}),
-            "predvajalnikIzberiPodnapise": lambda: bool(self._medijski_predvajalnik and
-                                                        self._medijski_predvajalnik.izberi_podnapise(str(a[0]) if a else "")),
+            "predvajalnikMoznosti": self._medijske_moznosti,
             "iskanjeSplet": lambda: self._splet(_iskalnik() + GLib.uri_escape_string(str(a[0] if a else ""), None, False)),
             "odpriVBrskalniku": lambda: self._odpri_v_brskalniku(str(a[0]) if a else ""),
             # Lupa: »Odpri safeer.si« nad »Isci v spletu« - naslov po istem pravilu kot naslovna vrstica Spleta.
@@ -6381,6 +6379,7 @@ class SafeerOS(Gtk.Application):
             if self._medijski_predvajalnik is None:
                 self._medijski_predvajalnik = os_predvajalnik.Predvajalnik(
                     Gst, self._osvezi_medijski_predvajalnik, self._medijski_konec)
+                self._medijski_predvajalnik.ob_skoku = self._po_skoku
                 from core import podnapisi as _pn
                 self._medijski_predvajalnik.nastavitve_podnapisov = _pn.nalozi_nastavitve()
                 self._medijski_predvajalnik.shrani_podnapise = _pn.shrani_nastavitve
@@ -6437,6 +6436,7 @@ class SafeerOS(Gtk.Application):
                     window.safeer-player label.safeer-player-note { font-size: 96px; color: #8ac7ff; }
                     window.safeer-player button { background: #16233a; color: #eaf2ff;
                         border: 1px solid rgba(211,229,255,.23); border-radius: 10px; padding: 8px 13px; }
+                    window.safeer-player button:disabled { opacity: .45; }
                     window.safeer-player button:hover { background: #243e63; border-color: #8ac7ff; }
                     window.safeer-player scale highlight { background: #8ac7ff; }
                     window.safeer-player scale slider { background: #8ac7ff;
@@ -6545,15 +6545,25 @@ class SafeerOS(Gtk.Application):
         premik.append(self._medijski_cas)
         postavitev.append(premik)
         gumbi = Gtk.Box(spacing=8)
-        for napis_gumba, dejanje in (("＋ " + self._mb("dodaj_datoteke"), self._medijski_dodaj_datoteke),
-                                      ("⏮ " + self._mb("prejsnja"), lambda: self._medijski_ukaz("prejsnja")),
-                                      ("⏭ " + self._mb("naslednja"), lambda: self._medijski_ukaz("naslednja"))):
-            gumb = Gtk.Button(label=napis_gumba)
-            gumb.connect("clicked", lambda _g, ukaz=dejanje: ukaz())
-            gumbi.append(gumb)
+        dodaj = Gtk.Button(label="＋ " + self._mb("dodaj_datoteke"))
+        dodaj.connect("clicked", lambda _g: self._medijski_dodaj_datoteke())
+        gumbi.append(dodaj)
+        # Isti nabor in vrstni red kot v vrstici »Predvaja se«: kratki znaki, polno ime v namigu in za bralnik zaslona.
+        def krmilni(znak: str, ime: str, tipka: str, *ukaz) -> "Gtk.Button":
+            g = Gtk.Button(label=znak)
+            g.set_tooltip_text(ime + (" (%s)" % tipka if tipka else ""))
+            g.update_property([Gtk.AccessibleProperty.LABEL], [ime])
+            g.connect("clicked", lambda _g: self._medijski_ukaz(*ukaz))
+            gumbi.append(g)
+            return g
+        self._medijski_prejsnja = krmilni("⏮", self._mb("prejsnja"), "P", "prejsnja")
+        self._medijski_nazaj10 = krmilni("−10 s", self._mb("nazaj_10"), "←", "premakni", -10)
         self._medijski_premor = Gtk.Button(label="⏸ " + self._mb("premor"))
         self._medijski_premor.connect("clicked", lambda _g: self._medijski_ukaz("premor"))
         gumbi.append(self._medijski_premor)
+        self._medijski_naprej10 = krmilni("+10 s", self._mb("naprej_10"), "→", "premakni", 10)
+        self._medijski_naslednja = krmilni("⏭", self._mb("naslednja"), "N", "naslednja")
+        krmilni("⏹", self._mb("ustavi"), "", "ustavi")
         presledek = Gtk.Box()
         presledek.set_hexpand(True)
         gumbi.append(presledek)        # GTK3 pack_end: gumbi spodaj desno, v istem vrstnem redu
@@ -6703,18 +6713,22 @@ class SafeerOS(Gtk.Application):
             naslov = "● " + self._mb("v_zivo") + " · " + naslov
         self._medijski_napis.set_text(naslov + (" · " + self._mb(servis.napaka)
                                                      if servis.napaka else ""))
-        self._medijski_premor.set_label("▶ " + self._mb("nadaljuj") if servis.stanje == "premor" else "⏸ " + self._mb("premor"))
+        self._medijski_premor.set_label("⏸ " + self._mb("premor") if servis.stanje == "predvaja" else
+                                        "▶ " + self._mb("nadaljuj" if servis.stanje == "premor" else "predvajaj"))
+        self._medijski_premor.set_sensitive(servis.trenutna is not None)
         self._osvezi_medijski_sklad()
         naprej = [v.naslov for v in servis.vrsta[servis.indeks + 1:servis.indeks + 6]]
         self._medijski_vrsta.set_text(self._mb("cakalna_vrsta") + ": " + "  ·  ".join(naprej) if naprej else "")
         podatki = self._medijski_podatki()
+        self._medijski_prejsnja.set_sensitive(podatki.get("vrstaStrani") is True or servis.indeks > 0)
+        self._medijski_naslednja.set_sensitive(podatki.get("vrstaStrani") is True or servis.indeks < len(servis.vrsta) - 1)
         video = podatki.get("vrsta") == "video" or (servis.trenutna is not None and self._medij_ima_sliko())
         if getattr(self, "_medijski_podnapisi", None) is not None:
             # Video ima vedno vsaj »Naloži iz datoteke«, zato je gumb viden ob vsakem videu.
             self._medijski_podnapisi.set_visible(bool(podatki.get("podnapisi")) and podatki.get("vrsta") == "video" or
                                                  bool(video) and servis.trenutna is not None and not servis.je_dvd())
         if getattr(self, "_medijski_zvok", None) is not None:
-            self._medijski_zvok.set_visible(servis.trenutna is not None and self._medijske_moznosti_zvoka())
+            self._medijski_zvok.set_visible(servis.trenutna is not None)      # glasnost je na voljo vedno
         self._osvezi_medijski_drsnik(podatki)
         self._dogodek("predvajalnik", podatki)
 
@@ -6758,21 +6772,42 @@ class SafeerOS(Gtk.Application):
             return
         self._medijsko_okence(gumb, self._medijska_plosca_zvoka)
 
-    def _medijske_moznosti_zvoka(self) -> bool:
-        """Ali ima okence Zvok kaj pokazati (vec zvocnih posnetkov, zamik ob videu ali izenacevalnik)."""
-        servis = self._medijski_predvajalnik
-        if servis is None or servis.trenutna is None:
+    def _medijska_glasnost(self) -> "Gtk.Widget":
+        """Glasnost privzetega izhoda, ista kot v vrstici »Predvaja se«. pactl tece v niti, da slika ne zastane."""
+        drsnik = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        drsnik.set_size_request(240, -1)
+        drsnik.set_sensitive(False)
+        drsnik.update_property([Gtk.AccessibleProperty.LABEL], [self._mb("glasnost")])
+        caka, cilj, kljuc = [0], [0], threading.Lock()
+
+        def nastavi() -> None:
+            with kljuc:                       # po vrsti in vedno zadnja vrednost: pocasen starejsi klic je ne povozi
+                os_sistem.nastavi_glasnost(cilj[0])
+
+        def poslji() -> bool:
+            caka[0], cilj[0] = 0, int(drsnik.get_value())
+            threading.Thread(target=nastavi, name="safeer-glasnost", daemon=True).start()
             return False
-        try:
-            vec_zvokov = int(servis.element.get_property("n-audio") or 0) > 1
-        except Exception:  # noqa: BLE001
-            vec_zvokov = False
-        return vec_zvokov or servis.izenacevalnik is not None or self._medij_ima_sliko()
+
+        def spremenjeno(_d) -> None:
+            if not caka[0]:
+                caka[0] = GLib.timeout_add(120, poslji)
+
+        def pokazi(z) -> bool:
+            if z:
+                drsnik.set_value(float(z.get("glasnost") or 0))
+                drsnik.set_sensitive(True)
+                drsnik.connect("value-changed", spremenjeno)
+            return False
+        threading.Thread(target=lambda: GLib.idle_add(pokazi, os_sistem.zvok()), name="safeer-glasnost", daemon=True).start()
+        return drsnik
 
     def _medijska_plosca_zvoka(self, okence) -> "Gtk.Widget":
         from core import predvajalnik_moznosti as _pm
         servis = self._medijski_predvajalnik
         plosca = self._medijska_plosca()
+        plosca.append(self._medijski_naslov_plosce(self._mb("glasnost")))
+        plosca.append(self._medijska_glasnost())
         toki = servis.zvocni_toki(_jezik(), self._mb("zvok_st"))
         if len(toki["moznosti"]) > 1:
             plosca.append(self._medijski_naslov_plosce(self._mb("zvocni_posnetek")))
@@ -7327,8 +7362,9 @@ class SafeerOS(Gtk.Application):
 
     @staticmethod
     def _medijski_cas_besedilo(sekunde: float) -> str:
-        sekunde = max(0, int(sekunde))
-        return f"{sekunde // 60}:{sekunde % 60:02d}"
+        minute, sekunde = divmod(max(0, int(sekunde)), 60)
+        ure, minute = divmod(minute, 60)
+        return f"{ure}:{minute:02d}:{sekunde:02d}" if ure else f"{minute}:{sekunde:02d}"
 
     def _osvezi_medijski_drsnik(self, podatki: dict) -> None:
         if self._medijski_drsnik is None:
@@ -7336,10 +7372,12 @@ class SafeerOS(Gtk.Application):
         v_zivo = podatki["vrsta"] in ("tv", "radio")
         dolzina = podatki["trajanje"]
         self._medijski_drsnik.set_sensitive(not v_zivo and dolzina > 0)
+        for g in (self._medijski_nazaj10, self._medijski_naprej10):      # med nalaganjem korak pocaka
+            g.set_sensitive(not v_zivo and (dolzina > 0 or bool(podatki.get("nalaga"))))
         self._medijski_drsnik.set_range(0, max(1, dolzina))
         if not self._medijski_vlecem:
             self._medijski_drsnik.set_value(min(dolzina, podatki["pozicija"]))
-        self._medijski_cas.set_text("● V živo" if v_zivo else
+        self._medijski_cas.set_text("● " + self._mb("v_zivo") if v_zivo else
                                    self._medijski_cas_besedilo(podatki["pozicija"]) + " / " +
                                    self._medijski_cas_besedilo(dolzina))
 
@@ -7476,8 +7514,7 @@ class SafeerOS(Gtk.Application):
         if tipka == "space":
             return self._medijski_ukaz("premor")
         if tipka in ("Left", "Right") and self._medijski_predvajalnik:
-            podatki = self._medijski_podatki()
-            return self._medijski_ukaz("skok", podatki["pozicija"] + (-10 if tipka == "Left" else 10))
+            return self._medijski_ukaz("premakni", -10 if tipka == "Left" else 10)
         if tipka and tipka.lower() == "v" and not dogodek.state & Gdk.ModifierType.CONTROL_MASK:
             return self._medijski_naslednji_podnapisi()
         if tipka and (tipka.lower() == "f" or tipka == "F11"):
@@ -7679,15 +7716,14 @@ class SafeerOS(Gtk.Application):
         return {"stanje": "predvaja" if p.get("igra") else "premor", "naslov": str(p.get("naslov") or ""),
                 "izvajalec": str(p.get("izvajalec") or ""), "slika": str(p.get("slika") or ""), "vrsta": "glasba",
                 "izvor": "Spotify", "indeks": -1, "zacetniIndeks": 0, "skupaj": 0, "vrstaSeznam": [], "pozicija": 0,
-                "trajanje": 0, "napaka": "", "vrstaStrani": False, "spotify": True}
+                "trajanje": 0, "napaka": "", "vrstaStrani": True, "spotify": True}      # vrsto vodi Spotify
 
     def _medijski_podatki(self) -> dict:
         yt = self._yt_predvajanje()
         if yt is not None:
             # Ista oblika kot domaci predvajalnik (14. 10. 2026: pripomocek na namizju je med skladbo s seznama kazal
-            # »Ni predvajanja«). Polozaja vgradni predvajalnik ne javlja: trajanje 0 skrije drsnik. Naslednjo in
-            # prejsnjo vodi stran (vrstaStrani), zato ju pripomocki ne onemogocijo.
-            return dict(yt, indeks=-1, zacetniIndeks=0, skupaj=0, vrstaSeznam=[], pozicija=0, trajanje=0, napaka="",
+            # »Ni predvajanja«). Naslednjo in prejsnjo vodi stran (vrstaStrani), zato ju pripomocki ne onemogocijo.
+            return dict(yt, indeks=-1, zacetniIndeks=0, skupaj=0, vrstaSeznam=[], napaka="",
                         vrstaStrani=True)
         sp = self._sp_predvajanje()
         if sp is not None:
@@ -7717,7 +7753,27 @@ class SafeerOS(Gtk.Application):
         iz glavne niti. Namizje QML zato ne bere stanja vsake 3 s (Namizje.qml osveziMedij)."""
         GLib.idle_add(lambda: (self._yt_spremenjeno(), False)[1])
 
-    def _yt_ukaz(self, ukaz: str, yt: dict) -> bool:
+    def _po_skoku(self, cilj: float) -> None:
+        """Uspel premik takoj na vse prikaze (vrstica, okno, namizje, sistem): med premorom ura (_medijski_tik) ne javlja,
+        GStreamer pa polozaj pove sele, ko je skok koncan - zato velja cilj."""
+        podatki = dict(self._medijski_podatki(), pozicija=cilj)
+        if self._medijski_predvajalnik is not None:
+            self._osvezi_medijski_drsnik(podatki)
+        self._dogodek("predvajalnik", podatki)
+        if self._mpris:
+            self._mpris.javi_skok(cilj)
+
+    def _medijske_moznosti(self) -> dict:
+        """Podnapisi in zvocni posnetki domacega predvajalnika za ploscico v vrstici »Predvaja se«."""
+        servis = self._medijski_predvajalnik
+        if servis is None or servis.trenutna is None:
+            return {"podnapisi": [], "podnapis": "izklop", "zvoki": [], "zvok": -1}
+        podnapisi, toki = servis.podnapisi(), servis.zvocni_toki(_jezik(), self._mb("zvok_st"))
+        return {"podnapisi": [{"kljuc": m["kljuc"], "ime": self._ime_podnapisa(m)} for m in podnapisi["moznosti"]],
+                "podnapis": podnapisi["izbran"],
+                "zvoki": [{"kljuc": m["kljuc"], "ime": m["ime"]} for m in toki["moznosti"]], "zvok": toki["izbran"]}
+
+    def _yt_ukaz(self, ukaz: str, yt: dict, vrednost=None) -> bool:
         """Tipke pripomockov in sistema za skladbo v vgradnem predvajalniku YouTuba (glavna nit)."""
         if ukaz == "premor":
             return self._katalog_youtube_ukaz("pauseVideo" if yt["stanje"] == "predvaja" else "playVideo")
@@ -7728,15 +7784,30 @@ class SafeerOS(Gtk.Application):
             return self._katalog_youtube_ukaz("zapri")        # zapre pogled: yt_zaprt ustavi tudi vrsto strani
         if ukaz == "odpri" and self._medijska_plast is not None:
             return self._pokazi_medijsko_plast()        # klik na mini predvajalnik: video spet v oknu
+        if ukaz == "skok" and yt.get("trajanje"):
+            cilj = max(0.0, min(float(vrednost), float(yt["trajanje"])))
+            if self._katalog_youtube_ukaz("seekTo", cilj):
+                self._katalog.yt_skok(cilj)
+                self._po_skoku(cilj)
+                return True
         return False
 
     def _medijski_ukaz(self, ukaz: str, vrednost=None) -> bool:
+        naprej = False
+        if ukaz in ("skok", "premakni"):
+            if isinstance(vrednost, bool) or not isinstance(vrednost, (int, float)) or not math.isfinite(vrednost):
+                return False
+            if ukaz == "premakni":      # -10 s / +10 s glede na trenutni polozaj
+                ukaz, naprej = "skok", vrednost > 0
+                vrednost = max(0.0, float(self._medijski_podatki().get("pozicija") or 0) + vrednost)
         yt = self._yt_predvajanje()
         if yt is not None:          # katalog jo lahko hkrati konca (nit): podatke beremo enkrat
-            return self._yt_ukaz(ukaz, yt)
+            return self._yt_ukaz(ukaz, yt, vrednost)
         if self._sp_predvajanje() is not None:
+            if ukaz == "odpri":
+                return bool(self._odpri_razdelek("media"))      # Spotify nima svojega okna: pokaze ga Medijski center
             # Tipke pripomockov in sistema za Spotify: ukaz gre strani v Safeer DRM (do 5 s), zato v niti, ne na glavni.
-            sp_ukaz = {"premor": "premor", "naslednja": "naprej", "prejsnja": "nazaj", "ustavi": "ustavi"}.get(ukaz)
+            sp_ukaz = {"premor": "premor", "naslednja": "naprej", "prejsnja": "nazaj", "ustavi": "ustavi", "zapri": "ustavi"}.get(ukaz)
             racun = self._sp_racun()
             if sp_ukaz is None or racun is None:
                 return False
@@ -7745,9 +7816,9 @@ class SafeerOS(Gtk.Application):
         servis = self._medijski_predvajalnik
         if not servis:
             return False
-        if ukaz == "zapri":
+        if ukaz in ("zapri", "ustavi"):
             # X v spodnji vrstici (testni PC 25. 11. 2026): ustavi IN skrije okno Safeer Player - prej je ostalo odprto,
-            # prazno in crno z naslovom filma.
+            # prazno in crno z naslovom filma. Enako »Ustavi« na namizju in iz sistema (25. 12. 2026).
             self._ustavi_neposredni_medij()
             return True
         if ukaz in ("naslednja", "prejsnja") and self._katalog is not None and len(servis.vrsta) <= 1 and servis.trenutna \
@@ -7755,9 +7826,9 @@ class SafeerOS(Gtk.Application):
             # Skladba iz kataloga: vrsto (naslednja, premesaj, ponovi) vodi stran - tipka ali daljinec gre njej.
             self._dogodek("mediaVrstaUkaz", 1 if ukaz == "naslednja" else -1)
             return True
-        if ukaz in ("premor", "naslednja", "prejsnja", "ustavi", "predvajaj"):
+        if ukaz in ("premor", "naslednja", "prejsnja", "predvajaj"):
             self._shrani_medijski_napredek()
-            if ukaz in ("naslednja", "prejsnja", "ustavi", "predvajaj"):
+            if ukaz in ("naslednja", "prejsnja", "predvajaj"):
                 self._dogodek("medijskaKnjiznica", None)
         if ukaz == "premor":
             servis.premor()
@@ -7765,14 +7836,25 @@ class SafeerOS(Gtk.Application):
             return servis.naslednja()
         elif ukaz == "prejsnja":
             return servis.prejsnja()
-        elif ukaz == "ustavi":
-            servis.ustavi()
-            self._dogodek("medijskaKnjiznica", None)
+        elif ukaz == "nakljucno":
+            servis.nastavi_nakljucno(not servis.podatki()["nakljucno"])
+        elif ukaz == "ponovi":
+            servis.ponovi = not servis.ponovi
+            servis.sprememba()
+        elif ukaz == "podnapis":
+            return servis.izberi_podnapise(str(vrednost or ""))
+        elif ukaz == "zvok" and type(vrednost) is int:
+            return servis.izberi_zvok(vrednost)
+        elif ukaz == "cel_zaslon" and self._medijski_predvajalnik_okno:
+            self._medijski_predvajalnik_okno.present()
+            self._nastavi_cel_zaslon_okna(self._medijski_predvajalnik_okno, True)
         elif ukaz == "predvajaj" and type(vrednost) is int:
             return servis.predvajaj(vrednost)
-        elif ukaz == "skok" and isinstance(vrednost, (float, int)):
-            if not servis.skok(vrednost):
+        elif ukaz == "skok":
+            if not servis.skok(vrednost, naprej):
                 return False
+            trajanje = servis.trajanje()
+            self._po_skoku(min(float(vrednost), trajanje) if trajanje > 0 else float(vrednost))
             pot = self._pot_lokalnega_videa(servis.trenutna.uri) if servis.trenutna else ""
             if pot:
                 if vrednost < 15:
@@ -8529,16 +8611,20 @@ class SafeerOS(Gtk.Application):
                 pass
         return False
 
-    def _katalog_youtube_ukaz(self, ukaz: str) -> bool:
+    def _katalog_youtube_ukaz(self, ukaz: str, vrednost: Optional[float] = None) -> bool:
         if not getattr(self, "_medijski_skladba", False) or self._medijski_pogled is None:
             return False
         if ukaz == "zapri":
             self._pocisti_medijski_pogled()
             return True
-        if ukaz not in ("playVideo", "pauseVideo"):
+        if ukaz not in ("playVideo", "pauseVideo") and not (ukaz == "seekTo" and vrednost is not None):
             return False
-        self._medijski_pogled.evaluate_javascript("window.safeerUkaz && window.safeerUkaz(%s)" % json.dumps(ukaz),
+        odlozen = self._katalog is not None and self._katalog.yt_odlozi(ukaz)
+        self._medijski_pogled.evaluate_javascript("window.safeerUkaz && window.safeerUkaz(%s, %s)" % (json.dumps(ukaz),
+                                                                                                     json.dumps(vrednost)),
                                                   -1, None, None, None, None)
+        if odlozen:
+            self._yt_spremenjeno()
         return True
 
     def _na_stanje_skladbe(self, _upravitelj, rezultat) -> None:

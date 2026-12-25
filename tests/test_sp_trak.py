@@ -8,7 +8,7 @@ from tests.test_medijski_center_videz import _beri, _funkcija, _node
 
 FUNKCIJE = ("skladbaKataloga", "zapriVrstoPlosco", "uskladiTrak", "spTrenutna", "spNaTraku", "drugVirIgra",
             "spUskladiTrak", "narisiSpTrak", "spZacni", "spUkazTraka", "spUstaviTrak", "spOpusti", "spOdDomacega",
-            "spZanka", "casMedija")
+            "spZanka", "casMedija", "narisiPolozajTraku")
 
 OKOLJE = """
 var el = {};
@@ -30,6 +30,7 @@ function t(k, o) { return o && o.ime ? k + ":" + o.ime : k; }
 function svg(x) { return x; }
 function nastaviSliko(img, url) { img.src = url; }
 function zapriIzhode() { return false; }
+function zapriMoznosti() { return false; }
 function narisiGlasnostTraku() {}
 function spNapaka(k) { obvestila.push("napaka:" + k); }
 function narisiTrak() { if (!uskladiTrak()) return; if (spNaTraku()) narisiSpTrak(); }

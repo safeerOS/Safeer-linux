@@ -57,7 +57,7 @@ class Vmesnik(unittest.TestCase):
     def test_vodnik_samo_v_glavnem_oknu(self):
         """Okno razdelka in Safeer Player koncata prej (return), vodnik se odpre samo v glavnem oknu."""
         js = beri("assets", "os", "os.js")
-        i_pred = js.index("if (PREDVAJALNIK) return;     // stanje, odprta okna")
+        i_pred = js.index("return;     // odprta okna, nedavne")
         i_razdelek = js.index("if (RAZDELEK) {", js.index('klic("zacetek").then'))
         i_vodnik = js.index("if (z.vodnik) odpriVodnik(); else if (z.vrnitev) odpriVrnitev();")
         self.assertLess(i_razdelek, i_vodnik)

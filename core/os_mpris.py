@@ -157,17 +157,21 @@ class Mpris:
                 self._ukaz("naslednja")
             elif metoda == "Previous" and igra(p):
                 self._ukaz("prejsnja")
-            elif metoda in ("Seek", "SetPosition") and igra(p):
-                argi = parametri.unpack()
-                cilj = float(p.get("pozicija") or 0) + argi[0] / MIKRO if metoda == "Seek" else argi[1] / MIKRO
-                if self._ukaz("skok", max(0.0, cilj)):
-                    self._vodilo.emit_signal(None, POT, V_PREDVAJALNIK, "Seeked",
-                                             self._GLib.Variant("(x)", (int(max(0.0, cilj) * MIKRO),)))
+            elif metoda == "Seek" and igra(p):          # uspeli premik javi klicatelj z javi_skok (kot gumbi v oknu)
+                self._ukaz("premakni", parametri.unpack()[0] / MIKRO)
+            elif metoda == "SetPosition" and igra(p):
+                self._ukaz("skok", max(0.0, parametri.unpack()[1] / MIKRO))
         except Exception as e:  # noqa: BLE001
             print("[SafeerOS] MPRIS", metoda, e, flush=True)
         klic.return_value(None)
 
     # ------------------------------------------------------------------ spremembe
+    def javi_skok(self, sekunde: float) -> None:
+        """Seeked: polozaja sistem ne dobi med spremembami, zato bi applet po premiku kazal star cas."""
+        if self._lastnik is not None:
+            self._vodilo.emit_signal(None, POT, V_PREDVAJALNIK, "Seeked",
+                                     self._GLib.Variant("(x)", (int(max(0.0, sekunde) * MIKRO),)))
+
     def osvezi(self) -> None:
         """Poklici ob vsaki spremembi predvajalnika: prevzame ali spusti ime in sporoci spremenjene lastnosti."""
         p = self._podatki() or {}

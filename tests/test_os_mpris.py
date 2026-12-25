@@ -120,7 +120,7 @@ class TestNaVodilu(unittest.TestCase):
         self.assertIn("'Position': <int64 10000000>", izid["vse"])
         self.assertIn("Safeer OS", izid["identiteta"])
         self.assertIn("'Paused'", izid["po_premoru"])
-        self.assertEqual(izid["ukazi"], [["premor", None], ["skok", 15.0], ["naslednja", None], ["ustavi", None]])
+        self.assertEqual(izid["ukazi"], [["premor", None], ["premakni", 5.0], ["naslednja", None], ["ustavi", None]])
         self.assertIn("false", izid["po_ustavitvi"], "ustavljen predvajalnik se mora umakniti z vodila")
 
 

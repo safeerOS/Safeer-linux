@@ -225,9 +225,20 @@ _PLAST = {
     "it": {"nazaj_medijski_center": "Centro multimediale", "nazaj_medijski_center_namig": "Torna al centro multimediale (Esc): la riproduzione continua",
            "celozaslonsko_f11": "Schermo intero (F11)"},
 }
+# Upravljanje v oknu Safeer Player z istim naborom kot vrstica »Predvaja se« (25. 12. 2026).
+_UPRAVLJANJE = {
+    "sl": {"nazaj_10": "10 sekund nazaj", "naprej_10": "10 sekund naprej", "ustavi": "Ustavi", "predvajaj": "Predvajaj", "glasnost": "Glasnost"},
+    "en": {"nazaj_10": "Back 10 seconds", "naprej_10": "Forward 10 seconds", "ustavi": "Stop", "predvajaj": "Play", "glasnost": "Volume"},
+    "de": {"nazaj_10": "10 Sekunden zurück", "naprej_10": "10 Sekunden vor", "ustavi": "Stoppen", "predvajaj": "Abspielen", "glasnost": "Lautstärke"},
+    "es": {"nazaj_10": "Retroceder 10 segundos", "naprej_10": "Avanzar 10 segundos", "ustavi": "Detener", "predvajaj": "Reproducir", "glasnost": "Volumen"},
+    "fr": {"nazaj_10": "Reculer de 10 secondes", "naprej_10": "Avancer de 10 secondes", "ustavi": "Arrêter", "predvajaj": "Lire", "glasnost": "Volume"},
+    "it": {"nazaj_10": "Indietro di 10 secondi", "naprej_10": "Avanti di 10 secondi", "ustavi": "Ferma", "predvajaj": "Riproduci", "glasnost": "Volume"},
+}
 for _jezik, _besedila in _OKNA.items():
     BESEDILA[_jezik].update(_besedila)
 for _jezik, _besedila in _PLAST.items():
+    BESEDILA[_jezik].update(_besedila)
+for _jezik, _besedila in _UPRAVLJANJE.items():
     BESEDILA[_jezik].update(_besedila)
 
 

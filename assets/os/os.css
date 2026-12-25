@@ -1355,13 +1355,20 @@ body.v-mediji #ozadje::after, body.predvajalnik #ozadje::after { background: var
 .media-izhod-zamik { display: flex; flex-direction: column; gap: 4px; padding: 4px 12px 8px 46px; font-size: 13px; }
 .media-izhod-zamik input { width: 100%; accent-color: var(--poudarek, currentColor); }
 .media-izhod-zamik small { color: var(--medlo); font-size: 11px; }
+.media-izhodi + h3 { margin-top: 16px; }
+/* Vsi gumbi ostanejo na zaslonu: najprej se umakne drsnik glasnosti (gumb za utisanje ostane), nato razmiki. */
+@media (max-width: 1360px) {
+  #mediaBarGlasnostDrsnik { display: none; }
+  .media-player-bar { gap: 10px; }
+  .media-player-komande { gap: 2px; }
+}
 @media (max-width: 1000px) {
   .media-player-bar { grid-template-columns: 48px minmax(0, 1fr) auto auto; gap: 10px; margin: 0 12px 10px; }
   .media-player-art { width: 48px; height: 48px; }
-  #mediaBarGlasnostDrsnik { display: none; }
+  .media-player-desno { gap: 0; }
 }
 @media (max-width: 700px) {
-  .media-player-polozaj, #mediaPremesaj, #mediaPonovi, #mediaBarGlasnost { display: none !important; }
+  .media-player-polozaj, #mediaPremesaj, #mediaPonovi, #mediaNazaj10, #mediaNaprej10, #mediaBarGlasnost { display: none !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .media-vrsta-plosca:not([hidden]) { animation: pojav .14s ease-out; }

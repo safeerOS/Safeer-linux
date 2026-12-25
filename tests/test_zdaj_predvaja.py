@@ -41,7 +41,8 @@ class PodatkiKataloga(unittest.TestCase):
         k.izvedi("mediaPredvajaj", ["seznam:a"])
         p = k.yt_podatki()
         self.assertEqual(p, {"stanje": "predvaja", "naslov": "Pesem", "izvajalec": "Pevka",
-                             "slika": "https://i.ytimg.com/vi/59o4m222aVw/hqdefault.jpg", "izvor": "YouTube", "vrsta": "medij"})
+                             "slika": "https://i.ytimg.com/vi/59o4m222aVw/hqdefault.jpg", "izvor": "YouTube", "vrsta": "medij",
+                             "pozicija": 0, "trajanje": 0})
         k.yt_sporocilo(json.dumps({"v": "59o4m222aVw", "stanje": 1}))
         self.assertEqual(k.yt_podatki()["stanje"], "predvaja")
         k.yt_sporocilo(json.dumps({"v": "59o4m222aVw", "stanje": 2}))
@@ -109,7 +110,7 @@ class StanjeZaNamizje(_Lupina):
                       "trajanje", "napaka"):
             self.assertIn(kljuc, p)
         self.assertEqual((p["stanje"], p["naslov"], p["izvor"], p["izvajalec"]), ("predvaja", "Pesem", "YouTube", "Pevka"))
-        self.assertEqual(p["trajanje"], 0)          # drsnik polozaja se skrije (vgradni predvajalnik ga ne javlja)
+        self.assertEqual(p["trajanje"], 0)          # dolzina se ni znana: drsnik polozaja se skrije
         self.assertTrue(p["vrstaStrani"])           # naslednja/prejsnja ostaneta na voljo
         self._igra_yt(2)
         self.assertEqual(self.l._medijski_podatki()["stanje"], "premor")

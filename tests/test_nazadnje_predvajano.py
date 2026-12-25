@@ -185,7 +185,7 @@ class MostKataloga(unittest.TestCase):
         self.assertTrue(K.je_naslov_vgradnje(yt[-1]))
         self.k.izvedi("mediaPredvajaj", [r["vnosi"][0]["id"]])
         self.assertNotIn("start=", yt[-1])                               # samo enkrat
-        self.assertIn('javi({ stanje: s, cas: c })', K.SKRIPT_SKLADBE)
+        self.assertIn('javi({ stanje: s, cas: c, trajanje: dolzina() })', K.SKRIPT_SKLADBE)
 
     def test_izbrisan_seznam_izgine_brez_napake(self):
         self.k.izvedi("mediaNazadnje", ["zapomni", self.izvor, 0, self._vnosi("Rock 1")[0], 3])

@@ -425,7 +425,7 @@ RELE_SKLADBE = """
 """
 
 #: Skript v lahkem medijskem pogledu: stanje predvajalnika (1 igra, 2 premor, 0 konec) in napako javi Safeer OS (prek
-#: RELE_SKLADBE), da ta ob koncu skladbe zacne naslednjo; od Safeer OS sprejme samo »predvajaj« in »premor«.
+#: RELE_SKLADBE), da ta ob koncu skladbe zacne naslednjo; od Safeer OS sprejme samo »predvajaj«, »premor« in premik.
 SKRIPT_SKLADBE = """
 (function () {
   if (window.__safeerSkladba) return; window.__safeerSkladba = true;
@@ -448,12 +448,18 @@ SKRIPT_SKLADBE = """
     var v = document.querySelector("video");
     return !!(v && v.duration === Infinity);
   }
-  // Mesto v posnetku (sekunde) za »Nadaljuj« na Domov; javi se najvec na 5 s.
+  // Mesto v posnetku (sekunde) za »Nadaljuj« na Domov; in dolzina za drsnik mini predvajalnika; javi se ob spremembi za sekundo.
   function cas() {
     var p = predvajalnik();
     try { if (p && typeof p.getCurrentTime === "function") return Math.floor(p.getCurrentTime() || 0); } catch (e) {}
     var v = document.querySelector("video");
     return v ? Math.floor(v.currentTime || 0) : 0;
+  }
+  function dolzina() {
+    var p = predvajalnik();
+    try { if (p && typeof p.getDuration === "function") return Math.floor(p.getDuration() || 0); } catch (e) {}
+    var v = document.querySelector("video");
+    return v && isFinite(v.duration) ? Math.floor(v.duration || 0) : 0;
   }
   // Nadomestna pot (stran posnetka): na zaslonu samo predvajalnik cez cel pogled, kot pri vgradnji; ce YouTube sam
   // preide na drug posnetek (samodejno predvajanje), se to steje kot konec skladbe - naslednjo izbere Safeer.
@@ -488,15 +494,23 @@ SKRIPT_SKLADBE = """
     var s = stanje(), z = s === 1 && vZivo();
     if (s === 1) napakaVidea = 0;
     if ((s === 0 || s === 1 || s === 2) && (s !== zadnje || z !== zadnjeZivo)) { zadnje = s; zadnjeZivo = z; javi({ stanje: s, zivo: z }); }
-    if (s === 1 && !z) { var c = cas(); if (Math.abs(c - zadnjiCas) >= 5) { zadnjiCas = c; javi({ stanje: s, cas: c }); } }
+    if ((s === 1 && !z) || s === 2) { var c = cas(); if (c !== zadnjiCas) { zadnjiCas = c; javi({ stanje: s, cas: c, trajanje: dolzina() }); } }
     var e = document.querySelector(".ytp-error");
     if (e && e.offsetParent !== null) { javiNapako("vgradnja"); return; }
     // Posnetek se ne da dekodirati in predvajalnik si v nekaj sekundah ni opomogel.
     if (napakaVidea && zadnje !== 1 && Date.now() - napakaVidea > 6000) javiNapako("dekodiranje");
   }, 400);
-  window.safeerUkaz = function (f) {
-    if (f !== "playVideo" && f !== "pauseVideo") return;
+  window.safeerUkaz = function (f, s) {
     var p = predvajalnik();
+    if (f === "seekTo") {
+      if (typeof s !== "number" || !isFinite(s) || s < 0) return;
+      try {
+        if (p && typeof p.seekTo === "function") { p.seekTo(s, true); return; }
+        var v1 = document.querySelector("video"); if (v1) v1.currentTime = s;
+      } catch (e) {}
+      return;
+    }
+    if (f !== "playVideo" && f !== "pauseVideo") return;
     try {
       if (p && typeof p[f] === "function") { p[f](); return; }
       var v = document.querySelector("video");
@@ -505,6 +519,13 @@ SKRIPT_SKLADBE = """
   };
 })();
 """
+
+
+def _sekunde(vrednost: Any) -> Optional[int]:
+    """Cas s tuje strani: cele sekunde ali None (niz, NaN, neskoncno, negativno)."""
+    if isinstance(vrednost, bool) or not isinstance(vrednost, (int, float)) or not 0 <= vrednost < 10_000_000:
+        return None
+    return int(vrednost)
 
 
 class Katalog:
@@ -1668,8 +1689,10 @@ class Katalog:
                                            "zamenjaj": koda.startswith("vgradnja") or koda in ("yt100", "yt101", "yt150")})
             return
         stanje = d.get("stanje")
-        if isinstance(d.get("cas"), (int, float)) and not isinstance(d.get("cas"), bool):
-            self.nazadnje.pozicija(str(yt.get("id") or ""), max(0, int(d["cas"])))     # »Nadaljuj« seznama na Domov
+        cas, trajanje = _sekunde(d.get("cas")), _sekunde(d.get("trajanje"))
+        if cas is not None:
+            yt["pozicija"], yt["trajanje"] = cas, trajanje or 0
+            self.nazadnje.pozicija(str(yt.get("id") or ""), cas)     # »Nadaljuj« seznama na Domov
         zivo = d.get("zivo") is True and not yt.get("zivo")
         if stanje == 1 and (not yt["igra"] or zivo):
             if not yt["igra"] and not yt["ze_igral"] and yt.get("kljuc"):
@@ -1677,6 +1700,10 @@ class Katalog:
                 self.police.stej(yt["kljuc"])
             yt["igra"] = True
             yt["zivo"] = yt.get("zivo") or d.get("zivo") is True
+            if yt.pop("caka", "") == "pauseVideo":
+                # Premor, pritisnjen med nalaganjem: predvajalnik je zdaj pripravljen, ukaz se izvede.
+                self._youtube_ukaz("pauseVideo")
+                return
             # zivo: posnetek je prenos v zivo (stran ga v vrsti oznaci in ga samodejni prehod preskoci)
             self.dogodek("mediaYt", dict({"id": yt["id"], "igra": True}, **({"zivo": True} if yt["zivo"] else {})))
         elif stanje == 2 and yt["igra"]:
@@ -1692,8 +1719,26 @@ class Katalog:
         yt = self._yt
         if yt is None:
             return None
-        return {"stanje": "predvaja" if yt["igra"] or not yt["ze_igral"] else "premor", "naslov": yt.get("naslov") or "",
-                "izvajalec": yt.get("izvajalec") or "", "slika": yt.get("slika") or "", "izvor": "YouTube", "vrsta": "medij"}
+        predvaja = yt["igra"] or (not yt["ze_igral"] and yt.get("caka") != "pauseVideo")
+        return {"stanje": "predvaja" if predvaja else "premor", "naslov": yt.get("naslov") or "",
+                "izvajalec": yt.get("izvajalec") or "", "slika": yt.get("slika") or "", "izvor": "YouTube", "vrsta": "medij",
+                "pozicija": yt.get("pozicija") or 0, "trajanje": 0 if yt.get("zivo") else yt.get("trajanje") or 0}
+
+    def yt_odlozi(self, ukaz: str) -> bool:
+        """Premor ali nadaljevanje, preden skladba prvic zaigra (stran se se nalaga in ukaza ne bi sprejela): zadnji
+        ukaz pocaka na pripravljen predvajalnik. False: ze igra, ukaz gre naravnost."""
+        yt = self._yt
+        if yt is None or yt["igra"] or yt["ze_igral"] or ukaz not in ("playVideo", "pauseVideo"):
+            return False
+        yt["caka"] = ukaz
+        self.dogodek("mediaYt", {"id": yt["id"], "igra": ukaz == "playVideo"})
+        return True
+
+    def yt_skok(self, sekunde: float) -> None:
+        """Safeer OS je posnetek premaknil: polozaj velja takoj (v premoru ga skript javi sele cez hip)."""
+        yt = self._yt
+        if yt is not None:
+            yt["pozicija"] = sekunde
 
     def yt_zaprt(self) -> None:
         """Uporabnik je zaprl okno s skladbo: vrsta se ustavi."""
