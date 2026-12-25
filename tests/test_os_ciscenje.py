@@ -1,4 +1,5 @@
 """Ciscenje: samo znani predpomnilniki, programi ki tecejo ostanejo, od podvojenih vedno ostane en izvod."""
+import contextlib
 import os
 import shutil
 import sys
@@ -326,11 +327,18 @@ class Predpomnilniki(Osnova):
         # Priklopne tocke se niti ne dotaknemo: mrtev omrezni disk bi obvisel.
         for rel in (".cache/pip/vez", ".cache/uv/archive-v0/paket/vez"):
             self.pisi(rel + "/a", mb=2)
-            vez, pravi = os.path.join(self.dom, rel), os.path.isdir
-            with mock.patch.object(c, "_priklopi", lambda: {"/", vez}), \
-                    mock.patch.object(c.os.path, "isdir", side_effect=pravi) as isdir:
+            vez, klici = os.path.join(self.dom, rel), []
+
+            def belezi(pravi):
+                return lambda pot=".", *a, **k: (klici.append(pot), pravi(pot, *a, **k))[1]
+            with contextlib.ExitStack() as s:
+                s.enter_context(mock.patch.object(c, "_priklopi", lambda: {"/", vez}))
+                for modul, ime in ((c.os.path, "isdir"), (c.os, "scandir"), (c.os, "listdir"), (c.os, "stat"),
+                                   (c.os, "lstat"), (c.os, "access")):
+                    s.enter_context(mock.patch.object(modul, ime, belezi(getattr(modul, ime))))
                 self.assertEqual(c.pregled(self.dom, procesi=lambda: set())["zaprto"], [])
-            self.assertNotIn(mock.call(vez), isdir.call_args_list)
+            self.assertIn(os.path.dirname(vez), klici)
+            self.assertEqual([p for p in klici if str(p).startswith(vez)], [])
 
     def test_izid_pove_ali_je_kaj_ostalo(self):
         a = self.pisi(".cache/pip/a", mb=2)

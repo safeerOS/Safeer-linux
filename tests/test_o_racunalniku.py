@@ -344,6 +344,7 @@ class MostInBesedila(unittest.TestCase):
         self.assertGreater(len(kljuci), 15)
         for k in sorted(kljuci):
             self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)
+        self.assertEqual(len(re.findall(r"^    cisSproscenoDelno: .*\{velikost\}.*\{ostanek\}", js, re.M)), 6)
 
     def test_potrditev_ciscenja_navede_imena_programov(self):
         import safeer_os as so
@@ -486,7 +487,7 @@ class ORacunalnikuQml(tq.NamizjeQml):
         self.odgovori["ciscenjePodvojene"] = {
             "ok": True, "popolno": True, "preklicano": False, "odvec": 5e6,
             "skupine": [{"velikost": 5e6, "poti": [self.DOM + "/Dokumenti/a.iso", self.DOM + "/Prenosi/a.iso"]}]}
-        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4.4e8, "preskoceno": [], "ostalo": True}
+        self.odgovori["ciscenjePocisti"] = {"ok": True, "sproscenih": 4e8, "preskoceno": [], "ostalo": True}
         self.odgovori["izprazniSmeti"] = {"ok": True, "potrjeno": True, "izbrisano": 3, "ostalo": 2, "ostaloBajtov": 1e9}
         self.odgovori["ciscenjePodvojeneSmeti"] = {"ok": True, "idji": ["1"], "narejeno": [self.DOM + "/Prenosi/a.iso"], "preskoceno": []}
         self._namizje()
@@ -513,7 +514,7 @@ class ORacunalnikuQml(tq.NamizjeQml):
         self._obj("cisPocisti").klik.emit()
         self.assertTrue(self._klicano("ciscenjePocisti", [["firefox"]]))
         obvestilo = lambda: self._obj("napisObvestila").property("text")  # noqa: E731
-        self.assertTrue(self._pocakaj(lambda: "Sproščeno: 420 MB. Del je ostal" in obvestilo()), obvestilo())
+        self.assertTrue(self._pocakaj(lambda: "Sproščeno: 381 MB. Del je ostal (38 MB), ker" in obvestilo()), obvestilo())
         self.assertTrue(self._obj("cisZaprto").property("visible"))
         self.assertIn("npm", self._obj("cisZaprto").property("text"))
         self._obj("cisIzprazni").klik.emit()

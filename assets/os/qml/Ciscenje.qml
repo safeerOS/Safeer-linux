@@ -25,9 +25,12 @@ ColumnLayout {
     function pocisti() {
         var oznake = Object.keys(izbrane)
         if (!oznake.length) return
+        var obljuba = cis.p.skupine.reduce(function (v, s) { return v + (izbrane[s.id] ? s.velikost : 0) }, 0)
         koren.klic("ciscenjePocisti", [oznake], function (r) {
             if (!r || r.potrjeno === false) return
-            koren.obvesti(koren.t(r.ostalo ? "cisSproscenoDelno" : "cisSprosceno", { velikost: koren.velikost(r.sproscenih) || "0 B" }))
+            koren.obvesti(koren.t(r.ostalo ? "cisSproscenoDelno" : "cisSprosceno", {
+                velikost: koren.velikost(r.sproscenih) || "0 B",
+                ostanek: obljuba > r.sproscenih ? " (" + koren.velikost(obljuba - r.sproscenih) + ")" : "" }))
             cis.preglej()
         }, function () { koren.obvesti(koren.t("niUspelo")) })
     }
