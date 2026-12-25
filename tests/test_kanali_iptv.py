@@ -593,6 +593,58 @@ class Katalog(unittest.TestCase):
         self.assertEqual(self.naslovi("vse", "kanal"), ["Kanal A"])
         self.assertEqual([x["naslov"] for x in self.mc.isci_v_predpomnilniku("kanal")], ["Kanal A"])
 
+    def test_kanal_iz_lupe_se_da_predvajati(self):
+        """Zivo 25. 12. 2026: kanal s seznama je prisel v lupo brez id - klik nanj ni mogel nicesar predvajati."""
+        ident = self.mc.isci_v_predpomnilniku("kanal")[0].get("id")
+        self.assertTrue(ident)
+        self.mc.catalog = lambda *a, **k: self.fail("klik na zadetek lupe ne sme iskati po katalogu")
+        self.assertEqual(self.mc.resolve(ident)["url"], "http://tok.primer.test/kanala.m3u8")
+        self.assertEqual(self.mc.isci_v_predpomnilniku("kanal")[0]["id"], ident)       # stalen: lupa se uci po id-ju
+        self.mc._dynamic_items.clear()                                                  # ponovni zagon, klik s police
+        self.assertEqual(self.mc.resolve(ident)["url"], "http://tok.primer.test/kanala.m3u8")
+        self.assertIsNone(self.mc.resolve("lupa:ni-ga-vec"))
+
+    def _viri(self, *vnosi):
+        self.mc._vnosi_virov = lambda *a, **k: [dict({"vrsta": "tv-v-zivo"}, **v) for v in vnosi]
+
+    def _odpri(self, iskano):
+        return {x["naslov"]: self.mc.resolve(x["id"])["url"] for x in self.mc.isci_v_predpomnilniku(iskano) if x.get("id")}
+
+    def test_vsak_zadetek_lupe_odpre_svoj_tok(self):
+        """Id iz imena je bil isti za »Kanal A« in »Kanal A HD« ter za razlicni imeni v cirilici."""
+        toki = {"Kanal A": "http://a.primer.test/1", "Kanal A HD": "http://a.primer.test/2",
+                "Первый канал": "http://a.primer.test/3", "Россия канал": "http://a.primer.test/4"}
+        self._viri(*({"naslov": n, "url": u} for n, u in toki.items()))
+        self.assertEqual({**self._odpri("kanal"), **self._odpri("канал")}, toki)
+
+    def test_lupa_odpre_vnos_ki_se_ujema(self):
+        self._viri({"naslov": "Intro", "vrsta": "glasba", "izvajalec": "Ana", "url": "http://a.primer.test/ana.mp3"},
+                   {"naslov": "Intro", "vrsta": "glasba", "izvajalec": "Bor", "url": "http://a.primer.test/bor.mp3"})
+        self.assertEqual(self._odpri("bor"), {"Intro": "http://a.primer.test/bor.mp3"})
+
+    def test_epizode_iz_vira_so_v_lupi_ena_serija(self):
+        self._viri(*({"naslov": "Serija S01E0%d" % i, "vrsta": "serija", "url": "http://a.primer.test/%d.mp4" % i}
+                     for i in (1, 2, 3)))
+        self.assertEqual([(x["naslov"], bool(x.get("id"))) for x in self.mc.isci_v_predpomnilniku("serija")], [("Serija", True)])
+
+    def test_kartica_lupe_ne_zasede_kartice_kataloga(self):
+        self._viri({"naslov": "Kanal X", "url": "http://a.primer.test/1.m3u8", "opis": "neo"},
+                   {"naslov": "Kanal X", "url": "http://a.primer.test/2.m3u8"})
+        self.assertEqual(self._odpri("neo"), {"Kanal X": "http://a.primer.test/1.m3u8"})
+        kartica = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]
+        self.assertEqual(self.mc._dynamic_items[kartica["id"]]["stevilo_razlicic"], 2)
+
+    def test_isti_tok_iz_pogleda_in_vira_je_v_lupi_enkrat(self):
+        self.mc._nalozi_predpomnilnik()["katalog"]["p"] = {"rezultat": {"vnosi": [
+            {"id": "abc", "naslov": "Kanal X", "vrsta": "tv-v-zivo", "url": "http://a.primer.test/1.m3u8",
+             "razlicice": [{"url": "http://a.primer.test/2.m3u8"}]}]}}
+        self._viri({"naslov": "Kanal X", "url": "http://a.primer.test/1.m3u8"},
+                   {"naslov": "Kanal X", "url": "http://a.primer.test/2.m3u8"})
+        self.assertEqual([x.get("id") for x in self.mc.isci_v_predpomnilniku("kanal")], ["abc"])
+        self.assertEqual(self.mc.resolve("abc")["url"], "http://a.primer.test/1.m3u8")  # pogled po zagonu se ni bil odprt
+        self._viri({"naslov": "Kanal X", "url": "http://drug.primer.test/9.m3u8"})      # isto ime, drug tok: oba
+        self.assertEqual(len(self.mc.isci_v_predpomnilniku("kanal")), 2)
+
     def test_izbira_drzave_v_virih(self):
         self.mc.nastavi_tv_izbiro(["SI", "HU"], ["en"])
         self.assertEqual(self.naslovi("tv-v-zivo"), ["H2 HD", "Kanal A", "Sosednji kanal (Hungary)"])

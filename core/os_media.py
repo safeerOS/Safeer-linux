@@ -2202,14 +2202,29 @@ class MediaCenter:
                 continue                          # noben vir ga ne predvaja (kot brez_nerazpolozljivih)
             if self.kanal_skrit(item):
                 continue                          # kanal IPTV, ki ne oddaja (tudi iz shranjenih pogledov)
-            kljuc = str(item.get("id") or (item.get("naslov"), item.get("vrsta")))
+            url = str(item.get("url") or "")
+            kljuc = str(item.get("id") or "")
+            if not kljuc:
+                # Vnos vira nima id-ja. Id iz naslova toka (zgoscen: naslov lahko nosi prijavo), ne iz imena: »Kanal A« in
+                # »Kanal A HD« imata v katalogu isti id. resolve() ga po ponovnem zagonu znova najde v virih.
+                # shortcut: samo ta tok, brez rezervnih razlicic; zdruzi po vzorcu kataloga, ce bo mrtev tok v lupi motil.
+                if not url or url in videni:
+                    continue
+                item = self._zadetek_vira(item)
+                kljuc = str((item.get("naslov"), item.get("vrsta")))       # po pretvorbi: epizode so ena serija
             if kljuc in videni:
                 continue
-            videni.add(kljuc)
+            videni.update([kljuc, url], (str(v.get("url") or "") for v in item.get("razlicice") or [] if isinstance(v, dict)))
+            # Klik takoj po ponovnem zagonu: pogled se ni bil odprt, catalog() v resolve() pa vrne samo prvo stran.
+            self._dynamic_items.setdefault(item["id"], item)
             zadetki.append({k: item.get(k) for k in ("id", "naslov", "izvajalec", "opis", "vrsta", "slika") if item.get(k) is not None})
             if len(zadetki) >= max(1, min(int(meja or 8), 20)):
                 break
         return zadetki
+
+    @staticmethod
+    def _zadetek_vira(item: dict) -> dict:
+        return dict(_series_catalog_card(item), id="lupa:" + hashlib.sha256(str(item.get("url") or "").encode()).hexdigest()[:20])
 
     @staticmethod
     def _default_roots() -> list[Path]:
@@ -6796,7 +6811,15 @@ class MediaCenter:
             return self._razresi_twitch(item)
         if str(item_id or "").startswith("spotify:"):
             return self._dynamic_items.get(item_id)      # skladba racuna Spotify (sp_seznam)
-        item = self._dynamic_items.get(item_id) or next((item for item in self.catalog()["vnosi"] if item.get("id") == item_id), None)
+        if str(item_id or "").startswith("lupa:") and item_id not in self._dynamic_items:
+            with self._lock:                             # po ponovnem zagonu (polica, Nadaljuj): vnos je se v viru
+                data = self._load()
+            viri = self.brez_zasebnih(self._vnosi_virov(data, "vse", preveri=False))
+            item = next((v for v in map(self._zadetek_vira, viri) if v["id"] == item_id), None)
+            if item:
+                self._dynamic_items[item_id] = item
+        else:
+            item = self._dynamic_items.get(item_id) or next((item for item in self.catalog()["vnosi"] if item.get("id") == item_id), None)
         if not item:
             return None
         # Vnos s police ali samodejnega seznama nosi naslov streznika brez prijave (shranjen je bil tako): prijava zdaj.
