@@ -1489,7 +1489,7 @@ def posreduj_tok(obravnava, streznik: "StreznikDatotek", skrivnost: str, samo_gl
     if cilj.startswith("file://"):
         # Film je na tem racunalniku ze v celoti (npr. prenesen v Safeer OS): postrezemo ga z diska.
         pot = cilj[len("file://"):]
-        if not os.path.isfile(pot):
+        if not os.path.isfile(pot) or not streznik.ista_datoteka(skrivnost, pot):
             _napaka_http(obravnava, 404, "datoteke ni")
             return
         _poslji_datoteko(obravnava, pot, samo_glava, se_velja=se_velja)
@@ -1753,6 +1753,7 @@ class StreznikDatotek:
         #: zmoznost, ki jo tok zahteva pri vsaki zahtevi, ali None).
         self._tokovi: Dict[str, Tuple[str, Optional[str]]] = {}
         self._tokovi_torrentov: Dict[str, int] = {}
+        self._datoteke_tokov: Dict[str, tuple] = {}
         self._nit: Optional[threading.Thread] = None
         self._kljucavnica = threading.Lock()
         #: Kje streznik poslusa: vsi vmesniki (naprave v domacem omrezju), preizkusi samo zanka.
@@ -1937,15 +1938,32 @@ class StreznikDatotek:
             for k in [k for k in self._tokovi if self._tokovi_torrentov.get(k) == tid]:
                 del self._tokovi[k]
 
+    @staticmethod
+    def _istovetnost(pot: str) -> Optional[tuple]:
+        try:
+            st = os.stat(pot)
+        except OSError:
+            return None
+        return st.st_size, st.st_mtime_ns           # ne inoda: na FAT in exFAT se med predvajanjem lahko spremeni
+
+    def ista_datoteka(self, skrivnost: str, pot: str) -> bool:
+        """Film, narocen z zmoznostjo, je lahko medtem izbrisan: druge datoteke na isti poti naprava ne dobi."""
+        with self._kljucavnica:
+            ob_objavi = self._datoteke_tokov.get(skrivnost)
+        return ob_objavi is None or ob_objavi == self._istovetnost(pot)
+
     def dodaj_datoteko_toka(self, pot: str, zmoznost: Optional[str] = None) -> str:
         """Ze preneseno datoteko (samo pot, ki jo poda racunalnik sam) objavi kot tok `/m/<skrivnost>/<ime>`.
         Brez `zmoznost` jo je dal ta racunalnik sam (pretvorba, shramba): dovolj je zeton."""
         pot = os.path.realpath(pot)
         if not os.path.isfile(pot):
             raise ValueError("ni datoteke")
-        skrivnost = secrets.token_urlsafe(18)
+        skrivnost, istovetnost = secrets.token_urlsafe(18), self._istovetnost(pot)
         with self._kljucavnica:
             self._tokovi[skrivnost] = ("file://" + pot, zmoznost)
+            self._datoteke_tokov = {k: v for k, v in self._datoteke_tokov.items() if k in self._tokovi}
+            if zmoznost:
+                self._datoteke_tokov[skrivnost] = istovetnost
             while len(self._tokovi) > NAJVEC_TOKOV:
                 self._tokovi.pop(next(iter(self._tokovi)))
         return "/m/%s/%s" % (skrivnost, urllib.parse.quote(os.path.basename(pot)))

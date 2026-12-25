@@ -794,6 +794,7 @@ def razveljavi(zapis) -> dict:
             if r.get("ok"):
                 narejeno += 1
             else:
+                narejeno += r.get("napaka") == "delno"      # kot pri premiku: kopija je na mestu, ostanek pa v Smeteh
                 napake.append({"pot": str(id_), "napaka": r.get("napaka") or "napaka"})
     elif vrsta in ("premik", "preimenovanje"):
         for nazaj, zdaj in pari:

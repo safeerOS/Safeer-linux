@@ -231,6 +231,24 @@ class PrenosiNaprav(_Mapa):
                 mock.patch.object(link_datoteke, "prosti_pomnilnik", return_value=-1):
             self.assertEqual(link_datoteke.prosta_zmogljivost(self.mapa, 1, procesor=False), "ni_prostora")
 
+    def test_naslov_filma_ne_pokaze_poznejse_datoteke_z_istim_imenom(self):
+        """Film je bil izbrisan (rocno ali s samodejnim ciscenjem), na isti poti je zdaj druga datoteka."""
+        import threading
+        s = link_datoteke.StreznikDatotek.__new__(link_datoteke.StreznikDatotek)
+        s._kljucavnica = threading.RLock()
+        s._tokovi, s._tokovi_torrentov, s._datoteke_tokov = {}, {}, {}
+        s.zeton_velja = lambda *_a, **_k: True
+        pot = self.dat("film.mkv", b"film")
+        def koda(skrivnost):
+            o = _Obravnava()
+            o.headers = {"X-Safeer-Token": "z"}
+            link_datoteke.posreduj_tok(o, s, skrivnost, False)
+            return o.koda
+        film, lasten = (s.dodaj_datoteko_toka(pot, z).split("/")[2] for z in ("predvajalnik", None))
+        self.assertEqual((koda(film), koda(lasten)), (200, 200))
+        os.rename(self.dat("zasebno", b"drugo"), pot)
+        self.assertEqual((koda(film), koda(lasten)), (404, 200))
+
     def test_odstranitev_prenosa_pusti_tokove_drugih(self):
         s = link_datoteke.StreznikDatotek.__new__(link_datoteke.StreznikDatotek)
         import threading
@@ -311,6 +329,7 @@ class PremikZNaprave(_Mapa):
             with mock.patch.object(os_datoteke, "_mapa_smeti", return_value=smeti), \
                     mock.patch.object(os_datoteke, "_prestavi", return_value=False):
                 self.assertEqual(klic()["napaka"], "delno")
+                self.assertEqual(os_datoteke.razveljavi({"vrsta": "smeti", "idji": ["x"]})["narejeno"], 1)
         self.assertTrue(os.path.exists(opis))
 
     def test_datoteke_ki_nastane_vmes_ne_prepise(self):
