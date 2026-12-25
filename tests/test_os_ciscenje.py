@@ -338,8 +338,18 @@ class Predpomnilniki(Osnova):
         with mock.patch.object(c, "_izbrisi_enoto", return_value=0):       # medtem spremenjeno
             self.assertTrue(c.pocisti(["pip"], self.dom, procesi=lambda: set())["ostalo"])
         self.assertTrue(c.pocisti(["pip"], self.dom, procesi=lambda: {"pip"})["ostalo"])
+        self.assertTrue(os.path.exists(a), "ob tekocem programu ne brisemo")
         self.assertFalse(c.pocisti(["pip"], self.dom, procesi=lambda: set())["ostalo"])
         self.assertFalse(os.path.exists(a))
+
+    def test_napol_prebranega_paketa_ne_obljubimo(self):
+        # Rok pregleda potece sredi paketa: v neprebranem delu je lahko danasnja datoteka.
+        self.staraj(self.pisi(".cache/uv/archive-v0/paket/a", mb=2))
+        self.pisi(".cache/uv/archive-v0/paket/x/danes")
+        korakov = iter([False] * 3)        # archive-v0, paket, koren paketa; nato rok
+        izid = c._meri("uv", os.path.join(self.dom, ".cache/uv"), time.time(), c._priklopi(), lambda: next(korakov, True))
+        self.assertEqual(izid[:2], ([], 0))
+        self.assertGreater(izid[2], 0, "korenska datoteka paketa je bila prebrana")
 
     def test_prikazane_ure_so_dejanska_meja(self):
         ur = c.pregled(self.dom, procesi=lambda: set())["ur"]

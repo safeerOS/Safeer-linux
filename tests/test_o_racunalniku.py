@@ -512,10 +512,19 @@ class ORacunalnikuQml(tq.NamizjeQml):
         self.assertTrue(self._klicano("ciscenjePodvojeneSmeti", [[pot]]))
         self._obj("cisPocisti").klik.emit()
         self.assertTrue(self._klicano("ciscenjePocisti", [["firefox"]]))
+        obvestilo = lambda: self._obj("napisObvestila").property("text")  # noqa: E731
+        self.assertTrue(self._pocakaj(lambda: "Sproščeno: 420 MB. Del je ostal" in obvestilo()), obvestilo())
         self.assertTrue(self._obj("cisZaprto").property("visible"))
         self.assertIn("npm", self._obj("cisZaprto").property("text"))
         self._obj("cisIzprazni").klik.emit()
         self.assertTrue(self._klicano("izprazniSmeti", []))
+        self.assertTrue(self._pocakaj(lambda: "Ostalih predmetov: 2 (954 MB)." in obvestilo()), obvestilo())
+        if os.environ.get("SAFEER_POSNETEK"):
+            QTest.qWait(500)
+            self.koren.window().grabWindow().save(os.environ["SAFEER_POSNETEK"] + ".smeti.png")
+        self.odgovori["izprazniSmeti"] = {"ok": True, "potrjeno": True, "izbrisano": 2, "ostalo": 0, "ostaloBajtov": 0}
+        self._obj("cisIzprazni").klik.emit()
+        self.assertTrue(self._pocakaj(lambda: obvestilo() == "Smeti so izpraznjene."), obvestilo())
 
     def test_napaka_mostu(self):
         self.odgovori["sistemPodatki"] = None

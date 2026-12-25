@@ -103,6 +103,7 @@ def _vnosi(pot: str, naprava: int, priklopi: set, ustavi: Callable[[], bool] = _
                         luknje.append(v.path)
         except OSError:
             luknje.append(mapa)
+    luknje += vrsta         # rok ali preklic: teh map nismo prebrali
     return izid
 
 
