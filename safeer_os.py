@@ -3379,7 +3379,8 @@ class SafeerOS(Gtk.Application):
             print("[SafeerOS] sprotni zadetki:", e, flush=True)
             povratni([])
 
-    def _splet_na_namizju(self, niz: str, vrh: float = 0, domov: bool = False, aplikacija: bool = False) -> bool:
+    def _splet_na_namizju(self, niz: str, vrh: float = 0, domov: bool = False, aplikacija: bool = False,
+                          tiho: bool = False) -> bool:
         """Iskanje po spletu iz zgornjega polja delovne povrsine: rezultati v plosci na namizju (isti vgrajeni
         brskalnik z vsemi moznostmi kot Splet v Safeer OS: zavihki, naslov, Scit, meni), ne v drugem programu.
         `vrh`: spodnji rob iskalnega polja (CSS px), plosca je tik pod njim. Brez peskovnika: privzeti brskalnik.
@@ -3392,9 +3393,26 @@ class SafeerOS(Gtk.Application):
         url = "" if not niz else niz if niz.lower().startswith(("http://", "https://")) else \
             _iskalnik() + GLib.uri_escape_string(niz, None, False)
         if not self._peskovnik_na_voljo():
-            return self._odpri_v_brskalniku(niz) if niz else False
-        self._ustvari_splet_namizja()
+            return self._odpri_v_brskalniku(niz) if niz and not tiho else False
+        if tiho == "zaprt":
+            from core import dovoljenja_strani
+            if dovoljenja_strani.samodejno_predvajanje(self._config_spleta()) == "dovoli":
+                return False        # sicer bi obnovljena stran lahko igrala iz zaprtega (nevidnega) Spleta
+        self._ustvari_splet_namizja(prvi_zavihek=not tiho)     # tiha obnova: brez zacetne strani poleg obnovljenih
         okno = self._plosca_spleta
+        if tiho:
+            # Obnova po posodobitvi: skrita plosca se pokaze ze pomanjsana (GTK: minimize pred prikazom; izmerjeno
+            # 25. 12. 2026 na X11/Muffin, okno ni nikoli aktivno), vidna ostane, kjer je. Brez _v_ospredje in fokusa.
+            if tiho == "zaprt":
+                # Ostane zaprt; zavihke sprosti kot ob zaprtju (_skrij_splet_na_namizju).
+                if not okno.get_visible() and not getattr(self, "_sprosti_splet_id", 0):
+                    self._sprosti_splet_id = GLib.timeout_add_seconds(SPROSTI_SPLET_PO_S,
+                                                                      self._sprosti_splet_na_namizju)
+            elif not okno.get_visible():
+                okno.minimize()
+                okno.maximize()
+                okno.set_visible(True)
+            return bool(self._spletni_namizje.odpri_povezavo(url))
         zaslon = self._zaslon()
         g = self._delovno_obmocje(zaslon) if zaslon else None
         x0, y0, sirina, visina = (g.x, g.y, g.width, g.height) if g else (0, 0, 1280, 800)
@@ -4743,10 +4761,13 @@ class SafeerOS(Gtk.Application):
         stanje = {"iz": RAZLICICA, "pid": os.getpid(),
                   "splet": nova_razlicica.zavihki([self._spletni, self._spletni_namizje]),
                   "okna": list(okna), "pomanjsana": [ime for ime, okno in okna.items() if _pomanjsano(okno)]}
-        # Zavihki ostanejo tudi v zaprtem ali pomanjsanem oknu Splet (plosca na namizju ali glavno okno v nacinu Splet).
+        # Splet, ki ni bil spredaj (pomanjsana plosca, glavno okno na drugem razdelku), se obnovi tiho (_splet).
         glavno = self.okno if self._spletni_nacin else None
-        if not any(o is not None and o.get_visible() and not _pomanjsano(o) for o in (self._plosca_spleta, glavno)):
+        plosca = self._plosca_spleta
+        if not any(o is not None and o.get_visible() and not _pomanjsano(o) for o in (plosca, glavno)):
             stanje["pomanjsana"].append("splet")
+            if plosca is not None and not plosca.get_visible():
+                stanje["pomanjsana"].append("splet-zaprt")      # zaprt Splet po obnovi ostane zaprt
         servis = self._medijski_predvajalnik
         if servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
             try:
@@ -4831,24 +4852,13 @@ class SafeerOS(Gtk.Application):
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova okna:", ime, e, flush=True)
         # Splet, ki ni bil odprt spredaj (ali stanje brez seznama), dobi zavihke nazaj, ne da bi prisel v ospredje.
-        tiho = "splet" in (stanje.get("pomanjsana", ("splet",)) or ())
-        v_glavno = tiho and self.okno is not None and self.okno.get_visible() and not self._spletni_nacin
-        plosca = self._plosca_spleta
-        spleta_ni_bilo = plosca is None or not plosca.get_visible()     # odprtega pred obnovo ne pomanjsamo
+        oznake = stanje.get("pomanjsana", ("splet",)) or ()
+        tiho = "zaprt" if "splet-zaprt" in oznake else "splet" in oznake
         for naslov in stanje.get("splet") or []:
             try:
-                if tiho and not self._peskovnik_na_voljo():
-                    continue        # brez peskovnika bi _splet zavihke odprl v privzetem brskalniku, spredaj
-                if v_glavno:        # glavno okno ostane na svojem razdelku (_splet bi ga preklopil na Splet)
-                    if self._ustvari_spletni():
-                        self._spletni.odpri_povezavo(str(naslov))
-                    continue
-                self._splet(str(naslov), True)
+                self._splet(str(naslov), True, tiho=tiho)
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova zavihka:", e, flush=True)
-        plosca = self._plosca_spleta
-        if tiho and spleta_ni_bilo and plosca is not None and plosca.get_visible():
-            plosca.minimize()       # plosca na namizju, ki jo je pokazala ta obnova, ne ostane cez cel zaslon
         p = stanje.get("predvajanje") or {}
         pot = nova_razlicica.lokalni_medij(p.get("pot", ""))
         if pot:
@@ -6143,13 +6153,14 @@ class SafeerOS(Gtk.Application):
             self.okno.minimize()
         return True
 
-    def _splet(self, naslov: str, nov_zavihek: bool = False, aplikacija: bool = False) -> bool:
+    def _splet(self, naslov: str, nov_zavihek: bool = False, aplikacija: bool = False, tiho: bool = False) -> bool:
         """Odpre naslov v zavihku znotraj glavnega okna; brez procesa ali dodatnega okna.
 
         Samo http in https (velikost črk v shemi ni pomembna - telefonske tipkovnice pišejo »Https://«). Naslov, ki ga
         brskalnik ne bi odprl, zavrnemo, PREDEN lupino zožimo v način Splet. nov_zavihek: povezava od drugod
         (sporočilo) ne zamenja strani, ki jo ima uporabnik odprto v brskalniku. aplikacija: ploscica spletne aplikacije -
-        obstojeci zavihek istega izvora ali nov zavihek (os_splet.odpri_aplikacijo)."""
+        obstojeci zavihek istega izvora ali nov zavihek (os_splet.odpri_aplikacijo). tiho: obnova po posodobitvi -
+        zavihek brez prikaza okna v ospredju, brez preklopa razdelka in brez privzetega brskalnika."""
         if naslov:
             from core.config import normalize_web_url
             if not naslov.lower().startswith(("http://", "https://")) or not normalize_web_url(naslov):
@@ -6159,7 +6170,11 @@ class SafeerOS(Gtk.Application):
             # Splet v svojem oknu v tem procesu, ne skrita lupina. Prej je sel vsak klic v privzeti brskalnik
             # (pregled celovitosti 15. 10. 2026); ta ostane samo brez peskovnika WebKit (_splet_na_namizju) ali na
             # izrecno zahtevo uporabnika (»Odpri v brskalniku«).
-            return bool(naslov) and self._splet_na_namizju(naslov, aplikacija=aplikacija)
+            dodatno = {"tiho": tiho} if tiho else {}
+            return bool(naslov) and self._splet_na_namizju(naslov, aplikacija=aplikacija, **dodatno)
+        if tiho:
+            return bool(naslov and self._peskovnik_na_voljo() and self._ustvari_spletni()
+                        and self._spletni.odpri_povezavo(naslov))
         if not self.okno.is_active():
             self.okno.present()
         if not self._pokazi_spletni_nacin():

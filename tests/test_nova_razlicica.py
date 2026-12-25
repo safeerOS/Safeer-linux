@@ -422,13 +422,11 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertTrue(app._ponovni_zagon)
         app._koncaj.assert_called_once()
         app._shrani_medijski_napredek.assert_called_once()        # »Nadaljuj z ogledom« dobi zadnji polozaj
-        nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={"zapiski": (mock.Mock(), None)})
-        nova._plosca_spleta.get_visible.side_effect = [False, True]     # plosco pokaze sele obnova zavihkov
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova.okna_razdelkov["zapiski"][0].minimize.assert_not_called()
-        nova._plosca_spleta.minimize.assert_not_called()          # Splet je bil odprt spredaj: tak tudi ostane
-        nova._splet.assert_called_once_with("https://www.24ur.com/", True)
+        nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=False)    # Splet je bil spredaj
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
         args, kw = nova._predvajaj_neposredno.call_args
         self.assertEqual(args[0], self.film.as_uri())
@@ -441,7 +439,7 @@ class ShraniInObnovi(unittest.TestCase):
         app.okna_razdelkov["zapiski"] = (SimpleNamespace(
             get_visible=lambda: True, get_surface=lambda: SimpleNamespace(get_state=lambda: pomanjsano)), None)
         self.os_.SafeerOS._znova_v_novo(app)
-        nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
@@ -453,28 +451,38 @@ class ShraniInObnovi(unittest.TestCase):
         from core import nova_razlicica
         nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.110", "pid": 1, "splet": [], "v": "0.4.86",
                                                    "okna": ["zapiski", "predvajalnik"]})
-        nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
         nova.okna_razdelkov["zapiski"][0].minimize.assert_called_once_with()
         nova.okno_predvajalnik.minimize.assert_called_once_with()      # Medijski center (Safeer Player) enako
 
-    def test_zaprt_ali_pomanjsan_splet_ne_skoci_v_ospredje(self):
-        """Zavihki ostanejo tudi v zaprtem ali pomanjsanem oknu Splet; po posodobitvi se je to odprlo cez cel zaslon."""
+    def test_splet_ki_ni_bil_spredaj_se_obnovi_tiho(self):
+        """Pomanjsan Splet in Splet v glavnem oknu z drugim razdelkom: zavihki nazaj brez prikaza v ospredju."""
         pomanjsano = self.os_.Gdk.ToplevelState.MINIMIZED
-        for plosca in (SimpleNamespace(get_visible=lambda: False),
-                       SimpleNamespace(get_visible=lambda: True,
-                                       get_surface=lambda: SimpleNamespace(get_state=lambda: pomanjsano))):
-            app = self._app("premor")
-            app._plosca_spleta = plosca
-            self.os_.SafeerOS._znova_v_novo(app)
-            nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={"zapiski": (mock.Mock(), None)})
-            nova._plosca_spleta.get_visible.side_effect = [False, True]     # pokazala jo je sele obnova zavihkov
-            with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-                self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-            nova._splet.assert_called_once_with("https://www.24ur.com/", True)
-            nova._plosca_spleta.minimize.assert_called_once_with()
+        app = self._app("premor")
+        app._plosca_spleta = SimpleNamespace(get_visible=lambda: True,
+                                             get_surface=lambda: SimpleNamespace(get_state=lambda: pomanjsano))
+        self.os_.SafeerOS._znova_v_novo(app)
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
+            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+        nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=True)
+        nova._plosca_spleta.minimize.assert_not_called()          # odlocitev pade v _splet, pred prikazom okna
+
+    def test_zaprt_splet_zavihke_obdrzi_in_ostane_zaprt(self):
+        """Zaprta plosca zavihke se drzi (sprosti jih po 10 minutah): posnetek jih ohrani, po obnovi ostane zaprta."""
+        app = self._app("premor")
+        app._spletni = None
+        zavihek = {"pogled": SimpleNamespace(get_uri=lambda: "https://a.example/")}
+        app._spletni_namizje = SimpleNamespace(zavihki=[zavihek])
+        app._plosca_spleta = SimpleNamespace(get_visible=lambda: False)
+        self.os_.SafeerOS._znova_v_novo(app)
+        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
+            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+        nova._splet.assert_called_once_with("https://a.example/", True, tiho="zaprt")
 
     def test_splet_v_vidnem_glavnem_oknu_ni_oznacen_kot_zaprt(self):
         """Brez delovne povrsine je Splet v glavnem oknu; plosce na namizju ni, uporabnik pa zavihke gleda."""
@@ -489,91 +497,82 @@ class ShraniInObnovi(unittest.TestCase):
         app.okno = SimpleNamespace(get_visible=lambda: False)
         self.assertIn("splet", self.os_.SafeerOS._stanje_za_obnovo(app)["pomanjsana"])
 
-    def test_stanje_starejse_razlicice_splet_caka_pomanjsan(self):
+    def test_stanje_starejse_razlicice_ali_brez_oznake(self):
+        """Do 0.4.110 seznama ni: Splet se obnovi tiho. Seznam brez oznake: Splet je bil spredaj, obnovi se kot prej."""
         from core import nova_razlicica
-        nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.110", "pid": 1, "okna": [], "v": "0.4.86",
-                                                   "splet": ["https://www.24ur.com/"]})
-        nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={})
-        nova._plosca_spleta.get_visible.side_effect = [False, True]
-        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._splet.assert_called_once_with("https://www.24ur.com/", True)
-        nova._plosca_spleta.minimize.assert_called_once_with()
-
-    def test_splet_ki_je_bil_spredaj_se_ne_pomanjsa(self):
-        from core import nova_razlicica
-        nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.111", "pid": 1, "okna": [], "v": "0.4.86",
-                                                   "splet": ["https://www.24ur.com/"], "pomanjsana": []})
-        nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={})
-        nova._plosca_spleta.get_visible.side_effect = [False, True]
-        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._splet.assert_called_once_with("https://www.24ur.com/", True)
-        nova._plosca_spleta.minimize.assert_not_called()
-
-    def test_splet_ki_ga_obnova_ni_pokazala_ostane_odprt(self):
-        """Uporabnik ga je odprl sam, preden je stekla obnova (3 s po zagonu), ali pa zavihkov za obnovo ni."""
-        from core import nova_razlicica
-        for zavihki, vidna in ((["https://www.24ur.com/"], True), ([], False)):
-            nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.111", "pid": 1, "okna": [], "v": "0.4.86",
-                                                       "splet": zavihki, "pomanjsana": ["splet"]})
-            nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={})
-            nova._plosca_spleta.get_visible.return_value = vidna        # vidna ze pred obnovo / nihce je ne pokaze
+        for dodatek, tiho in (({}, True), ({"pomanjsana": ["splet"]}, True), ({"pomanjsana": []}, False),
+                              ({"pomanjsana": None}, False)):
+            nova_razlicica.shrani_stanje("safeer-os", dict(dodatek, iz="0.4.110", pid=1, okna=[], v="0.4.86",
+                                                           splet=["https://www.24ur.com/"]))
+            nova = mock.Mock(okna_razdelkov={})
             with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
                 self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-            self.assertEqual(nova._splet.call_count, len(zavihki))
+            nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=tiho)
             nova._plosca_spleta.minimize.assert_not_called()
 
-    def test_glavno_okno_zavihke_nalozi_brez_preklopa_na_splet(self):
-        """Brez delovne povrsine: Splet, ki ga uporabnik ni gledal, po posodobitvi ne zamenja razdelka glavnega okna."""
-        from core import nova_razlicica
-        okno = SimpleNamespace(get_visible=lambda: True)
-        for stanje, tiho in (({"pomanjsana": ["splet"]}, True), ({}, True), ({"pomanjsana": []}, False)):
-            nova_razlicica.shrani_stanje("safeer-os", dict(stanje, iz="0.4.111", pid=1, okna=[], v="0.4.86",
-                                                           splet=["https://www.24ur.com/"]))
-            nova = mock.Mock(okno=okno, _spletni_nacin=False, _plosca_spleta=None, okna_razdelkov={})
-            with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-                self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-            if tiho:
-                nova._splet.assert_not_called()
-                nova._pokazi_spletni_nacin.assert_not_called()
-                nova._spletni.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")
-            else:
-                nova._splet.assert_called_once_with("https://www.24ur.com/", True)
+    def test_tiho_v_glavnem_oknu_brez_prikaza_in_preklopa(self):
+        okno = mock.Mock()
+        okno.get_visible.return_value = True
+        okno.is_active.return_value = False                 # sicer bi present() pred tiho vejo ostal neopazen
+        lazna = mock.Mock(okno=okno)
+        self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True, tiho=True))
+        lazna._spletni.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")
+        okno.present.assert_not_called()
+        lazna._pokazi_spletni_nacin.assert_not_called()
+        lazna._splet_na_namizju.assert_not_called()
+        lazna = mock.Mock(okno=okno)
+        lazna._peskovnik_na_voljo.return_value = False      # brez peskovnika WebKit: nic, tudi sporocila vmesniku ne
+        self.assertFalse(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True, tiho=True))
+        lazna._ustvari_spletni.assert_not_called()
 
-    def test_glavno_okno_ki_ze_kaze_splet_ali_brez_peskovnika(self):
-        from core import nova_razlicica
-        okno = SimpleNamespace(get_visible=lambda: True)
-        stanje = {"iz": "0.4.111", "pid": 1, "okna": [], "v": "0.4.86", "splet": ["https://www.24ur.com/"],
-                  "pomanjsana": ["splet"]}
-        nova_razlicica.shrani_stanje("safeer-os", stanje)
-        nova = mock.Mock(okno=okno, _spletni_nacin=True, _plosca_spleta=None, okna_razdelkov={})   # odprl ga je sam
-        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._splet.assert_called_once_with("https://www.24ur.com/", True)
-        nova_razlicica.shrani_stanje("safeer-os", stanje)
-        nova = mock.Mock(okno=okno, _spletni_nacin=False, _plosca_spleta=None, okna_razdelkov={})
-        nova._peskovnik_na_voljo.return_value = False       # brez peskovnika WebKit: nic ne odpremo, nic ne pade
-        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._splet.assert_not_called()
-        nova._ustvari_spletni.assert_not_called()
-        nova_razlicica.shrani_stanje("safeer-os", stanje)
-        nova = mock.Mock(okno=None, _spletni_nacin=False, _plosca_spleta=None, okna_razdelkov={})
-        nova._peskovnik_na_voljo.return_value = False       # _splet bi zavihke odprl v privzetem brskalniku
-        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-            self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._splet.assert_not_called()
-
-    def test_obnova_brez_okna_splet_ne_pade(self):
-        """Glavno okno Safeer OS (brez delovne povrsine): Splet je v njem, plosce na namizju ni."""
-        from core import nova_razlicica
-        nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.110", "pid": 1, "okna": [], "v": "0.4.86",
-                                                   "splet": ["https://www.24ur.com/"]})
-        nova = mock.Mock(okno=None, _spletni_nacin=False, okna_razdelkov={}, _plosca_spleta=None)
-        with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
-            self.assertFalse(self.os_.SafeerOS._obnovi_po_novi_razlicici(nova))
-        nova._splet.assert_called_once_with("https://www.24ur.com/", True)
+    def test_tiho_na_namizju_plosca_nastane_pomanjsana(self):
+        """Izmerjeno 25. 12. 2026 (X11, Muffin): okno, pomanjsano pred prvim prikazom, ni nikoli aktivno (0 od 30)."""
+        lazna = mock.Mock(okno=None)
+        lazna._splet_na_namizju.return_value = True
+        self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True, tiho=True))
+        lazna._splet_na_namizju.assert_called_once_with("https://www.24ur.com/", aplikacija=False, tiho=True)
+        for vidna in (False, True):         # skrita se pokaze pomanjsana; ze vidna (tudi pomanjsana) ostane, kjer je
+            lazna = mock.MagicMock()
+            lazna._peskovnik_na_voljo.return_value = True
+            lazna._plosca_spleta.get_visible.return_value = vidna
+            klici = []
+            lazna._plosca_spleta.minimize.side_effect = lambda: klici.append("minimize")
+            lazna._plosca_spleta.set_visible.side_effect = lambda v: klici.append(("set_visible", v))
+            lazna._plosca_spleta.maximize.side_effect = lambda: klici.append("maximize")
+            with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje") as v_ospredje:
+                self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho=True)
+            self.assertEqual(klici, [] if vidna else ["minimize", "maximize", ("set_visible", True)])
+            v_ospredje.assert_not_called()
+            lazna._plosca_spleta.present.assert_not_called()
+            lazna._spletni_namizje.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")
+            lazna._spletni_namizje.odpri.assert_not_called()
+        lazna = mock.MagicMock()                            # sveza plosca: brez odvecne zacetne strani
+        lazna._peskovnik_na_voljo.return_value = True
+        lazna._plosca_spleta.get_visible.return_value = False
+        with mock.patch.object(self.os_, "x11"):
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho=True)
+        lazna._ustvari_splet_namizja.assert_called_once_with(prvi_zavihek=False)
+        lazna = mock.MagicMock()                            # »dovoli« zvok: nic iz nevidnega okna
+        lazna._peskovnik_na_voljo.return_value = True
+        lazna._plosca_spleta.get_visible.return_value = False
+        lazna._config_spleta.return_value = {"samodejno_predvajanje": "dovoli"}
+        with mock.patch.object(self.os_, "x11"):
+            self.assertFalse(self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho="zaprt"))
+        lazna._ustvari_splet_namizja.assert_not_called()
+        lazna = mock.MagicMock()                            # zaprt Splet: zavihki nazaj, okno ostane zaprto
+        lazna._config_spleta.return_value = {}
+        lazna._peskovnik_na_voljo.return_value = True
+        lazna._plosca_spleta.get_visible.return_value = False
+        lazna._sprosti_splet_id = 0
+        with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho="zaprt")
+        lazna._plosca_spleta.set_visible.assert_not_called()
+        lazna._spletni_namizje.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")
+        cas.assert_called_once_with(self.os_.SPROSTI_SPLET_PO_S, lazna._sprosti_splet_na_namizju)
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = False      # sicer bi zavihek odprl privzeti brskalnik, spredaj
+        self.assertFalse(self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho=True))
+        lazna._odpri_v_brskalniku.assert_not_called()
 
     def test_izrecen_zagon_med_predvajanjem_nadaljuje(self):
         self.os_.SafeerOS._znova_v_novo(self._app("predvaja"))
