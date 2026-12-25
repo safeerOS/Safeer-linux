@@ -836,7 +836,7 @@ class Predvajalnik:
         """ASYNC_DONE prejsnjega skoka, ko naslednji se tece: konca se zadnji."""
         try:
             return self.element.get_state(0)[0] == self.gst.StateChangeReturn.ASYNC
-        except Exception:
+        except Exception:  # noqa: BLE001 - cevovod se zapira: skok ne tece
             return False
 
     def _ohrani_mesto(self) -> None:
@@ -858,7 +858,7 @@ class Predvajalnik:
         try:
             ok, ns = self.element.query_position(self.gst.Format.TIME)
             ok = ok and ns != self.gst.CLOCK_TIME_NONE
-        except Exception:
+        except Exception:  # noqa: BLE001 - brez odgovora velja zadnji znani cas
             ok = False
         igra = self.stanje in ("predvaja", "premor")
         cas = max(0.0, ns / self.gst.SECOND) if ok else self._zadnji_cas if igra else 0.0
