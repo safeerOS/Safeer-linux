@@ -15,7 +15,7 @@
 - **Navidezni zaslon:** storitev, ki daje pravico za dodatni zaslon (evdi), teče v peskovniku. Velja po ponovnem zagonu namestitvene skripte.
 - **Safeer Link:** krajevna povezava, za katero ni znano, kateri uporabnik računalnika jo je odprl, je zavrnjena. Naprava, ki je ni mogoče odstraniti iz kroga, dobi jasno zavrnitev odjave tudi, kadar jo krog pozna pod starejšim imenom.
 - **Zajem zaslona (KMS):** ustavi se takoj, ko na zaslonu ni več aktivne seje (prej po približno 3 sekundah).
-- **Okna po posodobitvi:** pomanjšano okno Sporočil, Zapiskov, Nastavitev, Ščita ali Medijskega centra po posodobitvi ostane pomanjšano in ne prekrije več namizja. Ob tej posodobitvi se ta okna enkrat odprejo pomanjšana in te čakajo v vrstici, ker prejšnja različica še ni zapisala, katera so bila pomanjšana. Splet z odprtimi zavihki se še vedno odpre spredaj.
+- **Okna po posodobitvi:** pomanjšano okno Sporočil, Zapiskov, Nastavitev, Ščita ali Medijskega centra po posodobitvi ostane pomanjšano in ne prekrije več namizja. Ob tej posodobitvi se ta okna enkrat odprejo pomanjšana in te čakajo v vrstici, ker prejšnja različica še ni zapisala, katera so bila pomanjšana. Splet, ki ga nisi imel odprtega spredaj, po posodobitvi ne skoči več v ospredje; ob tej posodobitvi to velja tudi za Splet, ki je bil spredaj.
 
 ## English
 - **Cleanup:** About this computer shows the size of program caches unused for more than 68 hours, the Trash and downloads older than 90 days. Caches are deleted permanently only after you confirm; caches of running programs are left alone. The window also names parts it cannot read or that are mounted separately.
@@ -32,4 +32,4 @@
 - **Extra screen:** the service that grants access for the virtual screen (evdi) is sandboxed. Takes effect after running the setup script again.
 - **Safeer Link:** a local connection is refused when the user who opened it cannot be determined. A device that cannot be removed from the circle is told so also when the circle knows it under an older name.
 - **Screen capture (KMS):** stops at once when no session is on the screen (before: after about 3 seconds).
-- **Windows after an update:** a minimized Messages, Notes, Settings, Shield or Media center window stays minimized after an update and no longer covers the desktop. On this update these windows open minimized once and wait in the dock, because the previous version did not yet record which ones were minimized. Web with open tabs still opens in front.
+- **Windows after an update:** a minimized Messages, Notes, Settings, Shield or Media center window stays minimized after an update and no longer covers the desktop. On this update these windows open minimized once and wait in the dock, because the previous version did not yet record which ones were minimized. Web that was not open in front no longer jumps to the front after an update; on this update this also applies to Web that was in front.
