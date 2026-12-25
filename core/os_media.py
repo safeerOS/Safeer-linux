@@ -2172,19 +2172,20 @@ class MediaCenter:
                     continue
         threading.Thread(target=delo, name="media-prednalozi", daemon=True).start()
 
+    def _vnosi_pogledov(self) -> list[dict]:
+        """Vnosi shranjenih pogledov kataloga, najnovejsi pogled prvi; brez pogledov kategorije »Zasebno«."""
+        with self._predpomnilnik_lock:
+            zapisi = [z for k, z in self._nalozi_predpomnilnik()["katalog"].items()
+                      if isinstance(z, dict) and isinstance(z.get("rezultat"), dict) and not self._je_zasebni_pogled(k)]
+            zapisi.sort(key=lambda z: float(z.get("cas") or 0), reverse=True)
+            return [x for z in zapisi for x in (z["rezultat"].get("vnosi") or []) if isinstance(x, dict)]
+
     def isci_v_predpomnilniku(self, query: str, meja: int = 8) -> list[dict]:
         """Poišči za sprotne predloge brez omrežja in brez osveževanja kataloga."""
         iskano = _text(query, 120).casefold().strip()
         if not iskano:
             return []
-        kandidati: list[dict] = []
-        with self._predpomnilnik_lock:
-            for kljuc_pogleda, zapis in self._nalozi_predpomnilnik()["katalog"].items():
-                if self._je_zasebni_pogled(kljuc_pogleda):
-                    continue                      # shranjeni pogledi kategorije »Zasebno«
-                rezultat = zapis.get("rezultat") if isinstance(zapis, dict) else None
-                if isinstance(rezultat, dict):
-                    kandidati.extend(x for x in (rezultat.get("vnosi") or []) if isinstance(x, dict))
+        kandidati = self._vnosi_pogledov()
         # Uporabnikovi uvoženi viri so že na disku in zato prav tako ne povzročijo omrežnega klica.
         with self._lock:
             data = self._load()
@@ -2215,8 +2216,8 @@ class MediaCenter:
             if kljuc in videni:
                 continue
             videni.update([kljuc, url], (str(v.get("url") or "") for v in item.get("razlicice") or [] if isinstance(v, dict)))
-            # Klik takoj po ponovnem zagonu: pogled se ni bil odprt, catalog() v resolve() pa vrne samo prvo stran.
-            self._dynamic_items.setdefault(item["id"], item)
+            if str(item["id"]).startswith("lupa:"):
+                self._dynamic_items[item["id"]] = item
             zadetki.append({k: item.get(k) for k in ("id", "naslov", "izvajalec", "opis", "vrsta", "slika") if item.get(k) is not None})
             if len(zadetki) >= max(1, min(int(meja or 8), 20)):
                 break
@@ -6819,7 +6820,11 @@ class MediaCenter:
             if item:
                 self._dynamic_items[item_id] = item
         else:
-            item = self._dynamic_items.get(item_id) or next((item for item in self.catalog()["vnosi"] if item.get("id") == item_id), None)
+            # catalog() vrne samo prvo stran, registrira pa vse kartice. Zadetka lupe iz pogleda, ki po ponovnem zagonu se
+            # ni bil odprt, morda ni niti tam: takrat najnovejsi shranjen pogled (iskanje ga ne pripne: bil bi lahko star).
+            item = self._dynamic_items.get(item_id) or next((item for item in self.catalog()["vnosi"] if item.get("id") == item_id), None) \
+                or self._dynamic_items.get(item_id) \
+                or next((x for x in self.brez_zasebnih(self._vnosi_pogledov()) if item_id and x.get("id") == item_id), None)
         if not item:
             return None
         # Vnos s police ali samodejnega seznama nosi naslov streznika brez prijave (shranjen je bil tako): prijava zdaj.

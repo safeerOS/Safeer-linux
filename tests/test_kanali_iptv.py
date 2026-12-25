@@ -622,6 +622,22 @@ class Katalog(unittest.TestCase):
                    {"naslov": "Intro", "vrsta": "glasba", "izvajalec": "Bor", "url": "http://a.primer.test/bor.mp3"})
         self.assertEqual(self._odpri("bor"), {"Intro": "http://a.primer.test/bor.mp3"})
 
+    def test_zadetek_pogleda_ki_po_zagonu_se_ni_bil_odprt(self):
+        """Katalog ga nima na prvi strani: velja najnovejsi shranjen pogled; iskanje ne sme pripeti starega toka."""
+        self._viri()
+        pogledi = self.mc._nalozi_predpomnilnik()["katalog"]
+        for ime, cas in (("star", 1.0), ("nov", 2.0)):
+            pogledi[ime] = {"cas": cas, "rezultat": {"vnosi": [
+                {"id": "abc", "naslov": "Kanal X", "vrsta": "tv-v-zivo", "url": "http://a.primer.test/%s.m3u8" % ime}]}}
+        self.assertEqual([x["id"] for x in self.mc.isci_v_predpomnilniku("kanal")], ["abc"])
+        self.assertNotIn("abc", self.mc._dynamic_items)
+        self.mc.catalog = lambda *a, **k: {"vnosi": []}
+        self.assertEqual(self.mc.resolve("abc")["url"], "http://a.primer.test/nov.m3u8")
+        self.assertIsNone(self.mc.resolve("ni-ga"))
+        self.mc._dynamic_items.clear()
+        self.mc.zasebni_koreni, self.mc.je_zaseben_vnos = (lambda: {"x"}), (lambda *a, **k: True)
+        self.assertIsNone(self.mc.resolve("abc"))
+
     def test_epizode_iz_vira_so_v_lupi_ena_serija(self):
         self._viri(*({"naslov": "Serija S01E0%d" % i, "vrsta": "serija", "url": "http://a.primer.test/%d.mp4" % i}
                      for i in (1, 2, 3)))
@@ -641,7 +657,6 @@ class Katalog(unittest.TestCase):
         self._viri({"naslov": "Kanal X", "url": "http://a.primer.test/1.m3u8"},
                    {"naslov": "Kanal X", "url": "http://a.primer.test/2.m3u8"})
         self.assertEqual([x.get("id") for x in self.mc.isci_v_predpomnilniku("kanal")], ["abc"])
-        self.assertEqual(self.mc.resolve("abc")["url"], "http://a.primer.test/1.m3u8")  # pogled po zagonu se ni bil odprt
         self._viri({"naslov": "Kanal X", "url": "http://drug.primer.test/9.m3u8"})      # isto ime, drug tok: oba
         self.assertEqual(len(self.mc.isci_v_predpomnilniku("kanal")), 2)
 
