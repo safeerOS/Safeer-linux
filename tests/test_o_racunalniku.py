@@ -335,6 +335,7 @@ class MostInBesedila(unittest.TestCase):
         js = open(os.path.join(KOREN, "assets", "os", "besedila-namizja.js"), encoding="utf-8").read()
         qml = open(os.path.join(KOREN, "assets", "os", "qml", "Ciscenje.qml"), encoding="utf-8").read()
         kljuci = {k for k in set(re.findall(r'koren\.t\((?:[^)]*?\? )?"(cis\w+)"', qml))} | {"cisNiVse"}
+        self.assertIn('visible: !!cis.p && cis.p.popolno === false; text: koren.t("cisDelno")', qml)      # rok pregleda
         self.assertGreater(len(kljuci), 15)
         for k in sorted(kljuci):
             self.assertEqual(len(re.findall(r"^    %s: " % k, js, re.M)), 6, k)

@@ -127,6 +127,244 @@ class Predpomnilniki(Osnova):
         self.assertTrue(os.path.exists(chrome))
         self.assertEqual(r["preskoceno"], ["chrome"])
 
+    def _pocisti_vmes(self, oznaka, vmes):
+        """Ciscenje, pri katerem se `vmes` zgodi po pregledu in pred prvim izbrisom (druga preverba programov)."""
+        klici = []
+
+        def procesi():
+            klici.append(1)
+            if len(klici) == 2:
+                vmes()
+            return set()
+        return c.pocisti([oznaka], self.dom, procesi=procesi)
+
+    def test_mapa_zamenjana_s_povezavo_med_brisanjem(self):
+        pip, dokument = self.pisi(".cache/pip/x/a", mb=1), self.pisi("Documents/a", mb=1)
+        self.staraj(pip, dokument)
+
+        def vmes():
+            shutil.rmtree(os.path.dirname(pip))
+            os.symlink(os.path.dirname(dokument), os.path.dirname(pip))
+        self._pocisti_vmes("pip", vmes)
+        self.assertTrue(os.path.exists(dokument))
+
+    def test_mapa_skupine_zamenjana_s_povezavo_med_brisanjem(self):
+        pip, dokument = self.pisi(".cache/pip/a", mb=1), self.pisi("Documents/a", mb=1)
+        self.staraj(pip, dokument)
+
+        def vmes():
+            shutil.rmtree(os.path.dirname(pip))
+            os.symlink(os.path.dirname(dokument), os.path.dirname(pip))
+        r = self._pocisti_vmes("pip", vmes)
+        self.assertTrue(os.path.exists(dokument))
+        self.assertEqual((r["ok"], r["sproscenih"]), (False, 0))
+
+    def test_priklop_po_pregledu_ostane(self):
+        # Priklop cez mapo po pregledu pokaze druge datoteke z istimi imeni (druga stevilka vozlisca).
+        pip, tuja = self.pisi(".cache/pip/x/a", mb=1), self.pisi("tuje/a", mb=1)
+        self.staraj(pip, tuja)
+
+        def vmes():
+            os.rename(os.path.dirname(pip), os.path.join(self.dom, "umaknjeno"))
+            os.rename(os.path.dirname(tuja), os.path.dirname(pip))
+        r = self._pocisti_vmes("pip", vmes)
+        self.assertTrue(os.path.exists(pip))
+        self.assertEqual(r["sproscenih"], 0)
+
+    def test_priklop_med_pregledom_ostane(self):
+        tuja, nasa = self.pisi(".cache/pip/x/a", mb=1), self.pisi(".cache/pip/y/b", mb=1)
+        paket = [self.pisi(".cache/uv/archive-v0/paket/a", mb=1), self.pisi(".cache/uv/archive-v0/paket/vez/b", mb=1)]
+        self.staraj(tuja, nasa, *paket)
+        prava, priklopi = c._vnosi, {"/"}
+
+        def pregledano(*a, **k):
+            izid = prava(*a, **k)
+            priklopi.update(os.path.dirname(p) for p in (tuja, paket[1]))
+            return izid
+        with mock.patch.object(c, "_vnosi", pregledano), mock.patch.object(c, "_priklopi", lambda: set(priklopi)):
+            c.pocisti(["pip"], self.dom, procesi=lambda: set())
+            priklopi.clear()
+            priklopi.add("/")
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertTrue(os.path.exists(tuja))
+        self.assertFalse(os.path.exists(nasa))
+        self.assertEqual([p for p in paket if not os.path.exists(p)], [], "paket z novim priklopom ostane cel")
+
+    def test_seznam_priklopov_enkrat_neberljiv_ali_prazen(self):
+        for prvi in (None, set()):
+            pip = self.pisi(".cache/pip/a", mb=1)
+            self.staraj(pip)
+            stanja = iter([prvi])
+            with mock.patch.object(c, "_priklopi", lambda: next(stanja, {"/"})):
+                c.pocisti(["pip"], self.dom, procesi=lambda: set())
+            self.assertTrue(os.path.exists(pip), prvi)
+        stanja = iter([{"/"}])          # prvo branje uspe, tisto po pregledu ne vec
+        with mock.patch.object(c, "_priklopi", lambda: next(stanja, None)):
+            c.pocisti(["pip"], self.dom, procesi=lambda: set())
+        self.assertTrue(os.path.exists(pip))
+
+    def test_uporabljeno_po_pregledu_ostane(self):
+        pip = self.pisi(".cache/pip/a", mb=1)
+        paket = [self.pisi(".cache/uv/archive-v0/paket/a", mb=1), self.pisi(".cache/uv/archive-v0/paket/b", mb=1)]
+        self.staraj(pip, *paket)
+        self._pocisti_vmes("pip", lambda: os.utime(pip, (time.time(), os.stat(pip).st_mtime)))
+        self.assertTrue(os.path.exists(pip))
+        for v_rabi in paket:
+            self.staraj(*paket)
+            self._pocisti_vmes("uv", lambda p=v_rabi: os.utime(p, (time.time(), os.stat(p).st_mtime)))
+            self.assertEqual([p for p in paket if not os.path.exists(p)], [], "paket ostane cel")
+
+    def test_paket_med_brisanjem_ni_viden_napol(self):
+        paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "x/b")]
+        self.staraj(*paket)
+        mapa, pravi, vidna = os.path.join(self.dom, ".cache/uv/archive-v0/paket"), os.unlink, []
+
+        def unlink(*a, **k):
+            vidna.append(os.path.exists(mapa))
+            return pravi(*a, **k)
+        with mock.patch.object(c.os, "unlink", unlink):
+            r = c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertGreaterEqual(r["sproscenih"], 2 * 1024 * 1024)
+        self.assertEqual(vidna, [False, False])
+        self.assertEqual(os.listdir(os.path.join(self.dom, ".cache/uv")), [], "za seboj ne pusti nicesar")
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root bere in pise povsod")
+    def test_paket_z_nedostopno_podmapo_ostane_cel(self):
+        for pravice in (0o000, 0o555):
+            paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "x/b")]
+            self.staraj(*paket)
+            podmapa = os.path.dirname(paket[1])
+            os.chmod(podmapa, pravice)
+            try:
+                c.pocisti(["uv"], self.dom, procesi=lambda: set())
+            finally:
+                if os.path.isdir(podmapa):
+                    os.chmod(podmapa, 0o755)
+            self.assertEqual([p for p in paket if not os.path.exists(p)], [], oct(pravice))
+
+    def test_paket_z_obstojecim_priklopom_ostane_cel(self):
+        paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "vez/b")]
+        self.staraj(*paket)
+        self.assertEqual(len(c.pregled(self.dom, procesi=lambda: set())["skupine"]), 1)
+        with mock.patch.object(c, "_priklopi", lambda: {"/", os.path.dirname(paket[1])}):
+            self.assertEqual(c.pregled(self.dom, procesi=lambda: set())["skupine"], [], "ne obljubimo, cesar ne bomo brisali")
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertEqual([p for p in paket if not os.path.exists(p)], [])
+
+    def test_po_zacetku_brisanja_paket_ne_dobi_imena_nazaj(self):
+        # Prazna podmapa ali datoteka, ki se je ne da izbrisati, ne sme pustiti lupine z imenom pravega paketa.
+        nad, pravi = os.path.join(self.dom, ".cache/uv/archive-v0"), os.unlink
+        paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "b")]
+        os.makedirs(os.path.join(nad, "paket/prazna/globlje"))
+        self.staraj(*paket)
+        c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertFalse(os.path.exists(nad) and os.listdir(nad))
+        paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "b")]
+        self.staraj(*paket)
+
+        def unlink(ime, *a, **k):
+            if ime == "b":
+                raise PermissionError
+            return pravi(ime, *a, **k)
+        with mock.patch.object(c.os, "unlink", unlink):
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertEqual([ime.startswith(c.UMIK) for ime in os.listdir(nad)], [True])
+        c.pocisti(["uv"], self.dom, procesi=lambda: set())      # ostanek pobere naslednje ciscenje
+        self.assertFalse(os.path.exists(nad) and os.listdir(nad))
+
+    def test_umaknjen_paket_se_izbrise_cel(self):
+        # Po umiku ga nihce vec ne najde: branje prek trde povezave ne sme pustiti polovice. Ime je lahko najdaljse mozno.
+        paket = [self.pisi(".cache/uv/archive-v0/%s/%s" % ("p" * 250, ime), mb=1) for ime in "abc"]
+        povezave = [os.path.join(self.dom, ime) for ime in "abc"]
+        [os.link(p, k) for p, k in zip(paket, povezave)]
+        self.staraj(*paket)
+        pravi = os.unlink
+
+        def unlink(*a, **k):
+            pravi(*a, **k)
+            [os.utime(p) for p in povezave]
+        with mock.patch.object(c.os, "unlink", unlink):
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertEqual(os.listdir(os.path.join(self.dom, ".cache/uv")), [])
+        self.assertTrue(all(map(os.path.exists, povezave)))
+
+    def test_priklop_na_prazno_podmapo_po_pregledu(self):
+        # Priklop gre s paketom pod novo ime; prazne mape v priklopljeni mapi niso nase.
+        nad = os.path.join(self.dom, ".cache/uv/archive-v0")
+        paket = self.pisi(".cache/uv/archive-v0/paket/a", mb=1)
+        tuja = os.path.join(nad, "paket/vez/prazna")
+        os.makedirs(tuja)
+        self.staraj(paket)
+        for novi in (True, False):
+            def priklopi(umaknjen=novi):
+                umik = [i for i in os.listdir(nad) if i.startswith(c.UMIK)]
+                if not umik:
+                    return {"/"}
+                return {"/", os.path.join(nad, umik[0], "vez")} if umaknjen else None
+            with mock.patch.object(c, "_priklopi", priklopi):
+                c.pocisti(["uv"], self.dom, procesi=lambda: set())
+            self.assertTrue(os.path.exists(tuja) and os.path.exists(paket), novi)
+
+    def test_luknja_velja_samo_za_svoj_paket(self):
+        vez, cel = self.pisi(".cache/uv/archive-v0/0/vez/a", mb=1), self.pisi(".cache/uv/archive-v0/1/a", mb=1)
+        self.staraj(vez, cel)
+        pravi = os.listdir
+        with mock.patch.object(c, "_priklopi", lambda: {"/", os.path.dirname(vez)}), \
+                mock.patch.object(c.os, "listdir", lambda p: sorted(pravi(p))):
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertEqual((os.path.exists(vez), os.path.exists(cel)), (True, False))
+
+    def test_paket_z_luknjo_po_pregledu_ostane_cel(self):
+        paket = [self.pisi(".cache/uv/archive-v0/paket/a", mb=1)]
+        self.staraj(*paket)
+        prava = c._vnosi
+
+        def z_luknjo(pot, naprava, priklopi, ustavi=c._nikoli, luknje=None):
+            if luknje is not None and c.UMIK in pot:
+                luknje.append(pot)
+            return prava(pot, naprava, priklopi, ustavi, luknje)
+        with mock.patch.object(c, "_vnosi", z_luknjo):
+            c.pocisti(["uv"], self.dom, procesi=lambda: set())
+        self.assertTrue(os.path.exists(paket[0]))
+
+    def test_paket_z_novo_datoteko_ostane_cel(self):
+        paket = [self.pisi(".cache/uv/archive-v0/paket/" + ime, mb=1) for ime in ("a", "b")]
+        self.staraj(*paket)
+        self._pocisti_vmes("uv", lambda: paket.append(self.pisi(".cache/uv/archive-v0/paket/nova")))
+        self.assertEqual([p for p in paket if not os.path.exists(p)], [])
+        self.assertEqual(os.listdir(os.path.join(self.dom, ".cache/uv/archive-v0")), ["paket"])
+
+    def test_program_zagnan_med_brisanjem(self):
+        poti = [self.pisi(".cache/google-chrome/%d" % i, mb=1) for i in range(4)]
+        self.staraj(*poti)
+        with mock.patch.object(c, "PREVERI_PROGRAM_S", 0, create=True):
+            r = c.pocisti(["chrome"], self.dom, procesi=lambda: set() if all(map(os.path.exists, poti)) else {"chrome"})
+        self.assertEqual(sum(map(os.path.exists, poti)), 3)
+        self.assertEqual(r["preskoceno"], ["chrome"])
+        self.assertGreaterEqual(r["sproscenih"], 1024 * 1024)
+
+    def test_pregled_ima_rok(self):
+        self.staraj(self.pisi(".cache/pip/a", mb=2))
+        self.pisi("Trash/files/b", mb=2)
+        with mock.patch.object(o, "_mapa_smeti", lambda: os.path.join(self.dom, "Trash")):
+            p = c.pregled(self.dom, procesi=lambda: set())
+            self.assertEqual((p["popolno"], len(p["skupine"])), (True, 1))
+            self.assertGreaterEqual(p["smeti"], 2 * 1024 * 1024)
+            p = c.pregled(self.dom, procesi=lambda: set(), rok=-1)
+        self.assertEqual((p["popolno"], p["skupine"], p["smeti"]), (False, [], 0))
+
+    def test_smeti_brez_priklopov(self):
+        self.pisi("Trash/files/a", mb=1)
+        vez = self.pisi("Trash/files/vez/b", mb=4)
+        with mock.patch.object(o, "_mapa_smeti", lambda: os.path.join(self.dom, "Trash")), \
+                mock.patch.object(c, "_priklopi", lambda: {"/", os.path.dirname(vez)}):
+            smeti = c.pregled(self.dom, procesi=lambda: set())["smeti"]
+        self.assertTrue(1024 * 1024 <= smeti < 2 * 1024 * 1024, smeti)
+        with mock.patch.object(o, "_mapa_smeti", lambda: os.path.join(self.dom, "Trash")), \
+                mock.patch.object(c, "_priklopi", lambda: None):        # priklopov ne poznamo: ne ugibamo
+            p = c.pregled(self.dom, procesi=lambda: set())
+        self.assertEqual((p["smeti"], p["popolno"]), (0, False))
+
     def test_uv_cel_vnos(self):
         a = self.pisi(".cache/uv/archive-v0/paket/a", mb=1)
         b = self.pisi(".cache/uv/archive-v0/paket/b", mb=1)
@@ -209,6 +447,41 @@ class Podvojene(Osnova):
             [n.start() for n in niti]
             [n.join() for n in niti]
         self.assertEqual(sum(os.path.exists(p) for p in poti), 1)
+
+    def test_primerjava_pred_smetmi_se_da_preklicati_in_ima_rok(self):
+        poti = self.poti()
+        prava = c._zgoscena
+
+        def preklicana(*a):
+            c.preklici()
+            return prava(*a)
+        with mock.patch.object(c, "_zgoscena", preklicana):
+            r = c.podvojene_v_smeti([self.b])
+        self.assertEqual((r["narejeno"], r["preskoceno"]), ([], [self.b]))
+        r = c.podvojene_v_smeti([self.b], rok=-1)
+        self.assertEqual((r["ok"], r["narejeno"], r["preskoceno"]), (False, [], [self.b]))
+        zacetek = time.monotonic()
+        with c._zaklep:         # druga primerjava tece: cakamo najvec do roka
+            r = c.podvojene_v_smeti([self.b], rok=0.05)
+        self.assertLess(time.monotonic() - zacetek, 3)
+        self.assertEqual((r["ok"], r["narejeno"], r["preskoceno"]), (False, [], [self.b]))
+        self.assertTrue(all(map(os.path.exists, poti)))
+        self.assertEqual(c.podvojene_v_smeti([self.b])["narejeno"], [self.b])
+
+    def test_izvod_izgine_med_primerjavo(self):
+        ostane = next(p for p in self.poti() if p != self.b)
+        prava = c._zgoscena
+
+        def med_branjem(pot, *a):
+            izid = prava(pot, *a)
+            if pot == self.b:
+                with open(ostane, "r+b") as d:      # drug program medtem spremeni edini preostali izvod
+                    d.write(b"X")
+            return izid
+        with mock.patch.object(c, "_zgoscena", med_branjem):
+            r = c.podvojene_v_smeti([self.b])
+        self.assertEqual((r["narejeno"], r["preskoceno"]), ([], [self.b]))
+        self.assertTrue(os.path.exists(self.b))
 
     def test_izvod_ki_je_ista_datoteka(self):
         poti = self.poti()

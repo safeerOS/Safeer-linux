@@ -8,6 +8,23 @@ set -eu
 KO="${1:?pot do evdi.ko}"
 test "$(id -u)" = 0 || { echo "potreben root" >&2; exit 1; }
 mokutil --sb-state 2>/dev/null | grep -qi "disabled" || { echo "Secure Boot ni izklopljen: modul brez podpisa se ne bo nalozil" >&2; exit 2; }
+# Kdo sme dodajati zaslon (UID:GID skupine video), izvemo pred prvo spremembo: pkexec/sudo pove uporabnika; ce ga ne, velja
+# ze zapisan lastnik. Brez njega bi enota zavrnila in bi ostala napol narejena namestitev.
+LASTNIK_UID="${PKEXEC_UID:-${SUDO_UID:-}}"
+VIDEO_GID="$(getent group video | cut -d: -f3)"
+case "$LASTNIK_UID" in *[!0-9]*|0*) LASTNIK_UID= ;; esac
+if [ -n "$LASTNIK_UID" ] && [ -z "$VIDEO_GID" ]; then
+    echo "Skupine video ni: navideznega zaslona ni mogoce dati uporabniku" >&2
+    exit 3
+fi
+if [ -z "$LASTNIK_UID" ]; then
+    case "$(head -n1 /etc/safeer-evdi-uporabniki 2>/dev/null || true)" in
+        *[!0-9:]*|:*|*:|*:*:*|0*|"") ZAPISAN= ;;
+        *:*) ZAPISAN=da ;;
+        *) ZAPISAN= ;;
+    esac
+    [ -n "$ZAPISAN" ] || { echo "Uporabnik ni znan: zazeni s svojim racunom prek sudo ali pkexec (ne kot root)" >&2; exit 3; }
+fi
 MAPA="/lib/modules/$(uname -r)/extra"
 mkdir -p "$MAPA"
 install -m644 "$KO" "$MAPA/evdi.ko"
@@ -61,15 +78,10 @@ WantedBy=multi-user.target
 UNIT
 # uporabnik, ki je skripto zagnal prek pkexec/sudo, dobi pisanje takoj (chown na sysfs; ACL v sysfs ne delujejo)
 # Ena vrstica UID:GID (skupina video), prepisana: enota bere samo prvo vrstico in imen ne razresuje.
-LASTNIK_UID="${PKEXEC_UID:-${SUDO_UID:-}}"
-VIDEO_GID="$(getent group video | cut -d: -f3)"
-if [ -n "$LASTNIK_UID" ] && [ -n "$VIDEO_GID" ]; then
+if [ -n "$LASTNIK_UID" ]; then
     printf '%s:%s\n' "$LASTNIK_UID" "$VIDEO_GID" > /etc/safeer-evdi-uporabniki
     chown root:root /etc/safeer-evdi-uporabniki
     chmod 0644 /etc/safeer-evdi-uporabniki
-else
-    # Zagon kot root brez sudo/pkexec: lastnika ne poznamo; star zapis (ime) enota zavrne.
-    echo "Opozorilo: zazeni prek sudo ali pkexec, sicer navidezni zaslon ostane samo za root" >&2
 fi
 systemctl daemon-reload
 modprobe drm_kms_helper

@@ -105,6 +105,44 @@ def test_namestitev_zapise_samo_trenutnega_lastnika():
     assert "> /etc/safeer-evdi-uporabniki" in besedilo
 
 
+def _zazeni_namestitev(tmp_path, zapis=None, video="44", **okolje):
+    """Skripta z laznimi ukazi: prva sprememba (mkdir) se samo zabelezi, install konca s 42, zato se v sistem ne zapise nic."""
+    ukazi, dnevnik = tmp_path / "bin", tmp_path / "dnevnik"
+    ukazi.mkdir(exist_ok=True)
+    dnevnik.write_text("")
+    telesa = {"id": "echo 0", "mokutil": "echo SecureBoot disabled", "getent": "echo 'video:x:%s:'" % video if video else "exit 2",
+              "mkdir": 'echo mkdir >> "%s"' % dnevnik, "install": 'echo install >> "%s"; exit 42' % dnevnik}
+    for ime, telo in telesa.items():
+        (ukazi / ime).write_text("#!/bin/sh\n%s\n" % telo)
+        (ukazi / ime).chmod(0o755)
+    uporabniki = tmp_path / "uporabniki"
+    uporabniki.unlink(missing_ok=True)
+    if zapis is not None:
+        uporabniki.write_text(zapis)
+    skripta = tmp_path / "namesti.sh"
+    skripta.write_text((KOREN / "packaging" / "namesti_navidezni_zaslon.sh").read_text(encoding="utf-8")
+                       .replace("/etc/safeer-evdi-uporabniki", str(uporabniki)), encoding="utf-8")
+    r = subprocess.run(["/bin/sh", str(skripta), "evdi.ko"], capture_output=True, text=True, timeout=20,
+                       env={"PATH": "%s:/usr/bin:/bin" % ukazi, **okolje})
+    return r, dnevnik.read_text().split()
+
+
+def test_namestitev_brez_znanega_uporabnika_nicesar_ne_spremeni(tmp_path):
+    for opis, moznosti in {"root brez sudo": {}, "sudo iz roota": {"SUDO_UID": "0"}, "ni stevilka": {"SUDO_UID": "ana"},
+                           "staro ime v zapisu": {"zapis": "ana\n"}, "root v zapisu": {"zapis": "0:44\n"},
+                           "nicle v sudo": {"SUDO_UID": "00"}, "nicle v zapisu": {"zapis": "00:44\n"},
+                           "ni skupine video": {"SUDO_UID": "1000", "video": ""}}.items():
+        r, spremembe = _zazeni_namestitev(tmp_path, **moznosti)
+        assert (r.returncode, spremembe) == (3, []), (opis, r.returncode, spremembe, r.stderr)
+        assert "sudo" in r.stderr or "video" in r.stderr, opis
+
+
+def test_namestitev_z_znanim_uporabnikom_nadaljuje(tmp_path):
+    for moznosti in ({"SUDO_UID": "1000"}, {"PKEXEC_UID": "1000"}, {"zapis": "1000:44\n"}):
+        r, spremembe = _zazeni_namestitev(tmp_path, **moznosti)
+        assert (r.returncode, spremembe) == (42, ["mkdir", "install"]), (moznosti, r.stderr)
+
+
 def test_enota_evdi_veljavna(tmp_path):
     orodje = _orodje()
     pot = _enote(tmp_path)["safeer-evdi-pravice.service"]

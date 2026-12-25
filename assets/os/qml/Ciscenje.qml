@@ -84,7 +84,8 @@ ColumnLayout {
         Gumb { objectName: "cisPreglej"; besedilo: koren.t("cisPreglej"); visible: !cis.berem; onKlik: cis.preglej() }
     }
     Opis { visible: cis.berem; text: koren.t("nalagam") }
-    Opis { visible: !!cis.p && !cis.p.skupine.length; text: koren.t("cisNic") }
+    Opis { visible: !!cis.p && cis.p.popolno !== false && !cis.p.skupine.length; text: koren.t("cisNic") }
+    Opis { visible: !!cis.p && cis.p.popolno === false; text: koren.t("cisDelno") }
     Repeater {
         model: cis.p ? cis.p.skupine : []
         delegate: Izbira {
