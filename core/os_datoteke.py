@@ -980,11 +980,15 @@ def _nedeljeni_bajti(vir: str, cilj: str) -> int:
         with contextlib.suppress(OSError):
             st = os.lstat(pot)
             n = _mera(pot, _za_kopijo, st)
-            if n and stat.S_ISREG(st.st_mode):
-                if st.st_dev not in deli:
-                    deli[st.st_dev] = _deli_datoteko(pot, cilj)
-                if deli[st.st_dev] and (not _brez_kopije_ob_pisanju(pot) or _deli_datoteko(pot, cilj)):
-                    continue
+            if n and stat.S_ISREG(st.st_mode) and deli.get(st.st_dev, True):
+                if _brez_kopije_ob_pisanju(pot):    # ne odloca za disk in disk ne zanjo
+                    if _deli_datoteko(pot, cilj):
+                        continue
+                else:
+                    if st.st_dev not in deli:
+                        deli[st.st_dev] = _deli_datoteko(pot, cilj)
+                    if deli[st.st_dev]:
+                        continue
             skupaj += n
     return skupaj
 

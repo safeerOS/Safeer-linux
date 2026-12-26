@@ -152,9 +152,12 @@ class TestKopijaBrezProstora(Osnova):
         os.mkdir(os.path.join(self.a, "album"))
         self.redka("album/a", KOS, [(0, os.urandom(KOS))])
         self.redka("album/disk.img", 2 * KOS, [(0, os.urandom(2 * KOS))])
-        with mock.patch.object(D, "_brez_kopije_ob_pisanju", side_effect=lambda pot: pot.endswith(".img")), \
-                mock.patch.object(D, "_deli_datoteko", side_effect=lambda pot, cilj: not pot.endswith(".img")):
-            self.assertEqual(D._nedeljeni_bajti(os.path.join(self.a, "album"), self.b), 2 * KOS)
+        poti = [os.path.join(self.a, "album", ime) for ime in ("a", "disk.img")]
+        for vrsta in (poti, poti[::-1]):             # vrstni red na disku ne sme odlocati
+            with self.subTest(vrsta[0]), mock.patch.object(D, "_datoteke_drevesa", return_value=vrsta), \
+                    mock.patch.object(D, "_brez_kopije_ob_pisanju", side_effect=lambda pot: pot.endswith(".img")), \
+                    mock.patch.object(D, "_deli_datoteko", side_effect=lambda pot, cilj: not pot.endswith(".img")):
+                self.assertEqual(D._nedeljeni_bajti(os.path.join(self.a, "album"), self.b), 2 * KOS)
 
     def test_disk_ki_podatkov_ne_deli_kopijo_zavrne(self):
         with self.poln, mock.patch.object(D.fcntl, "ioctl", side_effect=OSError(errno.EOPNOTSUPP, "ni podprto")):
