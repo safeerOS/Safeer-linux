@@ -481,6 +481,11 @@ class TestSmeti(Osnova):
 
 
 class TestNeodzivnaMapa(Osnova):
+    def setUp(self):
+        super().setUp()
+        D._zastala_branja.clear()
+        D._zadnji_odgovori.clear()
+
     def test_vsak_disk_ima_rok(self):
         """NFS, sshfs ali izpuljen disk: prej je imel rok samo gvfs."""
         spusti = threading.Event()
@@ -604,6 +609,7 @@ class TestNeodzivnaMapa(Osnova):
     def test_sprememba_drugega_programa_ne_dobi_branja_zacetega_pred_njo(self):
         """Nadzor mape javi spremembo, medtem ko prejsnje branje se tece: stran mora dobiti nov seznam."""
         spusti, izidi, klici = threading.Event(), [], []
+        self.addCleanup(spusti.set)
 
         def beri(*_a):
             klici.append(1)
@@ -613,14 +619,41 @@ class TestNeodzivnaMapa(Osnova):
             return {"elementi": ["novo"]}
         nadzor = mock.Mock(_casovniki={}, _zadnje={}, _pogledi={1: self.a}, _NOSILCI="nosilci", SMETI="smeti",
                            _ob_spremembi=lambda pogled: izidi.append(D.preglej(pogled)))
-        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.3), mock.patch.object(D, "_preglej", side_effect=beri):
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 1.0), mock.patch.object(D, "_preglej", side_effect=beri):
             prva = threading.Thread(target=D.preglej, args=(self.a,))
             prva.start()
             time.sleep(0.05)
-            D.NadzorMap._poslji(nadzor, self.a)
+            druga = threading.Thread(target=D.NadzorMap._poslji, args=(nadzor, self.a))
+            druga.start()
+            time.sleep(0.1)
+            self.assertEqual(len(klici), 1)          # viseco branje: sprememba ne doda niti
             spusti.set()
             prva.join()
+            druga.join()
         self.assertEqual([i.get("elementi") for i in izidi], [["novo"]])
+        self.assertGreaterEqual(len(klici), 2)
+        self.assertLessEqual(len(klici), 3)         # oba cakalca lahko osvezita; tretja nit ni kopica
+
+    def test_cakalec_po_spremembi_ne_dobi_starega_seznama(self):
+        """Klic, ki je cakal na viseco branje, po spremembi ne sme dobiti seznama izpred nje."""
+        spusti, klici, izid = threading.Event(), [], []
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            klici.append(1)
+            if len(klici) == 1:
+                spusti.wait(5)
+                return {"elementi": ["staro"]}
+            return {"elementi": ["novo"]}
+        D._zastala_branja.clear()
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 1.0), mock.patch.object(D, "_preglej", side_effect=beri):
+            nit = threading.Thread(target=lambda: izid.append(D.preglej(self.a)))
+            nit.start()
+            time.sleep(0.05)
+            D._spremenjeno()
+            spusti.set()
+            nit.join()
+        self.assertEqual(izid[0].get("elementi"), ["novo"])
 
     def test_socasna_branja_iste_mape_imajo_eno_nit(self):
         spusti, branja = threading.Event(), []
@@ -637,6 +670,286 @@ class TestNeodzivnaMapa(Osnova):
                 n.join()
             spusti.set()
         self.assertEqual(len(branja), 1)
+
+    def test_sprememba_med_visecim_branjem_ne_doda_niti(self):
+        """Mrtva mapa ob pogostih dogodkih: dokler prejsnje branje visi, nova sprememba ne sme zagnati nove niti."""
+        spusti, branja = threading.Event(), []
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            branja.append(1)
+            spusti.wait(5)
+            return {"elementi": []}
+        D._zastala_branja.clear()
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            for _ in range(5):
+                D._spremenjeno()
+                self.assertEqual(D.preglej(self.a).get("napaka"), "ne_odziva")
+            self.assertEqual(len(branja), 1)
+            spusti.set()
+
+    def test_osvezitev_po_spremembi_dobi_svoj_rok(self):
+        """Pocasna mapa: sprememba med branjem ne sme pojesti roka osvezitve, sicer ziva mapa javi ne_odziva."""
+        prva_spusti, klici = threading.Event(), []
+        self.addCleanup(prva_spusti.set)
+
+        def beri(*_a):
+            klici.append(1)
+            if len(klici) == 1:
+                prva_spusti.wait(5)
+                return {"elementi": ["staro"]}
+            time.sleep(0.1)
+            return {"elementi": ["novo"]}
+        D._zastala_branja.clear()
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.2), mock.patch.object(D, "_preglej", side_effect=beri):
+            prva = threading.Thread(target=D.preglej, args=(self.a,))
+            prva.start()
+            time.sleep(0.05)
+            D._spremenjeno()
+            drugi = []
+            druga = threading.Thread(target=lambda: drugi.append(D.preglej(self.a)))
+            druga.start()
+            time.sleep(0.12)
+            prva_spusti.set()
+            prva.join()
+            druga.join()
+        self.assertEqual(drugi[0].get("elementi"), ["novo"])
+        self.assertNotIn("napaka", drugi[0])
+
+    def test_koncano_branje_velja_tudi_ce_je_rok_potekel_med_casom_mape(self):
+        """Zapoznel odgovor je ze tu: pocasno vprasanje casa mape ga ne sme zavreci kot ne_odziva."""
+        spusti = threading.Event()
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            spusti.wait(5)
+            return {"elementi": ["ok"]}
+        D._zastala_branja.clear()
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            self.assertEqual(D.preglej(self.a).get("napaka"), "ne_odziva")
+        spusti.set()
+        time.sleep(0.05)
+        cas = D._zastala_branja[(os.path.abspath(self.a), False)].cas_mape
+
+        def pocasi(*_a):
+            time.sleep(0.1)
+            return cas
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_cas_mape", side_effect=pocasi):
+            izid = D.preglej(self.a)
+        self.assertEqual(izid.get("elementi"), ["ok"])
+        self.assertNotIn("napaka", izid)
+
+    def test_pogoste_spremembe_ne_podaljsajo_cakanja_v_nedogled(self):
+        """Dokler se mapa spreminja, osvezitev ne sme vsakic dobiti novega roka: klic mora odgovoriti."""
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+
+        def beri(*_a):
+            time.sleep(0.03)
+            return {"elementi": ["x"]}
+
+        def spreminjaj():
+            while not stop.wait(0.02):
+                D._spremenjeno()
+
+        D._zastala_branja.clear()
+        nit = threading.Thread(target=spreminjaj)
+        nit.start()
+        konec = []
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.15), mock.patch.object(D, "_preglej", side_effect=beri):
+            klic = threading.Thread(target=lambda: konec.append(D.preglej(self.a)))
+            klic.start()
+            klic.join(1.2)
+            zivo = klic.is_alive()
+            izid = konec[0] if konec else None
+        stop.set()
+        nit.join()
+        self.assertFalse(zivo, "preglej ni odgovoril, dokler so se spremembe ponavljale")
+        self.assertIsNotNone(izid)
+        self.assertNotIn("napaka", izid)
+        self.assertEqual(izid.get("elementi"), ["x"])
+
+    def test_osvezitev_po_casu_mape_ob_roku_vrne_zadnji_seznam(self):
+        """Zapoznel seznam je ze tu, mapa se je spremenila, osvezitev pa visi: prazen ne_odziva bi skril, kar je disk ze dal."""
+        spusti, osvezitev = threading.Event(), threading.Event()
+        self.addCleanup(spusti.set)
+        self.addCleanup(osvezitev.set)
+
+        def beri(*_a):
+            if not spusti.is_set():
+                spusti.wait(5)
+                return {"napaka": "", "elementi": ["staro"]}
+            osvezitev.wait(5)
+            return {"napaka": "", "elementi": ["novo"]}
+        D._zastala_branja.clear()
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            self.assertEqual(D.preglej(self.a).get("napaka"), "ne_odziva")
+        spusti.set()
+        time.sleep(0.05)
+        with open(os.path.join(self.a, "od drugod.txt"), "w"):
+            pass
+        os.utime(self.a, ns=(1, 1))
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            izid = D.preglej(self.a)
+            self.assertEqual(izid.get("elementi"), ["staro"])
+            self.assertFalse(izid.get("napaka"))
+            znova = D.preglej(self.a)
+        self.assertEqual(znova.get("elementi"), ["staro"])
+        self.assertFalse(znova.get("napaka"))
+
+    def test_cas_mape_cez_rok_ne_zavrze_zapoznelega_seznama(self):
+        """Vprasanje casa mape ni odgovorilo: to ni dokaz, da se je mapa spremenila."""
+        spusti = threading.Event()
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            spusti.wait(5)
+            return {"elementi": ["ok"]}
+        D._zastala_branja.clear()
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            self.assertEqual(D.preglej(self.a).get("napaka"), "ne_odziva")
+        spusti.set()
+        time.sleep(0.05)
+
+        pravi_stat = os.stat
+
+        def stat_visi(pot, *a, **k):
+            if os.path.abspath(str(pot)) == os.path.abspath(self.a):
+                time.sleep(1.2)
+            return pravi_stat(pot, *a, **k)
+        with mock.patch.object(D, "_preglej", side_effect=AssertionError("ni treba brati znova")), mock.patch.object(
+                D.os, "stat", side_effect=stat_visi):
+            izid = D.preglej(self.a)
+        self.assertEqual(izid.get("elementi"), ["ok"])
+        self.assertNotIn("napaka", izid)
+
+    def test_izginula_mapa_ne_obudi_starega_seznama(self):
+        """Ko mapa izgine, poznejsi viseci poskus ne sme vrniti prejsnjih datotek."""
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["staro"]}):
+            self.assertEqual(D.preglej(self.a).get("elementi"), ["staro"])
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "ni_mape", "elementi": []}):
+            self.assertEqual(D.preglej(self.a).get("napaka"), "ni_mape")
+        spusti = threading.Event()
+        self.addCleanup(spusti.set)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(
+                D, "_preglej", side_effect=lambda *_a: spusti.wait(5) or {"napaka": "", "elementi": ["novo"]}):
+            izid = D.preglej(self.a)
+        self.assertEqual(izid.get("napaka"), "ne_odziva")
+        self.assertEqual(izid.get("elementi"), [])
+
+    def test_neprebran_ni_mape_zbrise_predpomnilnik(self):
+        """Koncan ni_mape, ki ga vzemi() zavrze ob spremembi _rod ali po roku, ne sme pustiti starega seznama."""
+        for nacin in ("rod", "cas"):
+            with self.subTest(nacin=nacin):
+                D._zastala_branja.clear()
+                D._zadnji_odgovori.clear()
+                with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["staro"]}):
+                    self.assertEqual(D.preglej(self.a).get("elementi"), ["staro"])
+
+                spusti_ni = threading.Event()
+                self.addCleanup(spusti_ni.set)
+
+                def beri_ni(*_a):
+                    spusti_ni.wait(5)
+                    return {"napaka": "ni_mape", "elementi": []}
+
+                with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri_ni):
+                    self.assertEqual(D.preglej(self.a).get("elementi"), ["staro"])
+                f_ni = D._zastala_branja[(os.path.abspath(self.a), False)]
+                spusti_ni.set()
+                self.assertEqual(f_ni.result(5).get("napaka"), "ni_mape")
+
+                if nacin == "rod":
+                    D._spremenjeno()
+                else:
+                    f_ni.koncano -= D._ZAPOZNELO_VELJA_S + 1
+
+                visi = threading.Event()
+                self.addCleanup(visi.set)
+                with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(
+                        D, "_preglej", side_effect=lambda *_a: visi.wait(5) or {"napaka": "", "elementi": ["novo"]}):
+                    izid = D.preglej(self.a)
+                self.assertEqual(izid.get("napaka"), "ne_odziva")
+                self.assertEqual(izid.get("elementi"), [])
+
+    def test_starejsi_uspeh_ne_povozi_novejsega_ni_mape(self):
+        """Starejsi uspeh, ki konca po novejsem ni_mape, ne sme znova zapisati starega seznama v predpomnilnik."""
+        D._zastala_branja.clear()
+        D._zadnji_odgovori.clear()
+        zacel_staro = threading.Event()
+        spusti_staro = threading.Event()
+        self.addCleanup(spusti_staro.set)
+
+        def beri_staro(*_a):
+            zacel_staro.set()
+            spusti_staro.wait(5)
+            return {"napaka": "", "elementi": ["staro"]}
+
+        with mock.patch.object(D, "_preglej", side_effect=beri_staro):
+            f_staro = D._beri_v_niti(self.a, False)
+            self.assertTrue(zacel_staro.wait(5))
+
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "ni_mape", "elementi": []}):
+            self.assertEqual(D.preglej(self.a).get("napaka"), "ni_mape")
+
+        spusti_staro.set()
+        self.assertEqual(f_staro.result(5).get("elementi"), ["staro"])
+        # Tudi ce bi starejsi Future se obstajal in bi ga klicatelj prebral (npr. prek zadnji), predpomnilnik ostane prazen.
+        visi = threading.Event()
+        self.addCleanup(visi.set)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(
+                D, "_preglej", side_effect=lambda *_a: visi.wait(5) or {"napaka": "", "elementi": ["novo"]}):
+            izid = D.preglej(self.a)
+        self.assertEqual(izid.get("napaka"), "ne_odziva")
+        self.assertEqual(izid.get("elementi"), [])
+
+    def test_starejsi_klicatelj_ne_povozi_novejsega_ni_mape(self):
+        """Klicatelj, ki vrne starejsi uspeh (zadnji), ne sme povoziti novejsega ni_mape v predpomnilniku."""
+        D._zastala_branja.clear()
+        D._zadnji_odgovori.clear()
+        spusti_drugega = threading.Event()
+        self.addCleanup(spusti_drugega.set)
+        klicev = [0]
+        pravi_beri_v_niti = D._beri_v_niti
+        drugi_odgovor = []
+
+        def beri(*_a):
+            klicev[0] += 1
+            if klicev[0] == 1:
+                D._spremenjeno()                    # med branjem se mapa spremeni -> preglej shrani zadnji in zazene osvezitev
+                return {"napaka": "", "elementi": ["staro"]}
+            spusti_drugega.wait(5)
+            return {"napaka": "ni_mape", "elementi": []}
+
+        def ovoj_beri(pot, skrite):
+            f = pravi_beri_v_niti(pot, skrite)
+            if klicev[0] <= 1 and not drugi_odgovor:
+                pravi_result = f.result
+                vmes = [False]
+
+                def result_z_novejsim(*a, **k):
+                    if not vmes[0]:
+                        vmes[0] = True
+                        spusti_drugega.set()        # novejsi ni_mape konca in se prebere PREDEN starejsi zakljuci preglej()
+                        drugi_odgovor.append(D.preglej(self.a))
+                    return pravi_result(*a, **k)
+
+                f.result = result_z_novejsim
+            return f
+
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(
+                D, "_preglej", side_effect=beri), mock.patch.object(D, "_beri_v_niti", side_effect=ovoj_beri):
+            izid1 = D.preglej(self.a)               # osvezitev visi cez rok -> vrne zadnji (["staro"])
+        self.assertEqual(izid1.get("elementi"), ["staro"])
+        self.assertEqual(drugi_odgovor[0].get("napaka"), "ni_mape")
+
+        visi = threading.Event()
+        self.addCleanup(visi.set)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(
+                D, "_preglej", side_effect=lambda *_a: visi.wait(5) or {"napaka": "", "elementi": ["novo"]}):
+            izid2 = D.preglej(self.a)
+        self.assertEqual(izid2.get("napaka"), "ne_odziva")
+        self.assertEqual(izid2.get("elementi"), [])
 
     def test_napaka_branja_ne_postane_neodzivnost(self):
         with mock.patch.object(D, "_preglej", side_effect=RuntimeError("napaka")), self.assertRaises(RuntimeError):
