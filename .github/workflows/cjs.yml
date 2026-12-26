@@ -1,0 +1,51 @@
+name: cjs 115.2 s popravkom ciscenja
+on:
+  push:
+    branches: ['cjs-115-popravek']
+permissions:
+  contents: read
+jobs:
+  gradnja:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        razlicica: [izvirnik, popravek]
+    steps:
+      - name: Vir cjs 115.2 in popravek te veje
+        env:
+          CJS_SHA: 1772434224eb6e56d98d4a23d4684a6e4c349dce
+        run: |
+          set -euo pipefail
+          git init -q veja && git -C veja fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA" && git -C veja checkout -q FETCH_HEAD
+          git init -q cjs && git -C cjs fetch -q --depth 1 https://github.com/linuxmint/cjs "$CJS_SHA" && git -C cjs checkout -q FETCH_HEAD
+          test "$(git -C cjs rev-parse HEAD)" = "$CJS_SHA"
+      - name: Uporabi popravek
+        if: matrix.razlicica == 'popravek'
+        run: |
+          set -euo pipefail
+          patch -d cjs -p1 --fuzz=0 < veja/popravek-cjs-115.2.diff
+          ! grep -nE 'gjs->sweeping\(\)' cjs/gi/*.cpp
+      - name: Gradnja in uradni preizkusi cjs
+        env:
+          DEBEMAIL: info@safeer.si
+          DEBFULLNAME: Safeer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends devscripts equivs
+          cd cjs
+          dch --force-distribution -D zena -v '115.2+mint22.3+safeer1' 'Preverjaj dejansko stanje ciscenja pomnilnika (GNOME gjs 4e53510fbc).'
+          sudo mk-build-deps -i -r -t 'apt-get -yq --no-install-recommends' debian/control
+          dpkg-buildpackage -b -us -uc
+      - name: Zgoscene vrednosti
+        run: |
+          set -euo pipefail
+          mkdir izhod && mv ./*.deb izhod/ && cd izhod && sha256sum ./*.deb | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cjs-${{ matrix.razlicica }}
+          path: izhod/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,40 @@
+diff -ru a/gi/function.cpp b/gi/function.cpp
+--- a/gi/function.cpp	2026-12-26 05:08:47.929359519 +0100
++++ b/gi/function.cpp	2026-12-26 05:08:48.152275341 +0100
+@@ -25,6 +25,7 @@
+ #include <js/Class.h>
+ #include <js/ErrorReport.h>  // for JS_ReportOutOfMemory
+ #include <js/Exception.h>
++#include <js/HeapAPI.h>  // for RuntimeHeapIsCollecting
+ #include <js/PropertyAndElement.h>
+ #include <js/PropertyDescriptor.h>  // for JSPROP_PERMANENT
+ #include <js/PropertySpec.h>
+@@ -317,7 +318,7 @@
+ 
+     JSContext* context = this->context();
+     GjsContextPrivate* gjs = GjsContextPrivate::from_cx(context);
+-    if (G_UNLIKELY(gjs->sweeping())) {
++    if (JS::RuntimeHeapIsCollecting()) {
+         warn_about_illegal_js_callback(
+             "during garbage collection",
+             "destroying a Clutter actor or GTK widget with ::destroy signal "
+diff -ru a/gi/value.cpp b/gi/value.cpp
+--- a/gi/value.cpp	2026-12-26 05:08:47.935359510 +0100
++++ b/gi/value.cpp	2026-12-26 05:08:48.152523536 +0100
+@@ -20,6 +20,7 @@
+ #include <js/Conversions.h>
+ #include <js/Exception.h>
+ #include <js/GCVector.h>  // for RootedVector
++#include <js/HeapAPI.h>  // for RuntimeHeapIsCollecting
+ #include <js/Realm.h>
+ #include <js/RootingAPI.h>
+ #include <js/TypeDecls.h>
+@@ -131,7 +132,7 @@
+ 
+     context = m_cx;
+     GjsContextPrivate* gjs = GjsContextPrivate::from_cx(context);
+-    if (G_UNLIKELY(gjs->sweeping())) {
++    if (JS::RuntimeHeapIsCollecting()) {
+         GSignalInvocationHint *hint = (GSignalInvocationHint*) invocation_hint;
+         std::ostringstream message;
+ 
