@@ -3405,8 +3405,7 @@ class SafeerOS(Gtk.Application):
         g = self._delovno_obmocje(zaslon) if zaslon else None
         x0, y0, sirina, visina = (g.x, g.y, g.width, g.height) if g else (0, 0, 1280, 800)
         if tiho:
-            # Obnova po posodobitvi: skrita plosca se pokaze ze pomanjsana (GTK: minimize pred prikazom; izmerjeno
-            # 25. 12. 2026 na X11/Muffin, okno ni nikoli aktivno), vidna ostane, kjer je. Brez _v_ospredje in fokusa.
+            # Obnova po posodobitvi: skrita plosca se pokaze pomanjsana, vidna ostane, kjer je. Brez _v_ospredje in fokusa.
             if tiho == "zaprt":
                 # Ostane zaprt; zavihke sprosti kot ob zaprtju (_skrij_splet_na_namizju).
                 if not okno.get_visible() and not getattr(self, "_sprosti_splet_id", 0):
@@ -3415,10 +3414,9 @@ class SafeerOS(Gtk.Application):
             elif not okno.get_visible():
                 okno.set_default_size(sirina, visina)
                 x11.premakni(okno, x0, y0)
-                okno.minimize()
-                okno.maximize()
-                okno.set_visible(True)
+                x11.prikazi_pomanjsano(okno, GLib)
             return bool(self._spletni_namizje.odpri_povezavo(url))
+        x11.prekini_pomanjsano(okno)            # tiha obnova se morda se tece
         # Lastnik, 11. 10. 2026: Splet se odpre cez cel zaslon (kot Safeer Player) - pult in dock ostaneta vidna.
         okno.set_default_size(sirina, visina)
         x11.premakni(okno, x0, y0)

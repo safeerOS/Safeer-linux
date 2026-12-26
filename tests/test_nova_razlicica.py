@@ -713,8 +713,16 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertFalse(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True, tiho=True))
         lazna._ustvari_spletni.assert_not_called()
 
+    def test_uporabnikov_splet_prekine_tiho_pomanjsanje(self):
+        lazna = mock.MagicMock()
+        lazna._peskovnik_na_voljo.return_value = True
+        with mock.patch.object(self.os_, "x11") as x11, mock.patch.object(self.os_, "_v_ospredje"):
+            self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/")
+        x11.prekini_pomanjsano.assert_called_once_with(lazna._plosca_spleta)
+        x11.prikazi_pomanjsano.assert_not_called()
+
     def test_tiho_na_namizju_plosca_nastane_pomanjsana(self):
-        """Izmerjeno 25. 12. 2026 (X11, Muffin): okno, pomanjsano pred prvim prikazom, ni nikoli aktivno (0 od 30)."""
+        """Prikaz brez utripa je v core/x11.prikazi_pomanjsano (tests/test_x11_pomanjsano.py)."""
         lazna = mock.Mock(okno=None)
         lazna._splet_na_namizju.return_value = True
         self.assertTrue(self.os_.SafeerOS._splet(lazna, "https://www.24ur.com/", True, tiho=True))
@@ -723,13 +731,12 @@ class ShraniInObnovi(unittest.TestCase):
             lazna = mock.MagicMock()
             lazna._peskovnik_na_voljo.return_value = True
             lazna._plosca_spleta.get_visible.return_value = vidna
-            klici = []
-            lazna._plosca_spleta.minimize.side_effect = lambda: klici.append("minimize")
-            lazna._plosca_spleta.set_visible.side_effect = lambda v: klici.append(("set_visible", v))
-            lazna._plosca_spleta.maximize.side_effect = lambda: klici.append("maximize")
-            with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "_v_ospredje") as v_ospredje:
+            with mock.patch.object(self.os_, "x11") as x11, mock.patch.object(self.os_, "_v_ospredje") as v_ospredje:
                 self.os_.SafeerOS._splet_na_namizju(lazna, "https://www.24ur.com/", tiho=True)
-            self.assertEqual(klici, [] if vidna else ["minimize", "maximize", ("set_visible", True)])
+            self.assertEqual(x11.prikazi_pomanjsano.call_args_list,
+                             [] if vidna else [mock.call(lazna._plosca_spleta, self.os_.GLib)])
+            x11.prekini_pomanjsano.assert_not_called()
+            lazna._plosca_spleta.set_visible.assert_not_called()
             v_ospredje.assert_not_called()
             lazna._plosca_spleta.present.assert_not_called()
             lazna._spletni_namizje.odpri_povezavo.assert_called_once_with("https://www.24ur.com/")

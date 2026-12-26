@@ -262,6 +262,18 @@ class Povezava:
             d.xclient.data[i] = ctypes.c_long(v).value
         self.L.XSendEvent(self.dpy, self.koren, 0, _SUBSTRUCTURE_REDIRECT_MASK | _SUBSTRUCTURE_NOTIFY_MASK, byref(d))
 
+    def skrij_obliko(self, okno: int, skrij: bool) -> None:
+        """Prazna oblika (XShape): okno ne narise nicesar in ne prestreza klikov; skrij=False jo odstrani."""
+        try:
+            x = ctypes.cdll.LoadLibrary("libXext.so.6")
+        except OSError:
+            return
+        if skrij:       # ShapeBounding = 0, ShapeSet = 0, Unsorted = 0
+            x.XShapeCombineRectangles(c_void_p(self.dpy), c_ulong(okno), 0, 0, 0, None, 0, 0, 0)
+        else:
+            x.XShapeCombineMask(c_void_p(self.dpy), c_ulong(okno), 0, 0, 0, c_ulong(0), 0)
+        self.L.XSync(self.dpy, 0)
+
     def poslji(self) -> None:
         self.L.XFlush(self.dpy)
 
@@ -574,6 +586,54 @@ def premakni(okno, x: int, y: int) -> bool:
             p.L.XMoveWindow(p.dpy, x_, int(x), int(y))
             p.poslji()
     return True
+
+
+def prikazi_pomanjsano(okno, GLib) -> None:
+    """Skrito okno (brez okvirja) pokaze pomanjsano in povecano, ne da bi se videlo.
+
+    GTK4 na X11 okno, pomanjsano pred prikazom, najprej preslika in sele nato prosi za pomanjsanje; prosnja, ki prehiti
+    upravitelja oken, se izgubi. Izmerjeno 26. 12. 2026 (Muffin): vidno 0,3 do 0,7 s, vcasih ostane odprto. Zato ima okno
+    do konca animacije pomanjsanja prazno obliko, prosnja pa se ponavlja. Namig IconicState ne pomaga (GTK ga ob prikazu
+    prepise), Gtk set_opacity pa okno po odprtju pusti nevidno. Neha, ko okno odpre ali zapre uporabnik, in po
+    80 taktih (4 s). Aktivno okno ni znak uporabnika: fokus ob prikazu lahko da upravitelj oken sam."""
+    okno.realize()
+    p, x, povrsina = povezava(), xid(okno), povrsina_x11(okno)
+    na_x11 = p is not None and x and povrsina is not None       # Wayland stanja »pomanjsano« ne pove
+    if na_x11:
+        p.skrij_obliko(x, True)
+    okno.minimize()
+    okno.maximize()
+    okno.set_visible(True)
+    if not na_x11:
+        return
+    from gi.repository import Gdk
+    okno._safeer_pomanjsuje = x
+    takt, od = 0, 0         # takti, ne ura: zasedena glavna nit ob zagonu ne sme porabiti roka
+
+    def pogled() -> bool:
+        nonlocal takt, od
+        if not okno._safeer_pomanjsuje:
+            return False
+        takt += 1
+        pomanjsano = bool(povrsina.get_state() & Gdk.ToplevelState.MINIMIZED)
+        if pomanjsano and not od:
+            od = takt
+        if not okno.get_visible() or takt > 80 or (od and (not pomanjsano or takt - od > 12)):
+            prekini_pomanjsano(okno)
+            return False
+        if not pomanjsano and takt % 6 == 0:
+            povrsina.minimize()
+        return True
+    GLib.timeout_add(50, pogled)
+
+
+def prekini_pomanjsano(okno) -> None:
+    """Konec prikazi_pomanjsano: okno je spet vidno in ga nic vec ne pomanjsa."""
+    x = getattr(okno, "_safeer_pomanjsuje", 0)
+    p = povezava()
+    if x and p is not None:
+        okno._safeer_pomanjsuje = 0
+        p.skrij_obliko(x, False)
 
 
 def rezerviraj(okno, levo: int = 0, desno: int = 0, vrh: int = 0, dno: int = 0,
