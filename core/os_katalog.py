@@ -1956,6 +1956,7 @@ class Katalog:
             tok = tok_za_predvajalnik(item, url)
             if tok:
                 argumenti.append(tok)    # glave toka in druge razlicice (samo, ce jih vnos ima)
+            kartica = getattr(self.mc, "_dynamic_items", {}).get(ident)      # brez prijave v naslovu, kot jo vidi katalog
             ok = self._v_glavni_pocakaj(lambda: self._zahteva_velja(moja) and self._predvajaj(*argumenti))
             if not ok:
                 return None if not self._zahteva_velja(moja) else dict(item, native=True, napaka_koda="tok")
@@ -1965,6 +1966,8 @@ class Katalog:
             self._predvajano[url] = {"id": str(item.get("id") or ident), "zvok": vrsta in ("medij", "radio"), "vrsta": vrsta,
                                      "kljuc": kljuc, "zaseben": zaseben,
                                      "izvajalec": str(item.get("izvajalec") or "")[:200], "slika": str(item.get("slika") or "")[:2048]}
+            if isinstance(kartica, dict) and kartica.get("vrsta") == "tv-v-zivo":
+                self._predvajano[url]["toki"] = os_media.MediaCenter._toki(kartica)
             if vrsta == "video":
                 # IMDb oznaka za »Poisci podnapise na spletu« v predvajalniku (core/podnapisi_splet.py)
                 from . import podnapisi_splet
@@ -1993,7 +1996,7 @@ class Katalog:
         item = mc._dynamic_items.get(ident)
         if not isinstance(item, dict) or os_media.lastni_vir(item):   # na lastnem strezniku je vedno na voljo
             return False
-        if mc._samo_seznam(item) and uri not in mc._toki(item) | {item.get("url")}:
+        if mc._samo_seznam(item) and "toki" in zapis and mc._toki(item) - zapis["toki"]:
             return False                    # seznam se je medtem zamenjal: nov tok se ni preizkusen
         if mc.skrij_kanal(item):
             # Kanal s seznama IPTV ni zaigral: takoj skrit (lastnik, 25. 10. 2026: »kar ne deluje, se naj nikoli vec ne

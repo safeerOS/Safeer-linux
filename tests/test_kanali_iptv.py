@@ -556,7 +556,7 @@ class Katalog(unittest.TestCase):
     SEZNAM = "https://iptv-org.github.io/iptv/countries/si.m3u"
 
     def setUp(self):
-        self.mapa = tempfile.TemporaryDirectory()
+        self.mapa = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)     # katalog se shrani v ozadju
         self.addCleanup(self.mapa.cleanup)
         stevci = {}
         vnosi = _razcleni(self.SEZNAM, _seznam_si(), stevci)
@@ -667,15 +667,30 @@ class Katalog(unittest.TestCase):
             self.mc._zapomni_kartico(star, iz_pogleda=True)          # star pogled, odprt pozneje, novega ne povozi
             self.assertEqual(self.mc.resolve(star["id"])["url"], "http://a.primer.test/nov")
 
-    def test_napaka_starega_toka_ne_skrije_novega(self):
-        """Seznam se je zamenjal med klikom in napako predvajalnika: nov tok se ni preizkusen, zato ostane viden."""
+    def test_ob_napaki_se_skrije_samo_preizkuseni_kanal(self):
+        """Pot od klika do napake: mrtev kanal se skrije (tudi s prijavo v naslovu), nepreizkusen nov tok ostane viden."""
         from core.os_katalog import Katalog as Lupina
-        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/nov"})
-        kartica = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]
-        lupina = mock.Mock(mc=self.mc, _predvajano={"http://a.primer.test/%s" % x: {"id": kartica["id"]} for x in ("star", "nov")})
-        self.assertFalse(Lupina.predvajanje_ni_uspelo(lupina, "http://a.primer.test/star"))
-        self.assertEqual(self.mc.resolve(kartica["id"])["url"], "http://a.primer.test/nov")
-        self.assertTrue(Lupina.predvajanje_ni_uspelo(lupina, "http://a.primer.test/nov"))      # pravi mrtvi tok se skrije
+        igrano = []
+        lupina = Lupina(self.mapa.name, lambda *a: None, lambda f: f(), lambda uri, *a, **k: igrano.append(uri) or True,
+                        lambda u: True, lambda *a: True, lambda u: True)
+        lupina._mc = self.mc
+        prvi = {"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/1.m3u8"}
+        drugi = dict(prvi, url="http://b.primer.test/2.m3u8")
+        for ime, prijava, prej, pozneje, skrit in (
+                ("mrtev", "", [prvi], [prvi], True), ("mrtev s prijavo", "?api_key=x", [prvi], [prvi], True),
+                ("nov naslov", "", [prvi], [drugi], False), ("nov rezervni tok", "", [prvi], [prvi, drugi], False),
+                ("en tok manj", "", [prvi, drugi], [prvi], True)):
+            with self.subTest(ime), mock.patch.object(self.mc, "s_prijavo", side_effect=lambda u, *a, p=prijava: u + p), \
+                    mock.patch.object(self.mc, "_prijave_streznikov", return_value=[1]), \
+                    mock.patch.object(self.mc, "skrij_kanal", return_value=True) as skrij:
+                self.mc._dynamic_items.clear()
+                self._viri(*prej)
+                ident = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]["id"]
+                lupina._predvajaj_vnos([ident])
+                self.assertEqual(igrano[-1], prvi["url"] + prijava)
+                self._viri(*pozneje)
+                self.mc.catalog("", "tv-v-zivo")
+                self.assertEqual((lupina.predvajanje_ni_uspelo(igrano[-1]), skrij.called), (skrit, skrit))
 
     def test_hkratna_lupa_in_katalog_ne_pustita_napacne_oznake(self):
         """Katalog in lupa zapiseta isto kartico hkrati: po obeh velja kartica kataloga, ne glede na vrstni red."""
