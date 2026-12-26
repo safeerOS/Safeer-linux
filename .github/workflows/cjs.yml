@@ -38,7 +38,8 @@ jobs:
           cd cjs
           dch --force-distribution -D zena -v '115.2+mint22.3+safeer1' 'Preverjaj dejansko stanje ciscenja pomnilnika (GNOME gjs 4e53510fbc).'
           sudo mk-build-deps -i -r -t 'apt-get -yq --no-install-recommends' debian/control
-          dpkg-buildpackage -b -us -uc
+          dpkg-buildpackage -b -us -uc 2>&1 | tee ../gradnja.log
+          if [ '${{ matrix.razlicica }}' = popravek ] && grep -E 'gi/(function|value)\.cpp:[0-9:]+ warning:' ../gradnja.log; then echo 'Opozorilo v spremenjeni datoteki'; exit 1; fi
       - name: Zgoscene vrednosti
         run: |
           set -euo pipefail
