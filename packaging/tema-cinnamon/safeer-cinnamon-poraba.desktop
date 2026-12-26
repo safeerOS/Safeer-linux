@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Safeer Cinnamon: battery applet fix
+Comment=Uses the fixed battery applet only while the system one is the version it was made for
+Exec=safeer-cinnamon --poraba
+TryExec=safeer-cinnamon
+OnlyShowIn=X-Cinnamon;
+NoDisplay=true
+X-GNOME-Autostart-Phase=PreDisplayServer

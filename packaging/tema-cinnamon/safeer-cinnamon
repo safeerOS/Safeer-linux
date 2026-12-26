@@ -506,6 +506,26 @@ varen_ponovni_zagon() {   # $1 = dodaj | odstrani
     return 0
 }
 
+# Popravljen Mintov applet porabe (26. 12. 2026): izvirnik Cinnamona 6.6.9 ob vsakem signalu porabe znova zgradi meni in
+# pri tem izgublja pomnilnik. Povezava v domaci mapi ima prednost pred sistemskim appletom; nastavitve in mesto v pultu
+# ostanejo. Velja samo, dokler je Mintov applet tocno tisti, na katerem popravek temelji; brez paketa je povezava
+# pretrgana in Cinnamon vzame sistemskega. Uporabnikove kopije se ne dotaknemo. Velja od naslednje prijave: pri vsaki
+# postavitvi jo pred zagonom Cinnamona preveri samozagon safeer-cinnamon-poraba.desktop (--poraba).
+poraba() {   # $1 = dodaj | odstrani
+    local nas="$SKUPNO/popravki/power@cinnamon.org" vsota=""
+    local cilj="${XDG_DATA_HOME:-$HOME/.local/share}/cinnamon/applets/power@cinnamon.org"
+    if [ "$1" = dodaj ] && [ -d "$nas" ]; then
+        vsota="$(sha256sum "$KOREN/usr/share/cinnamon/applets/power@cinnamon.org/applet.js" 2>/dev/null)"
+        vsota="${vsota%% *}"
+    fi
+    if [ -n "$vsota" ] && grep -qx "$vsota" "$nas.sha256" 2>/dev/null; then
+        [ -e "$cilj" ] || [ -L "$cilj" ] || { mkdir -p "${cilj%/*}" && ln -sn "$nas" "$cilj"; }
+    elif [ "$(readlink "$cilj" 2>/dev/null)" = "$nas" ]; then
+        rm -f "$cilj"
+    fi
+    return 0
+}
+
 obvestila_enkrat() { [ -e "$MAPA/obvestila-ponujena" ] || { mkdir -p "$MAPA"; obvestila dodaj; : > "$MAPA/obvestila-ponujena"; }; }
 
 # Ze vklopljen Safeer Cinnamon iz starejse razlicice dobi Misko enkrat; ce jo uporabnik odstrani, je ne vracamo.
@@ -1275,6 +1295,7 @@ vklopi() {
     prostori_razsiritev dodaj
     obvestila_enkrat
     varen_ponovni_zagon dodaj
+    poraba dodaj
 }
 
 izklopi() {
@@ -1300,6 +1321,7 @@ izklopi() {
     obvestila odstrani
     rm -f "$MAPA/obvestila-ponujena"
     varen_ponovni_zagon odstrani
+    poraba odstrani
     seznam_oken_vrni
     # "Vrni prejsnji videz" vrne tudi zagonski in prijavni zaslon, ce ju je uporabnik vklopil.
     # (SAFEER_CINNAMON_BREZ_SISTEMA: preizkusi ukaza se sistemskih nastavitev ne dotikajo.)
@@ -1396,6 +1418,7 @@ case "${1:-}" in
                                  dock_zazeni
                                  [ "$(profil_trenutni)" = dock ] && dock_straza
                              fi ;;
+    --poraba)                if [ -f "$VKLOPLJENO" ]; then poraba dodaj; else poraba odstrani; fi ;;
     --straza)                [ -f "$VKLOPLJENO" ] && [ -f "$AUTOSTART" ] && dock_straza ;;
     --plank)                 command -v plank >/dev/null 2>&1 && plank_zazeni ;;
     --dock-ozivi)            if [ -f "$VKLOPLJENO" ] && [ -f "$AUTOSTART" ]; then dock_ozivi; fi ;;

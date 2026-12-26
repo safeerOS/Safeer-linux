@@ -12,6 +12,10 @@ Izpeljano iz:
   Cinnamon, GTK 3/4 in obrobe oken uvozijo Mint-Y-Dark-Blue iz sistema; tema doda le
   prekrivne sloge. metacity-1 je povezava na Mint-Y, gtk-2.0 na Mint-Y-Dark-Blue.
 
+- Applet porabe popravki/power@cinnamon.org: Cinnamon 6.6.9, Linux Mint, GPL-2.0-or-later, spremenil Safeer
+  26. 12. 2026 (meni se gradi samo ob spremembi naprav; odstranjen applet odklopi signale).
+  https://github.com/linuxmint/cinnamon
+
 Ozadja (ozadje/: safeer-gore-16-9.svg in PNG iz njega; safeer-aurora/zora/globina.jpg, narisana s
 tools/ozadja_cinnamon.py): Safeer, del te teme, GPL-3.0-or-later.
 

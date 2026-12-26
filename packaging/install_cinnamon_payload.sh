@@ -32,6 +32,10 @@ chmod 644 "$ROOT/usr/share/cinnamon/applets/miska@safeer.si/"*
 cp -a "$T/appleti/obvestila@safeer.si" "$ROOT/usr/share/cinnamon/applets/"
 find "$ROOT/usr/share/cinnamon/applets/obvestila@safeer.si" -type d -exec chmod 755 {} +
 find "$ROOT/usr/share/cinnamon/applets/obvestila@safeer.si" -type f -exec chmod 644 {} +
+# Popravljen Mintov applet porabe: zunaj map Cinnamona, vklopi ga safeer-cinnamon (poraba) samo ob znanem izvirniku.
+cp -a "$T/popravki" "$ROOT/usr/share/safeer-cinnamon/"
+find "$ROOT/usr/share/safeer-cinnamon/popravki" -type d -exec chmod 755 {} +
+install -D -m 644 "$T/safeer-cinnamon-poraba.desktop" "$ROOT/etc/xdg/autostart/safeer-cinnamon-poraba.desktop"
 # Razsiritev Muffin/Cinnamon Safeer Prostori (Mission Control: zivi kloni oken, trak prostorov, varen zgornji rob).
 mkdir -p "$ROOT/usr/share/cinnamon/extensions"
 cp -a "$T/razsiritve/prostori@safeer.si" "$ROOT/usr/share/cinnamon/extensions/"

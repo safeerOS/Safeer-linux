@@ -1075,6 +1075,76 @@ class TestTemaCinnamon(unittest.TestCase):
             self.APPLETI = prej
             self.ZACETNO = TestTemaCinnamon.ZACETNO
 
+    def test_popravljena_poraba_samo_ob_znanem_izvirniku(self):
+        """Popravljen Mintov applet porabe je povezava v domaci mapi: velja samo ob izvirniku, na katerem popravek temelji.
+        Ko Mint applet posodobi ali uporabnik temo izklopi, povezave ni; uporabnikove kopije se ne dotaknemo."""
+        import hashlib
+        tmp = tempfile.mkdtemp()
+        try:
+            o = self._okolje(tmp)
+            sistem = os.path.join(o["koren"], "usr", "share", "cinnamon", "applets", "power@cinnamon.org", "applet.js")
+            popravki = os.path.join(o["koren"], "usr", "share", "safeer-cinnamon", "popravki")
+            nas = os.path.join(popravki, "power@cinnamon.org")
+            os.makedirs(os.path.dirname(sistem))
+            os.makedirs(nas)
+            with open(sistem, "w") as f:
+                f.write("izvirnik")
+            with open(nas + ".sha256", "w") as f:
+                f.write(hashlib.sha256(b"izvirnik").hexdigest() + "\n")
+            cilj = os.path.join(o["env"].get("XDG_DATA_HOME") or os.path.join(o["env"]["HOME"], ".local", "share"),
+                                "cinnamon", "applets", "power@cinnamon.org")
+            self._ukaz(o, "--profil", "dock")
+            self.assertEqual(os.readlink(cilj), nas)
+            self._ukaz(o, "--profil", "dock")
+            self.assertEqual(os.readlink(cilj), nas)
+            self.assertEqual(os.listdir(nas), [])           # ponovni vklop ne naredi povezave v mapi paketa
+            with open(sistem, "w") as f:
+                f.write("novejsi Mint")
+            self._ukaz(o, "--poraba")                       # ob prijavi
+            self.assertFalse(os.path.lexists(cilj))
+            with open(sistem, "w") as f:
+                f.write("izvirnik")
+            self._ukaz(o, "--profil", "videz")              # brez docka in seje: ostane samo prijavni ukaz
+            self.assertTrue(os.path.islink(cilj))
+            os.remove(cilj)
+            self._ukaz(o, "--poraba")                       # ze vklopljena postavitev po posodobitvi paketa
+            self.assertEqual(os.readlink(cilj), nas)
+            self._ukaz(o, "--izklopi")
+            self.assertFalse(os.path.lexists(cilj))
+            self._ukaz(o, "--poraba")                       # Safeer Cinnamon ni vklopljen
+            self.assertFalse(os.path.lexists(cilj))
+            os.makedirs(cilj)                               # uporabnikova kopija
+            for ukaz in (("--profil", "dock"), ("--izklopi",)):
+                self._ukaz(o, *ukaz)
+                self.assertTrue(os.path.isdir(cilj) and not os.path.islink(cilj))
+            os.rmdir(cilj)
+            os.symlink(tmp, cilj)                           # uporabnikova povezava
+            for ukaz in (("--profil", "dock"), ("--izklopi",)):
+                self._ukaz(o, *ukaz)
+                self.assertEqual(os.readlink(cilj), tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_applet_porabe_v_paketu(self):
+        """Paket nosi vse tri datoteke in vsoto izvirnika; vedenje appleta preveri test_applet_porabe.js."""
+        mapa = os.path.join(TEMA, "popravki", "power@cinnamon.org")
+        self.assertEqual(sorted(os.listdir(mapa)), ["applet.js", "metadata.json", "settings-schema.json"])
+        self.assertRegex(beri("packaging", "tema-cinnamon", "popravki", "power@cinnamon.org.sha256"), r"\A[0-9a-f]{64}\n\Z")
+        self.assertIn('cp -a "$T/popravki" "$ROOT/usr/share/safeer-cinnamon/"',
+                      beri("packaging", "install_cinnamon_payload.sh"))
+        # Pred Cinnamonom (X11 WindowManager, Wayland DisplayServer), sicer bi prva seja po Mintovi posodobitvi nalozila star applet.
+        samozagon = beri("packaging", "tema-cinnamon", "safeer-cinnamon-poraba.desktop")
+        for vrstica in ("Exec=safeer-cinnamon --poraba", "OnlyShowIn=X-Cinnamon;", "X-GNOME-Autostart-Phase=PreDisplayServer"):
+            self.assertIn(vrstica + "\n", samozagon)
+        self.assertIn('"$ROOT/etc/xdg/autostart/safeer-cinnamon-poraba.desktop"',
+                      beri("packaging", "install_cinnamon_payload.sh"))
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("brez node")
+        r = subprocess.run([node, os.path.join(KOREN, "tests", "test_applet_porabe.js"), os.path.join(mapa, "applet.js")],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_applet_obvestila_odklopi_signal_in_prevzame_obvestila(self):
         """Kopija appleta obvestil: odstranjen applet odklopi 'notify-applet-update' (prej je obvestila kradel v mapo,
         ki ni vec na zaslonu) in razvrscanje prevzame obvestilo, ki ga drzi drug vsebnik."""
