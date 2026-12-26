@@ -4898,15 +4898,24 @@ class SafeerOS(Gtk.Application):
                 return False
             from core.os_splet import _prost
             # Zavihek, ki ga je uporabnik medtem ze sam odprl, ostane izbran.
-            izbrani = [(s, s.trenutni()) for s in (self._spletni, self._spletni_namizje) if s is not None]
-            izbrani = [(s, z) for s, z in izbrani if z is not None and not _prost(s, z)]
+            izbrani = []
+            for s in (self._spletni, self._spletni_namizje):
+                try:
+                    z = s.trenutni() if s is not None else None
+                    if z is not None and not _prost(s, z):
+                        izbrani.append((s, z))
+                except Exception as e:  # noqa: BLE001 - brez izbire se zavihki vseeno obnovijo
+                    print("[SafeerOS] izbrani zavihek:", e, flush=True)
             for naslov in stanje["splet"]:
                 try:
                     self._splet(str(naslov), True, tiho=tiho)
                 except Exception as e:  # noqa: BLE001
                     print("[SafeerOS] obnova zavihka:", e, flush=True)
             for s, z in izbrani:
-                s.izberi(z)
+                try:
+                    s.izberi(z)
+                except Exception as e:  # noqa: BLE001
+                    print("[SafeerOS] izbrani zavihek:", e, flush=True)
             return False
 
         if stanje.get("splet") and not self._peskovnik_na_voljo():

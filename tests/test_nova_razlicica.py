@@ -649,6 +649,18 @@ class ShraniInObnovi(unittest.TestCase):
                 self.assertEqual(splet.zadnji.naslov, "https://b.example/")
                 self.assertEqual(splet.aktivni.naslov, pricakovan, (glavno, spredaj))
 
+    def test_napaka_ob_izbiri_zavihka_ne_ustavi_obnove(self):
+        """Predvajanje in ostali zavihki se obnovijo tudi, ce izbrani zavihek odpove."""
+        for ime in ("trenutni", "izberi"):
+            app = self._app("premor")
+            self.os_.SafeerOS._znova_v_novo(app)
+            splet = mock.Mock(**{ime + ".side_effect": RuntimeError("zavihek")})
+            nova = mock.Mock(_spletni=splet, _spletni_namizje=None)
+            with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), mock.patch("core.os_splet._prost", return_value=False):
+                self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+            nova._splet.assert_called_once()
+            nova._predvajaj_neposredno.assert_called_once()
+
     def test_odpoved_peskovnika_ob_obnovi_v_ospredju_ima_ponovni_poskus(self):
         """Prej so sli vsi zavihki takoj v privzeti brskalnik. Ponovni poskus (po 31 s) ne skoci v ospredje."""
         for na_voljo, tiho in ((True, True), (False, False)):
