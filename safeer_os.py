@@ -1689,20 +1689,6 @@ def _v_ospredje(okno) -> None:
     okno.present_with_time(cas)
 
 
-def _odpri_tiho(splet, naslov: str) -> bool:
-    """Obnovljen zavihek v Splet. Zavihek, ki ga je uporabnik medtem ze sam odprl, ostane izbran."""
-    from core.os_splet import _prost
-    prej = splet.trenutni()
-    uporabnikov = prej is not None and not getattr(prej, "_safeer_obnovljen", False) and not _prost(splet, prej)
-    if not splet.odpri_povezavo(naslov):
-        return False
-    if splet.trenutni() not in (None, prej if uporabnikov else None):
-        splet.trenutni()._safeer_obnovljen = True
-    if uporabnikov:
-        splet.izberi(prej)
-    return True
-
-
 def _pomanjsano(okno) -> bool:
     povrsina = okno.get_surface()
     return povrsina is not None and bool(povrsina.get_state() & Gdk.ToplevelState.MINIMIZED)
@@ -3444,7 +3430,7 @@ class SafeerOS(Gtk.Application):
                 okno.set_default_size(sirina, visina)
                 x11.premakni(okno, x0, y0)
                 x11.prikazi_pomanjsano(okno, GLib)
-            return _odpri_tiho(self._spletni_namizje, url)
+            return bool(self._spletni_namizje.odpri_povezavo(url))
         x11.prekini_pomanjsano(okno)            # tiha obnova se morda se tece
         # Lastnik, 11. 10. 2026: Splet se odpre cez cel zaslon (kot Safeer Player) - pult in dock ostaneta vidna.
         okno.set_default_size(sirina, visina)
@@ -4908,11 +4894,19 @@ class SafeerOS(Gtk.Application):
                 # shortcut: po ~5 min poskusov cakajo samo se na posodobitev ali ponovni zagon varuha (_stanje_za_obnovo).
                 return next(poskusi, None) is not None
             self._zavihki_cakajo = None
-            for naslov in stanje.get("splet") or []:
+            if not stanje.get("splet"):
+                return False
+            from core.os_splet import _prost
+            # Zavihek, ki ga je uporabnik medtem ze sam odprl, ostane izbran.
+            izbrani = [(s, s.trenutni()) for s in (self._spletni, self._spletni_namizje) if s is not None]
+            izbrani = [(s, z) for s, z in izbrani if z is not None and not _prost(s, z)]
+            for naslov in stanje["splet"]:
                 try:
                     self._splet(str(naslov), True, tiho=tiho)
                 except Exception as e:  # noqa: BLE001
                     print("[SafeerOS] obnova zavihka:", e, flush=True)
+            for s, z in izbrani:
+                s.izberi(z)
             return False
 
         if stanje.get("splet") and not self._peskovnik_na_voljo():
@@ -6244,7 +6238,7 @@ class SafeerOS(Gtk.Application):
                 if dovoljenja_strani.samodejno_predvajanje(self._config_spleta()) == "dovoli":
                     return False        # zaprti zavihki ne v neviden glavni Splet (lahko bi igrali)
             return bool(naslov and self._peskovnik_na_voljo() and self._ustvari_spletni()
-                        and _odpri_tiho(self._spletni, naslov))
+                        and self._spletni.odpri_povezavo(naslov))
         if not self.okno.is_active():
             self.okno.present()
         if not self._pokazi_spletni_nacin():

@@ -428,7 +428,7 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertTrue(app._ponovni_zagon)
         app._koncaj.assert_called_once()
         app._shrani_medijski_napredek.assert_called_once()        # »Nadaljuj z ogledom« dobi zadnji polozaj
-        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None, okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=False)    # Splet je bil spredaj
@@ -444,7 +444,7 @@ class ShraniInObnovi(unittest.TestCase):
         app.okna_razdelkov["zapiski"] = (SimpleNamespace(
             get_visible=lambda: True, get_surface=lambda: SimpleNamespace(get_state=lambda: pomanjsano)), None)
         self.os_.SafeerOS._znova_v_novo(app)
-        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None, okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski", pomanjsano=True)
@@ -455,7 +455,7 @@ class ShraniInObnovi(unittest.TestCase):
         from core import nova_razlicica
         nova_razlicica.shrani_stanje("safeer-os", {"iz": "0.4.110", "pid": 1, "splet": [], "v": "0.4.86",
                                                    "okna": ["zapiski", "predvajalnik"]})
-        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None, okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._odpri_okno_razdelka.assert_called_once_with("zapiski", pomanjsano=True)
@@ -468,7 +468,7 @@ class ShraniInObnovi(unittest.TestCase):
         app._plosca_spleta = SimpleNamespace(get_visible=lambda: True,
                                              get_surface=lambda: SimpleNamespace(get_state=lambda: pomanjsano))
         self.os_.SafeerOS._znova_v_novo(app)
-        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None, okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=True)
@@ -482,7 +482,7 @@ class ShraniInObnovi(unittest.TestCase):
         app._spletni_namizje = SimpleNamespace(zavihki=[zavihek])
         app._plosca_spleta = SimpleNamespace(get_visible=lambda: False)
         self.os_.SafeerOS._znova_v_novo(app)
-        nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None, okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         nova._splet.assert_called_once_with("https://a.example/", True, tiho="zaprt")
@@ -564,7 +564,7 @@ class ShraniInObnovi(unittest.TestCase):
         app._spletni_nacin = False
         app._plosca_spleta = SimpleNamespace(get_visible=lambda: False)
         self.os_.SafeerOS._znova_v_novo(app)
-        nova = mock.Mock()
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None)
         nova._peskovnik_na_voljo.return_value = False
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
                 mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
@@ -631,26 +631,30 @@ class ShraniInObnovi(unittest.TestCase):
                 return True
         for prvi, pricakovan in ((SimpleNamespace(naslov="https://moj.example/"), "https://moj.example/"),
                                  (SimpleNamespace(naslov=""), "https://b.example/"), (None, "https://b.example/")):
-            for glavno in (True, False):
+            for glavno, spredaj in ((True, True), (True, False), (False, True), (False, False)):
+                app = self._app("premor")
+                app._spletni.zavihki = [{"pogled": SimpleNamespace(get_uri=lambda u=u: u)}
+                                        for u in ("https://a.example/", "https://b.example/")]
+                if not spredaj:
+                    app._spletni_nacin, app._plosca_spleta = False, None
+                self.os_.SafeerOS._znova_v_novo(app)
                 splet = Splet(prvi and SimpleNamespace(naslov=prvi.naslov))
-                lazna = mock.MagicMock(_spletni=splet, _spletni_namizje=splet)
+                lazna = mock.MagicMock(_spletni=splet, _spletni_namizje=None if glavno else splet, _zavihki_cakajo=None)
                 lazna.okno.get_visible.return_value = glavno
-                lazna._splet_na_namizju = lambda *a, l=lazna, **kw: self.os_.SafeerOS._splet_na_namizju(l, *a, **kw)
-                with mock.patch.object(self.os_, "x11"), \
+                for ime in ("_splet", "_splet_na_namizju"):
+                    setattr(lazna, ime, lambda *a, f=getattr(self.os_.SafeerOS, ime), l=lazna, **kw: f(l, *a, **kw))
+                with mock.patch.object(self.os_, "x11"), mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
                         mock.patch("core.os_splet._prost", lambda _s, p: p is not None and not p.naslov):
-                    for naslov in ("https://a.example/", "https://b.example/"):
-                        self.assertTrue(self.os_.SafeerOS._splet(lazna, naslov, True, tiho=True))
-                    self.assertEqual(splet.aktivni.naslov, pricakovan, glavno)
-                    splet.izberi(splet.zadnji)          # uporabnik zapre svojega: naslednji obnovljeni ga sme zamenjati
-                    self.os_.SafeerOS._splet(lazna, "https://c.example/", True, tiho=True)
-                    self.assertEqual(splet.aktivni.naslov, "https://c.example/")
+                    self.os_.SafeerOS._obnovi_po_novi_razlicici(lazna)
+                self.assertEqual(splet.zadnji.naslov, "https://b.example/")
+                self.assertEqual(splet.aktivni.naslov, pricakovan, (glavno, spredaj))
 
     def test_odpoved_peskovnika_ob_obnovi_v_ospredju_ima_ponovni_poskus(self):
         """Prej so sli vsi zavihki takoj v privzeti brskalnik. Ponovni poskus (po 31 s) ne skoci v ospredje."""
         for na_voljo, tiho in ((True, True), (False, False)):
             app = self._app("premor")
             self.os_.SafeerOS._znova_v_novo(app)
-            nova = mock.Mock(okno=None)         # vidno okno: test_splet_spredaj_brez_peskovnika
+            nova = mock.Mock(_spletni=None, _spletni_namizje=None, okno=None)     # vidno: test_splet_spredaj_brez_peskovnika
             nova._peskovnik_na_voljo.return_value = False
             with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
                     mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
@@ -707,6 +711,7 @@ class ShraniInObnovi(unittest.TestCase):
                 self.os_.SafeerOS._znova_v_novo(app)
             nova = self._app("premor")
             nova.okno = SimpleNamespace(get_visible=lambda v=vidno: v)
+            nova._spletni = None
             nova._peskovnik_na_voljo = lambda: False
             for ime in ("_splet", "_predvajaj_neposredno", "_odpri_okno_razdelka"):
                 setattr(nova, ime, mock.Mock())
@@ -835,7 +840,7 @@ class ShraniInObnovi(unittest.TestCase):
                               ({"pomanjsana": None}, False)):
             nova_razlicica.shrani_stanje("safeer-os", dict(dodatek, iz="0.4.110", pid=1, okna=[], v="0.4.86",
                                                            splet=["https://www.24ur.com/"]))
-            nova = mock.Mock(okna_razdelkov={})
+            nova = mock.Mock(_spletni=None, _spletni_namizje=None, okna_razdelkov={})
             with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
                 self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
             nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=tiho)
@@ -914,7 +919,7 @@ class ShraniInObnovi(unittest.TestCase):
 
     def test_izrecen_zagon_med_predvajanjem_nadaljuje(self):
         self.os_.SafeerOS._znova_v_novo(self._app("predvaja"))
-        nova = mock.Mock()
+        nova = mock.Mock(_spletni=None, _spletni_namizje=None)
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
         self.assertFalse(nova._predvajaj_neposredno.call_args.kwargs["v_premoru"])
