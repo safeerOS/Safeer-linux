@@ -523,6 +523,64 @@ class TestNeodzivnaMapa(Osnova):
             self.assertEqual(D._zastala_branja, {})             # tudi mape, ki je nihce vec ne odpre, ne hranimo
             self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
 
+    def test_zapoznel_odgovor_ne_velja_ce_je_mapo_medtem_spremenil_drug_program(self):
+        """Uporabnik pocasno mapo zapusti in se kmalu vrne; vmes je drug program vanjo nekaj dodal."""
+        spusti = threading.Event()
+
+        def beri(*_a):
+            spusti.wait(5)
+            return {"elementi": ["staro"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            D.preglej(self.a)
+        spusti.set()
+        time.sleep(0.05)
+        with open(os.path.join(self.a, "od drugod.txt"), "w"):
+            pass
+        os.utime(self.a, ns=(1, 1))                          # disk z grobo uro: cas mape se mora razlikovati
+        with mock.patch.object(D, "_preglej", return_value={"elementi": ["novo"]}):
+            self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
+
+    def test_zapoznel_odgovor_velja_le_nekaj_sekund(self):
+        """Prepis datoteke na mestu casa mape ne premakne: starega zapoznelega odgovora zato ne drzimo dolgo."""
+        spusti = threading.Event()
+
+        def beri(*_a):
+            spusti.wait(5)
+            return {"elementi": ["staro"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            D.preglej(self.a)
+        spusti.set()
+        time.sleep(0.05)
+        D._zastala_branja[(self.a, False)].koncano -= 10
+        with mock.patch.object(D, "_preglej", return_value={"elementi": ["novo"]}):
+            self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
+
+    def test_hkratna_klica_ob_zastarelem_odgovoru_zazeneta_eno_branje(self):
+        spusti, naprej, branja, oba = threading.Event(), threading.Event(), [], threading.Barrier(2)
+
+        def beri(*_a):
+            branja.append(1)
+            (spusti if len(branja) == 1 else naprej).wait(5)
+            return {"elementi": []}
+
+        def drug_cas(*_a):
+            oba.wait(5)                                      # oba klica vidita isti zastareli odgovor
+            return -1
+        with mock.patch.object(D, "_preglej", side_effect=beri):
+            with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05):
+                D.preglej(self.a)
+            spusti.set()
+            time.sleep(0.05)
+            with mock.patch.object(D, "_cas_mape", side_effect=drug_cas):
+                niti = [threading.Thread(target=D.preglej, args=(self.a,)) for _ in range(2)]
+                for n in niti:
+                    n.start()
+                time.sleep(0.2)
+                naprej.set()
+                for n in niti:
+                    n.join()
+        self.assertEqual(len(branja), 2)
+
     def test_lastna_sprememba_zavrze_zapoznel_seznam(self):
         """Mapa je odgovorila po roku, nato je uporabnik v njej nekaj naredil: starega seznama ne sme vec videti."""
         spusti = threading.Event()

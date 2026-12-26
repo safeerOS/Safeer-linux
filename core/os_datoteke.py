@@ -131,7 +131,7 @@ ROK_OMREZNE_MAPE_S = 15.0
 #: Branja map cez rok: nov poskus pocaka na isto, da ponavljanje na mrtvem disku ne dodaja niti in pocasen disk kdaj odgovori.
 #: Koncano branje velja samo kratko: kdor mapo odpre pozneje, mora videti, kar je v njej zdaj.
 _zastala_branja: dict = {}
-_ZAPOZNELO_VELJA_S = 30.0
+_ZAPOZNELO_VELJA_S = 5.0                            # med branjem se nov poskus prikljuci, to velja sele po koncu
 _branja_zaklep = threading.Lock()
 #: Stevec sprememb, ki jih naredi Safeer sam: branje, zaceto pred zadnjo, kaze stanje izpred nje in ne velja vec.
 _rod = 0
@@ -166,6 +166,12 @@ def preglej(pot: str, skrite: bool = False) -> dict:
         izid = _zastala_branja.get(kljuc)           # isto mapo hkrati bere ena sama nit
         if izid is None:
             izid = _zastala_branja[kljuc] = _beri_v_niti(pot, skrite)
+    if izid.done() and _cas_mape(pot) != izid.cas_mape:     # prebrano prej, mapo pa je medtem spremenil kdo drug
+        with _branja_zaklep:
+            zdaj = _zastala_branja.get(kljuc)
+            if zdaj is None or zdaj is izid:        # sicer je novo branje ze zagnal drug klic
+                zdaj = _zastala_branja[kljuc] = _beri_v_niti(pot, skrite)
+            izid = zdaj
     if not wait([izid], ROK_OMREZNE_MAPE_S).done:
         return {"pot": pot, "napaka": "ne_odziva", "elementi": []}
     with _branja_zaklep:
@@ -174,12 +180,28 @@ def preglej(pot: str, skrite: bool = False) -> dict:
     return izid.result()
 
 
+def _cas_mape(pot: str, rok: float = 1.0):
+    """Cas zadnje spremembe vnosov mape, vprasan v svoji niti: None, ce disk v [rok] s ne odgovori ali mape ni."""
+    izid: Future = Future()
+
+    def vprasaj() -> None:
+        try:
+            izid.set_result(os.stat(pot).st_mtime_ns)
+        except OSError:
+            izid.set_result(None)
+    threading.Thread(target=vprasaj, name="safeer-mapa-cas", daemon=True).start()
+    return izid.result() if wait([izid], rok).done else None
+
+
 def _beri_v_niti(pot: str, skrite: bool) -> Future:
     izid: Future = Future()
     izid.rod = _rod
+    izid.cas_mape = None                            # mape ni: tudi _cas_mape vrne None
 
     def beri() -> None:
         try:
+            with contextlib.suppress(OSError):      # pred branjem: sprememba med branjem pomeni novo branje, ne starega
+                izid.cas_mape = os.stat(pot).st_mtime_ns
             vnosi = _preglej(pot, skrite)
             izid.koncano = time.monotonic()         # pred izidom: kdor vidi done(), vidi tudi cas
             izid.set_result(vnosi)
