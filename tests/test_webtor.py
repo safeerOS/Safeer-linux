@@ -11,6 +11,7 @@ import json
 import shutil
 import socket
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -178,8 +179,13 @@ class Sonda(unittest.TestCase):
 
     def test_povezava_na_preverjeni_ip(self):
         """_PovezavaNaIp ne razresi imena znova (DNS rebinding): povezuje na dani naslov IP."""
-        naslovi = []
-        with mock.patch("socket.create_connection", side_effect=lambda a, t=None, *x: naslovi.append(a) or (_ for _ in ()).throw(OSError("x"))):
+        naslovi, nit = [], threading.get_ident()
+
+        def povezi(naslov, *_a, **_k):
+            if threading.get_ident() == nit:      # nadomestek velja za ves proces: nit prejsnjega preizkusa ne steje
+                naslovi.append(naslov)
+            raise OSError("x")
+        with mock.patch("socket.create_connection", side_effect=povezi):
             with self.assertRaises(OSError):
                 W.zahteva(CDN, "abra--x1.api.cosmic-crab.buzz", JAVNI_IP, 443, 2.0)
         self.assertEqual(naslovi, [(JAVNI_IP, 443)])
