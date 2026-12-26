@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           patch -d cjs -p1 --fuzz=0 < veja/popravek-cjs-115.2.diff
-          ! grep -nE 'gjs->sweeping\(\)' cjs/gi/*.cpp
+          if grep -nE 'gjs->sweeping\(\)' cjs/gi/*.cpp; then echo 'Popravek ni zajel vseh mest'; exit 1; fi
       - name: Gradnja in uradni preizkusi cjs
         env:
           DEBEMAIL: info@safeer.si
