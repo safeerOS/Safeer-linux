@@ -260,14 +260,15 @@ class Okno(_Lupina):
         lazna = mock.MagicMock()
         lazna.okno_predvajalnik = None
         self.assertTrue(self.SafeerOS._odpri_predvajalnik(lazna, " jazz "))
-        lazna._ustvari_predvajalnik.assert_called_once_with("jazz")
+        lazna._ustvari_predvajalnik.assert_called_once_with("jazz", pomanjsano=False)
         lazna._js.assert_not_called()
 
     def test_odprto_okno_pride_v_ospredje_z_iskanjem_samo_v_svoji_strani(self):
         lazna = mock.MagicMock()
         povrsina = mock.Mock()
         with mock.patch.object(self.os_, "_cas_dogodka", return_value=1234), \
-                mock.patch.object(self.os_.x11, "povrsina_x11", return_value=povrsina), mock.patch.object(self.os_, "GLib"):
+                mock.patch.object(self.os_.x11, "povrsina_x11", return_value=povrsina), mock.patch.object(self.os_, "GLib"), \
+                mock.patch.object(self.os_.x11, "prekini_pomanjsano"):
             self.SafeerOS._odpri_predvajalnik(lazna, "Pink Floyd")
         lazna._ustvari_predvajalnik.assert_not_called()
         # Zaprto ali pomanjsano okno: cas uporabe pred prikazom (present ga tudi razsiri iz pomanjsanega stanja).
@@ -277,7 +278,8 @@ class Okno(_Lupina):
         self.assertIs(pogled, lazna.pogled_predvajalnik, "glavno okno ne sme dobiti ukaza za Safeer Player")
         self.assertIn(json.dumps("mediji:Pink Floyd"), koda)
         lazna = mock.MagicMock()
-        with mock.patch.object(self.os_, "Gtk"), mock.patch.object(self.os_, "GLib"):
+        with mock.patch.object(self.os_, "Gtk"), mock.patch.object(self.os_, "GLib"), \
+                mock.patch.object(self.os_.x11, "prekini_pomanjsano"):
             self.SafeerOS._odpri_predvajalnik(lazna, "")
         lazna._js.assert_not_called()
         lazna.okno_predvajalnik.present_with_time.assert_called_once()

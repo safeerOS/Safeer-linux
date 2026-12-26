@@ -416,7 +416,7 @@ class ShraniInObnovi(unittest.TestCase):
                 "nastavitve": (SimpleNamespace(get_visible=lambda: False), None)}
         app = mock.Mock(_ponovni_zagon=False, _koncano=False, _nova_razlicica="0.4.86", _medijski_predvajalnik=servis,
                         _spletni=SimpleNamespace(zavihki=[zavihek]), _spletni_namizje=None, okna_razdelkov=okna,
-                        okno_predvajalnik=None, okno=None,
+                        okno_predvajalnik=None, okno=None, _zavihki_cakajo=None,
                         _plosca_spleta=SimpleNamespace(get_visible=lambda: True, get_surface=lambda: None))
         # Pravo zbiranje stanja (skupno za novo razlicico in obnovo po sesutju pod varuhom).
         app._stanje_za_obnovo = lambda **kw: self.os_.SafeerOS._stanje_za_obnovo(app, **kw)
@@ -431,9 +431,8 @@ class ShraniInObnovi(unittest.TestCase):
         nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova.okna_razdelkov["zapiski"][0].minimize.assert_not_called()
         nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=False)    # Splet je bil spredaj
-        nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
+        nova._odpri_okno_razdelka.assert_called_once_with("zapiski", pomanjsano=False)
         args, kw = nova._predvajaj_neposredno.call_args
         self.assertEqual(args[0], self.film.as_uri())
         self.assertEqual((kw["zacetek"], kw["v_premoru"], kw["prikazi"], kw["vrsta"]), (754, True, False, "video"))
@@ -448,8 +447,7 @@ class ShraniInObnovi(unittest.TestCase):
         nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
-        nova.okna_razdelkov["zapiski"][0].minimize.assert_called_once_with()
+        nova._odpri_okno_razdelka.assert_called_once_with("zapiski", pomanjsano=True)
 
     def test_stanje_starejse_razlicice_odpre_okno_pomanjsano(self):
         """Zivo 25. 12. 2026: 1.0.149 seznama pomanjsanih ne zapise; pomanjsana Sporocila so se po posodobitvi na novo
@@ -460,9 +458,8 @@ class ShraniInObnovi(unittest.TestCase):
         nova = mock.Mock(okna_razdelkov={"zapiski": (mock.Mock(), None)})
         with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"):
             self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
-        nova._odpri_okno_razdelka.assert_called_once_with("zapiski")
-        nova.okna_razdelkov["zapiski"][0].minimize.assert_called_once_with()
-        nova.okno_predvajalnik.minimize.assert_called_once_with()      # Medijski center (Safeer Player) enako
+        nova._odpri_okno_razdelka.assert_called_once_with("zapiski", pomanjsano=True)
+        nova._odpri_predvajalnik.assert_called_once_with(pomanjsano=True)      # Medijski center (Safeer Player) enako
 
     def test_splet_ki_ni_bil_spredaj_se_obnovi_tiho(self):
         """Pomanjsan Splet in Splet v glavnem oknu z drugim razdelkom: zavihki nazaj brez prikaza v ospredju."""
@@ -577,6 +574,152 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertGreater(cas.call_args.args[0], self.os_.PESKOVNIK_PONOVNO_S)     # prej bi preverba vrnila staro
         self.assertFalse(cas.call_args.args[1]())       # enkratni ponovni poskus
         nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=True)
+
+    def test_pomanjsano_okno_se_odpre_brez_prikaza(self):
+        """Okno razdelka in Safeer Player: nic v ospredje; okno, ki ga je uporabnik ze odprl, ostane, kot je."""
+        for vidno in (False, True):
+            lazna = mock.MagicMock()
+            okno = lazna.okno_predvajalnik
+            okno.get_visible.return_value = vidno
+            lazna.okna_razdelkov = {"zapiski": (okno, None)}
+            with mock.patch.object(self.os_, "x11") as x, mock.patch.object(self.os_, "_v_ospredje") as ospredje:
+                self.os_.SafeerOS._odpri_okno_razdelka(lazna, "zapiski", pomanjsano=True)
+                self.os_.SafeerOS._odpri_predvajalnik(lazna, pomanjsano=True)
+            ospredje.assert_not_called()
+            okno.maximize.assert_not_called()
+            self.assertEqual([k.kwargs.get("povecaj", True) for k in x.prikazi_pomanjsano.call_args_list],
+                             [] if vidno else [False, True])
+
+    def test_novo_pomanjsano_okno_se_ustvari_brez_prikaza(self):
+        """Po posodobitvi okna se ni: nastane skrito, pokaze ga samo x11.prikazi_pomanjsano."""
+        for ime in ("zapiski", "predvajalnik"):
+            for pomanjsano in (True, False):
+                lazna = mock.MagicMock(okna_razdelkov={}, okno_predvajalnik=None, posnetek="")
+                lazna._delovno_obmocje.return_value = SimpleNamespace(x=0, y=0, width=1600, height=900)
+                with mock.patch.object(self.os_, "x11") as x, mock.patch.object(self.os_, "Gtk") as gtk, \
+                        mock.patch.object(self.os_, "GLib"), mock.patch.object(self.os_, "_v_ospredje"), \
+                        mock.patch.object(self.os_, "_razred_okna"), mock.patch.object(self.os_, "_tipke"):
+                    okno = gtk.ApplicationWindow.return_value
+                    okno.get_visible.return_value = False
+                    if ime == "zapiski":
+                        self.os_.SafeerOS._odpri_okno_razdelka(lazna, ime, pomanjsano=pomanjsano)
+                    else:
+                        self.os_.SafeerOS._ustvari_predvajalnik(lazna, pomanjsano=pomanjsano)
+                self.assertEqual(okno.set_visible.called, not pomanjsano, ime)
+                self.assertEqual(x.prikazi_pomanjsano.called, pomanjsano, ime)
+
+    def test_uporabnik_odpre_okno_med_tihim_prikazom(self):
+        okno = mock.Mock()
+        with mock.patch.object(self.os_, "x11") as x, mock.patch.object(self.os_, "_cas_dogodka", return_value=1):
+            self.os_._v_ospredje(okno)
+        x.prekini_pomanjsano.assert_called_once_with(okno)
+
+    def test_obnovljen_zavihek_ne_zamenja_uporabnikovega(self):
+        """Uporabnik je pred obnovo sam odprl Splet: njegov zavihek ostane izbran; med obnovljenimi ostane zadnji."""
+        class Splet:
+            def __init__(self, aktivni):
+                self.aktivni = aktivni
+            def trenutni(self):
+                return self.aktivni
+            def izberi(self, p):
+                self.aktivni = p
+            def odpri_povezavo(self, naslov):
+                if self.aktivni is None or self.aktivni.naslov:
+                    self.aktivni = SimpleNamespace(naslov=naslov)
+                self.aktivni.naslov = naslov
+                self.zadnji = self.aktivni
+                return True
+        for prvi, pricakovan in ((SimpleNamespace(naslov="https://moj.example/"), "https://moj.example/"),
+                                 (SimpleNamespace(naslov=""), "https://b.example/"), (None, "https://b.example/")):
+            for glavno in (True, False):
+                splet = Splet(prvi and SimpleNamespace(naslov=prvi.naslov))
+                lazna = mock.MagicMock(_spletni=splet, _spletni_namizje=splet)
+                lazna.okno.get_visible.return_value = glavno
+                lazna._splet_na_namizju = lambda *a, l=lazna, **kw: self.os_.SafeerOS._splet_na_namizju(l, *a, **kw)
+                with mock.patch.object(self.os_, "x11"), \
+                        mock.patch("core.os_splet._prost", lambda _s, p: p is not None and not p.naslov):
+                    for naslov in ("https://a.example/", "https://b.example/"):
+                        self.assertTrue(self.os_.SafeerOS._splet(lazna, naslov, True, tiho=True))
+                    self.assertEqual(splet.aktivni.naslov, pricakovan, glavno)
+                    splet.izberi(splet.zadnji)          # uporabnik zapre svojega: naslednji obnovljeni ga sme zamenjati
+                    self.os_.SafeerOS._splet(lazna, "https://c.example/", True, tiho=True)
+                    self.assertEqual(splet.aktivni.naslov, "https://c.example/")
+
+    def test_odpoved_peskovnika_ob_obnovi_v_ospredju_ima_ponovni_poskus(self):
+        """Prej so sli vsi zavihki takoj v privzeti brskalnik. Ponovni poskus (po 31 s) ne skoci v ospredje."""
+        for na_voljo, tiho in ((True, True), (False, False)):
+            app = self._app("premor")
+            self.os_.SafeerOS._znova_v_novo(app)
+            nova = mock.Mock(okno=None)         # vidno okno: test_splet_spredaj_brez_peskovnika
+            nova._peskovnik_na_voljo.return_value = False
+            with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
+                    mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
+                self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+            nova._splet.assert_not_called()
+            nova._peskovnik_na_voljo.return_value = na_voljo
+            cas.call_args.args[1]()
+            nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho=tiho)
+
+    def test_zavihki_med_cakanjem_na_peskovnik_pridejo_v_stanje(self):
+        """Do ponovnega poskusa (31 s) so samo v pomnilniku: sesutje ali nov zagon vmes jih ne sme izgubiti."""
+        for zaprt in (True, False):
+            app = self._app("premor")
+            app._spletni_nacin = False
+            app._plosca_spleta = SimpleNamespace(get_visible=lambda: False) if zaprt else None
+            if zaprt:
+                app._spletni, app._spletni_namizje = None, app._spletni
+            self.os_.SafeerOS._znova_v_novo(app)
+            nova = self._app("premor")
+            nova._spletni = nova._spletni_namizje = nova._plosca_spleta = None
+            nova._spletni_nacin = False
+            nova._peskovnik_na_voljo = lambda: False
+            nova._splet = mock.Mock()
+            nova._predvajaj_neposredno = mock.Mock()
+            nova._odpri_okno_razdelka = mock.Mock()
+            with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
+                    mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
+                self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+            stanje = self.os_.SafeerOS._stanje_za_obnovo(nova)
+            self.assertIn("https://www.24ur.com/", stanje["splet"])
+            self.assertIn("splet", stanje["pomanjsana"])
+            if zaprt:       # medtem odprt zavihek ostane; pri »dovoli« zaprti ne smejo v pomanjsan Splet (lahko bi igrali)
+                self.assertIn("splet-zaprt", stanje["pomanjsana"])
+                nova._spletni = SimpleNamespace(zavihki=[{"pogled": SimpleNamespace(get_uri=lambda: "https://moj.example/")}])
+                for nastavitev, naslovi in (("", ["https://moj.example/", "https://www.24ur.com/"]),
+                                            ("dovoli", ["https://moj.example/"])):
+                    nova._config_spleta = lambda n=nastavitev: {"samodejno_predvajanje": n}
+                    self.assertEqual(self.os_.SafeerOS._stanje_za_obnovo(nova)["splet"], naslovi, nastavitev)
+                nova._spletni = None
+            self.assertTrue(cas.call_args.args[1]())        # peskovnika se vedno ni: zavihki cakajo, casovnik tece naprej
+            self.assertEqual(self.os_.SafeerOS._stanje_za_obnovo(nova)["splet"], ["https://www.24ur.com/"])
+            nova._peskovnik_na_voljo = lambda: True
+            self.assertFalse(cas.call_args.args[1]())
+            nova._splet.assert_called_once_with("https://www.24ur.com/", True, tiho="zaprt" if zaprt else True)
+            self.assertEqual(self.os_.SafeerOS._stanje_za_obnovo(nova)["splet"], [])     # po poskusu velja pravi Splet
+
+    def test_splet_spredaj_brez_peskovnika(self):
+        """Vidno glavno okno se brez peskovnika ne vrine in zavihki cakajo; brez okna gredo v privzeti brskalnik."""
+        for vidno in (True, False):
+            app = self._app("premor")
+            app._spletni_nacin, app._plosca_spleta = True, None
+            app.okno = SimpleNamespace(get_visible=lambda: True)
+            with mock.patch.object(self.os_, "_pomanjsano", return_value=False):
+                self.os_.SafeerOS._znova_v_novo(app)
+            nova = self._app("premor")
+            nova.okno = SimpleNamespace(get_visible=lambda v=vidno: v)
+            nova._peskovnik_na_voljo = lambda: False
+            for ime in ("_splet", "_predvajaj_neposredno", "_odpri_okno_razdelka"):
+                setattr(nova, ime, mock.Mock())
+            with mock.patch.object(self.os_, "RAZLICICA", "0.4.86"), \
+                    mock.patch.object(self.os_.GLib, "timeout_add_seconds") as cas:
+                self.os_.SafeerOS._obnovi_po_novi_razlicici(nova)
+            poskusi = 1
+            while cas.call_args.args[1]():
+                poskusi += 1
+                self.assertLess(poskusi, 50)                # brez konca bi preverba tekla ves cas
+            self.assertEqual(nova._splet.called, not vidno)
+            self.assertEqual(bool(nova._zavihki_cakajo), vidno)
+            self.assertEqual(poskusi > 1, vidno)
 
     def test_zavihek_ki_caka_na_zascito_pride_v_stanje(self):
         pogled = SimpleNamespace(get_uri=lambda: "")

@@ -1176,13 +1176,14 @@
     }, Promise.resolve()).then(function () { return izidi; });
   }
   function obnoviIzSmetiVec(vnosi) {
-    var delno = false;
+    var delno = 0;
     zapored(vnosi, function (e) {
-      return klic("obnoviIzSmeti", [e.smeti]).then(function (r) { if (r && r.napaka === "delno") delno = true; return r; });
+      return klic("obnoviIzSmeti", [e.smeti]).then(function (r) { if (r && r.napaka === "delno") delno++; return r; });
     }).then(function (izidi) {
       var ok = izidi.filter(Boolean).length;
+      var stevilo = t("delnoUspelo", { ok: ok, ne: vnosi.length - ok });
       obvesti(ok === vnosi.length ? t("obnovljenoN", { ime: steviloElementov(ok) })
-        : delno ? t("obnovljenoDelno") : t("delnoUspelo", { ok: ok, ne: vnosi.length - ok }));
+        : delno ? (delno < vnosi.length ? stevilo + " " : "") + t("obnovljenoDelno") : stevilo);
       if (D.vir) odpriVir(D.vir);
     });
   }

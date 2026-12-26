@@ -1680,12 +1680,27 @@ def _cas_dogodka(okno=None) -> int:
 def _v_ospredje(okno) -> None:
     """Okno pokaze in ga da v ospredje s casom uporabe (glej _cas_dogodka). Okno, ki ga je uporabnik zaprl (skrili smo
     ga), GTK ob ponovnem prikazu ne oznaci s casom - Muffin ga potem le oznaci z »zahteva pozornost«."""
+    x11.prekini_pomanjsano(okno)            # tiha obnova okna se morda se tece
     okno.set_visible(True)
     cas = _cas_dogodka(okno)
     povrsina = x11.povrsina_x11(okno)
     if povrsina is not None:
         povrsina.set_user_time(cas)
     okno.present_with_time(cas)
+
+
+def _odpri_tiho(splet, naslov: str) -> bool:
+    """Obnovljen zavihek v Splet. Zavihek, ki ga je uporabnik medtem ze sam odprl, ostane izbran."""
+    from core.os_splet import _prost
+    prej = splet.trenutni()
+    uporabnikov = prej is not None and not getattr(prej, "_safeer_obnovljen", False) and not _prost(splet, prej)
+    if not splet.odpri_povezavo(naslov):
+        return False
+    if splet.trenutni() not in (None, prej if uporabnikov else None):
+        splet.trenutni()._safeer_obnovljen = True
+    if uporabnikov:
+        splet.izberi(prej)
+    return True
 
 
 def _pomanjsano(okno) -> bool:
@@ -2090,6 +2105,8 @@ class SafeerOS(Gtk.Application):
         self.okna_razdelkov: dict = {}
         #: Cas skritja oken razdelkov: po mirovanju se pogled sprosti (core/skriti_pogledi.py), spletni proces vrne pomnilnik.
         self._skriti = SkritiPogledi()
+        #: (naslovi, tiho) zavihkov, ki po posodobitvi cakajo na ponovno preverbo peskovnika (_obnovi_po_novi_razlicici).
+        self._zavihki_cakajo: Optional[tuple] = None
         self._shrani_pred_sprostitvijo: set = set()   # Zapiski: JS je ze dobil ukaz za shranjevanje
         GLib.timeout_add_seconds(60, self._sprosti_skrite)
         self.pogled_predvajalnik = None
@@ -3122,9 +3139,10 @@ class SafeerOS(Gtk.Application):
         return izid
 
     # ------------------------------------------------------------------ okna razdelkov (delovna povrsina)
-    def _odpri_okno_razdelka(self, ime: str, cilj: str = "") -> bool:
+    def _odpri_okno_razdelka(self, ime: str, cilj: str = "", pomanjsano: bool = False) -> bool:
         """Zapiski, Sporocila ali Nastavitve v svojem oknu (ista stran, index.html?razdelek=<ime>, kot Safeer Player za
-        Medijski center) - brez stranske vrstice in glave stare lupine. Odprto okno pride v ospredje in gre na cilj."""
+        Medijski center) - brez stranske vrstice in glave stare lupine. Odprto okno pride v ospredje in gre na cilj.
+        pomanjsano: obnova po posodobitvi - okno caka v vrstici oken, ne da bi se pokazalo."""
         par = self.okna_razdelkov.get(ime)
         if par is None:
             stran = "index.html?" + urllib.parse.urlencode([("razdelek", ime), ("jezik", _jezik())],
@@ -3144,7 +3162,8 @@ class SafeerOS(Gtk.Application):
             okno.connect("close-request", lambda w, *_, i=ime: (w.set_visible(False), self._skriti.skrij(i),
                                                                  self._shrani_pred_sprostitvijo.discard(i), True)[3])
             self.okna_razdelkov[ime] = par = (okno, pogled)
-            okno.set_visible(True)
+            if not pomanjsano:
+                okno.set_visible(True)
             if cilj and cilj != ime:
                 GLib.timeout_add(1500, lambda: (self._js("window.safeerOsPojdi && window.safeerOsPojdi(%s);"
                                                           % json.dumps(cilj), pogled), False)[1])
@@ -3153,7 +3172,10 @@ class SafeerOS(Gtk.Application):
             self._js("window.safeerOsPojdi && window.safeerOsPojdi(%s);" % json.dumps(cilj or ime), pogled)
         self._skriti.pokazi(ime)
         self._shrani_pred_sprostitvijo.discard(ime)
-        _v_ospredje(par[0])
+        if not pomanjsano:
+            _v_ospredje(par[0])
+        elif not par[0].get_visible():              # sicer ga je uporabnik medtem ze sam odprl
+            x11.prikazi_pomanjsano(par[0], GLib, povecaj=False)
         return True
 
     def _skrit_zadrzan(self, ime: str) -> bool:
@@ -3231,14 +3253,18 @@ class SafeerOS(Gtk.Application):
         self._sprosti_okno_s_pogledom(okno, pogled)
 
     # ------------------------------------------------------------------ Safeer Player (Medijski center v svojem oknu)
-    def _odpri_predvajalnik(self, iskanje: str = "") -> bool:
+    def _odpri_predvajalnik(self, iskanje: str = "", pomanjsano: bool = False) -> bool:
         """Safeer Player: Medijski center v svojem oknu, brez stranske vrstice in glave Safeer OS. Stran je ista
         (index.html?predvajalnik=1 pokaze samo razdelek media), most in predvajalnik sta ista kot v glavnem oknu. Ce
         okno ze obstaja (tudi skrito), pride v ospredje; iskani niz gre v iskanje Medijskega centra."""
         iskanje = str(iskanje or "").strip()
         self._skriti.pokazi("predvajalnik")
         if self.okno_predvajalnik is None:
-            self._ustvari_predvajalnik(iskanje)
+            self._ustvari_predvajalnik(iskanje, pomanjsano=pomanjsano)
+            return True
+        if pomanjsano:                              # obnova po posodobitvi (_odpri_okno_razdelka)
+            if not self.okno_predvajalnik.get_visible():
+                x11.prikazi_pomanjsano(self.okno_predvajalnik, GLib)
             return True
         if iskanje:
             self._js("window.safeerOsPojdi && window.safeerOsPojdi(%s);" % json.dumps("mediji:" + iskanje),
@@ -3251,7 +3277,7 @@ class SafeerOS(Gtk.Application):
         _v_ospredje(self.okno_predvajalnik)
         return True
 
-    def _ustvari_predvajalnik(self, iskanje: str = "") -> None:
+    def _ustvari_predvajalnik(self, iskanje: str = "", pomanjsano: bool = False) -> None:
         # Jezik v naslovu strani: Medijski center se pokaze takoj, brez cakanja na »zacetek« (glej os.js zacni).
         stran = "index.html?" + urllib.parse.urlencode(
             [("predvajalnik", "1"), ("jezik", _jezik())] + ([("iskanje", iskanje)] if iskanje else []),
@@ -3281,7 +3307,10 @@ class SafeerOS(Gtk.Application):
             # Lastnik, 11. 10. 2026: Safeer Player se vedno odpre cez cel zaslon (povecano okno, dock in pult ostaneta);
             # nacin za kavc (kavc.js) ga da cez cel zaslon brez pulta.
             okno.maximize()
-        okno.set_visible(True)
+        if pomanjsano:
+            x11.prikazi_pomanjsano(okno, GLib)
+        else:
+            okno.set_visible(True)
         if self.posnetek and self.okno is None:
             # Kot pri glavnem oknu: posnetek mora nastati tudi, ce WebKit konca nalaganja ne javi.
             GLib.timeout_add(8000 + int(os.environ.get("SAFEER_OS_POSNETEK_ZAMIK", "0") or 0), self._rezervni_posnetek)
@@ -3415,7 +3444,7 @@ class SafeerOS(Gtk.Application):
                 okno.set_default_size(sirina, visina)
                 x11.premakni(okno, x0, y0)
                 x11.prikazi_pomanjsano(okno, GLib)
-            return bool(self._spletni_namizje.odpri_povezavo(url))
+            return _odpri_tiho(self._spletni_namizje, url)
         x11.prekini_pomanjsano(okno)            # tiha obnova se morda se tece
         # Lastnik, 11. 10. 2026: Splet se odpre cez cel zaslon (kot Safeer Player) - pult in dock ostaneta vidna.
         okno.set_default_size(sirina, visina)
@@ -4767,6 +4796,10 @@ class SafeerOS(Gtk.Application):
         # Splet, ki ni bil spredaj (pomanjsana plosca, glavno okno na drugem razdelku), se obnovi tiho (_splet).
         glavno = self.okno if self._spletni_nacin else None
         plosca = self._plosca_spleta
+
+        def dovoli() -> bool:
+            from core import dovoljenja_strani
+            return dovoljenja_strani.samodejno_predvajanje(self._config_spleta()) == "dovoli"
         if not any(o is not None and o.get_visible() and not _pomanjsano(o) for o in (plosca, glavno)):
             stanje["pomanjsana"].append("splet")
             # Zaprt Splet le, ce so vsi zavihki v skriti plosci (ta je lahko brez njih: kanali Sporocil, zadetki lupe).
@@ -4774,11 +4807,18 @@ class SafeerOS(Gtk.Application):
             if (plosca is not None and not plosca.get_visible()
                     and v_plosci and not nova_razlicica.zavihki([self._spletni])):
                 stanje["pomanjsana"].append("splet-zaprt")      # zaprt Splet po obnovi ostane zaprt
-            elif plosca is not None and not plosca.get_visible() and v_plosci:
-                from core import dovoljenja_strani
-                if dovoljenja_strani.samodejno_predvajanje(self._config_spleta()) == "dovoli":
-                    # Zaprti zavihki ne gredo v pomanjsano (lahko bi igrali) - enako kot zgoraj zaprt Splet.
-                    stanje["splet"] = nova_razlicica.zavihki([self._spletni])
+            elif plosca is not None and not plosca.get_visible() and v_plosci and dovoli():
+                # Zaprti zavihki ne gredo v pomanjsano (lahko bi igrali) - enako kot zgoraj zaprt Splet.
+                stanje["splet"] = nova_razlicica.zavihki([self._spletni])
+        if self._zavihki_cakajo:
+            # Se neobnovljeni zavihki (_obnovi_po_novi_razlicici) so samo v pomnilniku: sesutje jih ne sme izgubiti.
+            naslovi, tiho = self._zavihki_cakajo
+            if not stanje["splet"]:
+                stanje["splet"] = list(naslovi)
+                stanje["pomanjsana"] = [i for i in stanje["pomanjsana"] if not i.startswith("splet")] + \
+                    (["splet", "splet-zaprt"] if tiho == "zaprt" else ["splet"])
+            elif tiho != "zaprt" or not dovoli():
+                stanje["splet"] = list(dict.fromkeys(stanje["splet"] + list(naslovi)))[:nova_razlicica.NAJVEC_ZAVIHKOV]
         servis = self._medijski_predvajalnik
         if servis is not None and servis.trenutna is not None and servis.stanje in ("predvaja", "premor"):
             try:
@@ -4849,23 +4889,25 @@ class SafeerOS(Gtk.Application):
             return False
         for ime in stanje.get("okna") or []:
             try:
+                # Stanje razlicice do 0.4.110 seznama nima: obnovljeno okno takrat caka pomanjsano. Sicer bi se po
+                # posodobitvi odprlo cez namizje in zakrilo zadetke lupe.
+                pomanjsano = ime in (stanje.get("pomanjsana", (ime,)) or ())
                 if ime == "predvajalnik":
-                    self._odpri_predvajalnik()
-                    okno = self.okno_predvajalnik
+                    self._odpri_predvajalnik(pomanjsano=pomanjsano)
                 elif ime in RAZDELKI_V_SVOJEM_OKNU and (ime != "sporocila" or sporocila_vklop.sporocila_vklopljena()):
-                    self._odpri_okno_razdelka(ime)
-                    okno = self.okna_razdelkov[ime][0]
-                else:
-                    continue
-                # Stanje razlicice do 0.4.110 seznama nima: obnovljeno okno takrat caka pomanjsano.
-                if ime in (stanje.get("pomanjsana", (ime,)) or ()):
-                    okno.minimize()             # sicer bi se po posodobitvi odprlo cez namizje in zakrilo zadetke lupe
+                    self._odpri_okno_razdelka(ime, pomanjsano=pomanjsano)
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] obnova okna:", ime, e, flush=True)
         # Splet, ki ni bil odprt spredaj (ali stanje brez seznama), dobi zavihke nazaj, ne da bi prisel v ospredje.
         oznake = stanje.get("pomanjsana", ("splet",)) or ()
         tiho = "zaprt" if "splet-zaprt" in oznake else "splet" in oznake
-        def zavihki() -> bool:
+        poskusi = iter(range(10))
+        def zavihki(tiho=tiho) -> bool:
+            if stanje.get("splet") and not self._peskovnik_na_voljo() and (
+                    tiho or (self.okno is not None and self.okno.get_visible())):
+                # shortcut: po ~5 min poskusov cakajo samo se na posodobitev ali ponovni zagon varuha (_stanje_za_obnovo).
+                return next(poskusi, None) is not None
+            self._zavihki_cakajo = None
             for naslov in stanje.get("splet") or []:
                 try:
                     self._splet(str(naslov), True, tiho=tiho)
@@ -4873,9 +4915,13 @@ class SafeerOS(Gtk.Application):
                     print("[SafeerOS] obnova zavihka:", e, flush=True)
             return False
 
-        if tiho and stanje.get("splet") and not self._peskovnik_na_voljo():
-            # Prehodna odpoved preverbe tik po zagonu: tihi zavihki se ne smejo izgubiti, se en poskus.
-            GLib.timeout_add_seconds(int(PESKOVNIK_PONOVNO_S) + 1, zavihki)
+        if stanje.get("splet") and not self._peskovnik_na_voljo():
+            # Prehodna odpoved preverbe tik po zagonu: zavihki se ne smejo izgubiti ali oditi v privzeti brskalnik,
+            # poskusi se ponovijo. Tudi Splet, ki je bil spredaj, se po tem casu ne vrine pred uporabnika; brez peskovnika
+            # in brez glavnega okna gredo njegovi zavihki takrat v privzeti brskalnik (_splet_na_namizju).
+            self._zavihki_cakajo = ([str(n) for n in stanje["splet"]], tiho)
+            GLib.timeout_add_seconds(int(PESKOVNIK_PONOVNO_S) + 1,
+                                     lambda: zavihki(tiho or bool(self._peskovnik_na_voljo())))
         else:
             zavihki()
         p = stanje.get("predvajanje") or {}
@@ -6198,7 +6244,7 @@ class SafeerOS(Gtk.Application):
                 if dovoljenja_strani.samodejno_predvajanje(self._config_spleta()) == "dovoli":
                     return False        # zaprti zavihki ne v neviden glavni Splet (lahko bi igrali)
             return bool(naslov and self._peskovnik_na_voljo() and self._ustvari_spletni()
-                        and self._spletni.odpri_povezavo(naslov))
+                        and _odpri_tiho(self._spletni, naslov))
         if not self.okno.is_active():
             self.okno.present()
         if not self._pokazi_spletni_nacin():

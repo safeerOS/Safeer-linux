@@ -73,6 +73,34 @@ class Trdnost(qd.Osnova):
         self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 4))
         self.assertIsNone(self._jd("seznam.izbran()"))
 
+    def test_izpraznjen_seznam_ne_da_fokusa_prvi_ko_se_napolni(self):
+        self._dokumenti()
+        i = [e["ime"] for e in self._js("datoteke.prikazani")].index("beri.txt")
+        self._jd("seznam.currentIndex = %d; panel.izberiSamo(%d)" % (i, i))
+        umik = self.dok + "-umik"
+        os.rename(self.dok, umik)
+        os.mkdir(self.dok)
+        self._js("datoteke.nalozi(true)")
+        self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 0))
+        os.rmdir(self.dok)
+        os.rename(umik, self.dok)
+        self._js("datoteke.nalozi(true)")
+        self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 4))
+        self.assertIsNone(self._jd("seznam.izbran()"))
+        self._js('datoteke.odpriLokalno("%s")' % self.dok)        # na novo odprta mapa ima prvo vrstico kot doslej
+        self.assertTrue(self._pocakaj(lambda: self._js("datoteke.nalaga") is False and self._js("datoteke.prikazani.length") == 4))
+        self.assertIsNotNone(self._jd("seznam.izbran()"))
+
+    def test_preklop_skritih_obdrzi_datoteko(self):
+        self._dokumenti()
+        i = [e["ime"] for e in self._js("datoteke.prikazani")].index("pesem.mp3")
+        self._jd("seznam.currentIndex = %d; panel.izberiSamo(%d)" % (i, i))
+        with open(os.path.join(self.dok, ".aaa.txt"), "w") as f:
+            f.write("x")
+        self._obj("vnosSkrite").triggered.emit()
+        self.assertTrue(self._pocakaj(lambda: self._js("datoteke.nalaga") is False and self._js("datoteke.prikazani.length") == 5))
+        self.assertEqual(self._jd("seznam.izbran()")["ime"], "pesem.mp3")
+
     def test_izvrzen_disk_ne_zapre_diska_s_podobnim_imenom(self):
         self._dokumenti()
         self.odgovori["izvrziNosilec"] = {"ok": True}
@@ -198,6 +226,20 @@ class Trdnost(qd.Osnova):
         self.assertTrue(self._pocakaj(lambda: self._obj("napisObvestila").property("text") not in ("", None)))
         self.assertEqual(self._obj("napisObvestila").property("text"), self._js('koren.t("obnovljenoDelno")'))
         self.assertIn("Smeteh", self._js('koren.t("obnovljenoDelno")'))
+
+    def test_delna_obnova_pove_stevilo_neuspelih(self):
+        self._namizje()
+        self.odgovori["obnoviIzSmeti"] = lambda i: {"ok": i == "1", "napaka": "delno" if i == "2" else "ni"}
+        self._js('datoteke.obnoviVec([{ id: "1" }, { id: "2" }, { id: "3" }])')
+        self.assertTrue(self._pocakaj(lambda: self._obj("napisObvestila").property("text") not in ("", None)))
+        self.assertEqual(self._obj("napisObvestila").property("text"),
+                         self._js('koren.t("delnoUspelo", { ok: 1, ne: 2 }) + " " + koren.t("obnovljenoDelno")'))
+
+    def test_razvrscanje_brez_izbire_ne_da_fokusa(self):
+        self._dokumenti()
+        self._jd("panel.pocistiIzbor(); seznam.currentIndex = -1")
+        self._js('datoteke.razvrstiPo("ime"); datoteke.razvrstiPo("ime")')
+        self.assertIsNone(self._jd("seznam.izbran()"))
 
     def test_poslano_samo_ko_je_res_poslano(self):
         self._namizje()

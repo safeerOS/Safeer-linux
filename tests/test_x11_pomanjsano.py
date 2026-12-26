@@ -24,10 +24,12 @@ from core import x11  # noqa: E402
 class PrikaziPomanjsano(unittest.TestCase):
     def setUp(self):
         self.cas, self.tik, self.klici, self.stanje = 0.0, None, [], Gdk.ToplevelState(0)
-        self.okno = mock.Mock(spec=["realize", "minimize", "maximize", "set_visible", "get_visible", "is_active"])
+        self.okno = mock.Mock(spec=["realize", "minimize", "maximize", "set_visible", "get_visible", "is_active",
+                                        "get_decorated", "set_decorated"])
+        self.okno.get_decorated.return_value = False
         self.okno.get_visible.return_value = True
         self.okno.is_active.return_value = False
-        for ime in ("realize", "minimize", "maximize", "set_visible"):
+        for ime in ("realize", "minimize", "maximize", "set_visible", "set_decorated"):
             getattr(self.okno, ime).side_effect = lambda *a, i=ime: self.klici.append((i, *a))
         self.povrsina = mock.Mock()
         self.povezava = mock.Mock()
@@ -38,11 +40,11 @@ class PrikaziPomanjsano(unittest.TestCase):
             self.addCleanup(zaplata.stop)
         self.povrsina.get_state.side_effect = lambda: self.stanje
 
-    def pokazi(self, povrsina=True):
+    def pokazi(self, povrsina=True, **kw):
         glib = mock.Mock()
         glib.timeout_add.side_effect = lambda _ms, f: setattr(self, "tik", f) or 1
         with mock.patch.object(x11, "povrsina_x11", return_value=self.povrsina if povrsina else None):
-            x11.prikazi_pomanjsano(self.okno, glib)
+            x11.prikazi_pomanjsano(self.okno, glib, **kw)
 
     def do(self, cas):
         """Tiki po 50 ms do casa; False, ko se je opazovanje koncalo."""
@@ -97,6 +99,23 @@ class PrikaziPomanjsano(unittest.TestCase):
         self.assertFalse(self.do(10))
         self.assertLessEqual(self.cas, 4.2)
         self.assertFalse(self.skrito())
+
+    def test_napaka_med_opazovanjem_okna_ne_pusti_nevidnega(self):
+        self.pokazi()
+        self.povrsina.get_state.side_effect = RuntimeError("povrsina je unicena")
+        self.assertFalse(self.do(0.1))
+        self.assertFalse(self.skrito())
+
+    def test_okno_z_naslovno_vrstico_se_ne_pokaze_in_ne_poveca(self):
+        """Obliko odjemalca narise upravitelj oken v svojem okvirju: brez okvirja ni cesa pokazati."""
+        self.okno.get_decorated.return_value = True
+        self.pokazi(povecaj=False)
+        self.assertNotIn(("maximize",), self.klici)
+        self.assertLess(self.klici.index(("set_decorated", False)), self.klici.index(("set_visible", True)))
+        self.okno.get_decorated.return_value = False
+        self.pokazi(povecaj=False)                          # ponovni klic okvirja ne pozabi
+        x11.prekini_pomanjsano(self.okno)
+        self.assertEqual(self.klici[-1], ("set_decorated", True))
 
     def test_brez_x11_brez_opazovanja(self):
         self.pokazi(povrsina=False)                         # Wayland stanja »pomanjsano« ne pove

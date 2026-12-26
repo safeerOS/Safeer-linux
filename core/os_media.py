@@ -2028,7 +2028,7 @@ class MediaCenter:
             if rod is not None and rod != self._rod_kataloga:
                 return False    # pogled je bil izracunan pred brisanjem predpomnilnika
             self._nalozi_predpomnilnik()["katalog"][kljuc] = {"cas": zdaj if cas is None else cas, "uporabljeno": zdaj,
-                                                              "rezultat": shranjeno}
+                                                              "shranjeno": zdaj, "rezultat": shranjeno}
         self._shrani_predpomnilnik()
         return True
 
@@ -2177,7 +2177,8 @@ class MediaCenter:
         with self._predpomnilnik_lock:
             zapisi = [z for k, z in self._nalozi_predpomnilnik()["katalog"].items()
                       if isinstance(z, dict) and isinstance(z.get("rezultat"), dict) and not self._je_zasebni_pogled(k)]
-            zapisi.sort(key=lambda z: float(z.get("cas") or 0), reverse=True)
+            # Ne »cas«: ta je 0 pri delno nalozenem pogledu (da se osvezi), ceprav je najnovejsi.
+            zapisi.sort(key=lambda z: float(z.get("shranjeno") or z.get("cas") or 0), reverse=True)
             return [x for z in zapisi for x in (z["rezultat"].get("vnosi") or []) if isinstance(x, dict)]
 
     def isci_v_predpomnilniku(self, query: str, meja: int = 8) -> list[dict]:

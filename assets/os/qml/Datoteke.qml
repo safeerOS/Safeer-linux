@@ -209,7 +209,7 @@ Steklo {
         if (vir.vrsta === "racunalnik" && v.vrsta !== "racunalnik") oRacunalniku.preklici()
         if (v.vrsta === "lokalno") { zadnjaMapa = v.pot; zapomniNaDisku(v.pot) }
         vnosPoti.visible = false; filterVrsta = ""; skupaj = 0
-        vir = v; filter = ""; poljeFilter.text = ""; pocistiIzbor(); seznam.currentIndex = seznam.activeFocus ? 0 : -1; nalozi(false)
+        vir = v; filter = ""; poljeFilter.text = ""; pocistiIzbor(); brezFokusa = false; seznam.currentIndex = seznam.activeFocus ? 0 : -1; nalozi(false)
     }
     function izberiNapravo(id, ime) {
         naprava = id; imeNaprave = ime; pot = []; streznik = null; kljucNaprave = ""
@@ -252,6 +252,7 @@ Steklo {
     // Izbira, fokus in zacetek obsega zato sledijo datoteki, ne stevilki vrstice. Izginule datoteke ne nadomesti soseda;
     // le po lastnem premiku v Smeti (poSmeteh) gre izbira vidno na naslednjo, kot v Dolphinu.
     property bool poSmeteh: false
+    property bool brezFokusa: false      // izbrana datoteka je izginila; velja tudi, ko se seznam vmes izprazni
     function mesto() {
         return { izbrane: izbrane, stevilo: elementi.length, vrstica: seznam.currentIndex, kljuc: kljucVnosa(seznam.izbran()), sidro: kljucVnosa(prikazani[sidro]) }
     }
@@ -263,7 +264,7 @@ Steklo {
         if (i < 0 && poSmeteh && m.kljuc && prikazani.length) { i = Math.min(m.vrstica, prikazani.length - 1); if (!steviloIzbranih) izberiSamo(i) }
         poSmeteh = false
         // Brez fokusa (izginula datoteka) ostane brez njega tudi po naslednjih osvezitvah; prazen seznam ga se ni imel.
-        if (m.kljuc || (m.stevilo && m.vrstica < 0)) seznam.currentIndex = i
+        if (m.kljuc || (m.vrstica < 0 && (m.stevilo || brezFokusa))) { seznam.currentIndex = i; brezFokusa = i < 0 }
     }
     function nalozi(tiho) {
         var st = ++zahteva
@@ -283,7 +284,7 @@ Steklo {
             naloziSlicice()
         }
         stanje = ""
-        var napaka = function () { if (st === zahteva) { nalaga = false; elementi = []; stanje = "napaka" } }
+        var napaka = function () { if (st === zahteva) { nalaga = false; if (elementi.length) brezFokusa = true; elementi = []; stanje = "napaka" } }
         if (vir.vrsta === "racunalnik") {
             nalaga = false
             // Ni seznama datotek; sveze podatke (prostor na diskih se spreminja) ob vsakem odprtju.
@@ -663,8 +664,9 @@ Steklo {
             else if (r && r.napaka === "delno") delno++
             if (--ostane) return
             if (panel.vir === v0) { panel.pocistiIzbor(); panel.nalozi(true) }
+            var stevilo = koren.t("delnoUspelo", { ok: ok, ne: v.length - ok })
             koren.obvesti(ok === v.length ? koren.t("obnovljenoN", { ime: panel.steviloElementov(ok) })
-                          : delno ? koren.t("obnovljenoDelno") : ok ? koren.t("delnoUspelo", { ok: ok, ne: v.length - ok }) : koren.t("niUspelo"))
+                          : delno ? (delno < v.length ? stevilo + " " : "") + koren.t("obnovljenoDelno") : ok ? stevilo : koren.t("niUspelo"))
         }
         v.forEach(function (x) { koren.klic("obnoviIzSmeti", [x.id], konec, function () { konec(null) }) })
     }
@@ -1418,7 +1420,7 @@ Steklo {
         MeniVnos { text: koren.t("izprazniSmeti"); visible: panel.vir.vrsta === "smeti" && panel.elementi.length > 0; onTriggered: panel.izprazniSmeti() }
         MeniVnos { text: koren.t("vseVrste") + " / " + koren.t("razvrstiVrsta") + " …"; onTriggered: meniVrsta.popup() }
         MeniVnos { text: koren.t(panel.skrite ? "skrijSkrite" : "pokaziSkrite"); objectName: "vnosSkrite"
-                   visible: panel.linux && panel.vir.vrsta === "lokalno"; onTriggered: { panel.skrite = !panel.skrite; panel.nalozi(false) } }
+                   visible: panel.linux && panel.vir.vrsta === "lokalno"; onTriggered: { panel.skrite = !panel.skrite; panel.nalozi(true) } }
         MeniVnos { text: koren.t("osvezi"); onTriggered: panel.nalozi(true) }
     }
 

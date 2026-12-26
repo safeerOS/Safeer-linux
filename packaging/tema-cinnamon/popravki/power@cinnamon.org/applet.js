@@ -667,6 +667,8 @@ class CinnamonPowerApplet extends Applet.TextIconApplet {
         if (!this._proxy)
             return;
 
+        const serial = this._refreshSerial = (this._refreshSerial || 0) + 1;
+
         // Identify the primary battery device
         this._proxy.GetPrimaryDeviceRemote(Lang.bind(this, function (device, error) {
             if (this._removed)
@@ -689,8 +691,10 @@ class CinnamonPowerApplet extends Applet.TextIconApplet {
 
             // Scan battery devices
             this._proxy.GetDevicesRemote(Lang.bind(this, function (result, error) {
-                if (this._removed)
+                // A reply that arrives after a newer one has been shown is out of date.
+                if (this._removed || serial < this._shownSerial)
                     return;
+                this._shownSerial = serial;
 
                 // csd-power also notifies when nothing shown here changed, e.g. when Percentage
                 // flaps between a laptop battery and a wireless mouse. Rebuilding the menu each
@@ -886,6 +890,10 @@ class CinnamonPowerApplet extends Applet.TextIconApplet {
 
         if (this._proxyId)
             this._profilesProxy.disconnect(this._proxyId);
+
+        // The panel only removes the actor of the applet; these would stay on the stage.
+        this.menu.destroy();
+        this._applet_tooltip.destroy();
 
         this.settings.finalize();
     }

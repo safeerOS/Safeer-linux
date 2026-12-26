@@ -899,6 +899,9 @@ def _poslji_datoteko(obravnava, pot: str, samo_glava: bool, se_velja=None) -> No
     (preverba med posiljanjem, glej _Straza); ko ne vec, se posiljanje prekine in povezava zapre."""
     try:
         d = open(pot, "rb")
+    except PermissionError:
+        _napaka_http(obravnava, 403, "datoteke ni dovoljeno brati")      # je na disku: naprava ne sme reci »ni je vec«
+        return
     except OSError:
         _napaka_http(obravnava, 404, "datoteke ni")
         return

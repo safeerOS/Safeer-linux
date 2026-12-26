@@ -588,21 +588,26 @@ def premakni(okno, x: int, y: int) -> bool:
     return True
 
 
-def prikazi_pomanjsano(okno, GLib) -> None:
-    """Skrito okno (brez okvirja) pokaze pomanjsano in povecano, ne da bi se videlo.
+def prikazi_pomanjsano(okno, GLib, povecaj: bool = True) -> None:
+    """Skrito okno pokaze pomanjsano (povecaj: in povecano), ne da bi se videlo.
 
     GTK4 na X11 okno, pomanjsano pred prikazom, najprej preslika in sele nato prosi za pomanjsanje; prosnja, ki prehiti
     upravitelja oken, se izgubi. Izmerjeno 26. 12. 2026 (Muffin): vidno 0,3 do 0,7 s, vcasih ostane odprto. Zato ima okno
     do konca animacije pomanjsanja prazno obliko, prosnja pa se ponavlja. Namig IconicState ne pomaga (GTK ga ob prikazu
     prepise), Gtk set_opacity pa okno po odprtju pusti nevidno. Neha, ko okno odpre ali zapre uporabnik, in po
-    80 taktih (4 s). Aktivno okno ni znak uporabnika: fokus ob prikazu lahko da upravitelj oken sam."""
+    80 taktih (4 s). Aktivno okno ni znak uporabnika: fokus ob prikazu lahko da upravitelj oken sam. Naslovno vrstico
+    narise upravitelj oken zunaj te oblike, zato je okno medtem nima."""
     okno.realize()
     p, x, povrsina = povezava(), xid(okno), povrsina_x11(okno)
     na_x11 = p is not None and x and povrsina is not None       # Wayland stanja »pomanjsano« ne pove
     if na_x11:
         p.skrij_obliko(x, True)
+        if okno.get_decorated():        # ponovni klic med tiho obnovo ne sme pozabiti, da je okvir bil
+            okno._safeer_okvir = True
+            okno.set_decorated(False)
     okno.minimize()
-    okno.maximize()
+    if povecaj:
+        okno.maximize()
     okno.set_visible(True)
     if not na_x11:
         return
@@ -615,7 +620,12 @@ def prikazi_pomanjsano(okno, GLib) -> None:
         if not okno._safeer_pomanjsuje:
             return False
         takt += 1
-        pomanjsano = bool(povrsina.get_state() & Gdk.ToplevelState.MINIMIZED)
+        try:
+            pomanjsano = bool(povrsina.get_state() & Gdk.ToplevelState.MINIMIZED)
+        except Exception as e:  # noqa: BLE001 - brez stanja okno ne sme ostati nevidno
+            print("[SafeerOS] tihi prikaz okna:", e, flush=True)
+            prekini_pomanjsano(okno)
+            return False
         if pomanjsano and not od:
             od = takt
         if not okno.get_visible() or takt > 80 or (od and (not pomanjsano or takt - od > 12)):
@@ -634,6 +644,9 @@ def prekini_pomanjsano(okno) -> None:
     if x and p is not None:
         okno._safeer_pomanjsuje = 0
         p.skrij_obliko(x, False)
+        if getattr(okno, "_safeer_okvir", False):
+            okno._safeer_okvir = False
+            okno.set_decorated(True)
 
 
 def rezerviraj(okno, levo: int = 0, desno: int = 0, vrh: int = 0, dno: int = 0,

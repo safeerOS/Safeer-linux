@@ -107,6 +107,14 @@ class Posiljanje(_Mapa):
         link_datoteke._poslji_datoteko(o, os.path.join(self.mapa, "ni.bin"), False)
         self.assertEqual(o.koda, 404)
 
+    def test_neberljiva_datoteka_ni_ista_kot_manjkajoca(self):
+        """Naprava pri 404 napise »Datoteke na napravi ni več«; datoteka brez pravice branja pa je se tam."""
+        pot = self.dat("film.bin", b"0123456789")
+        o = _Obravnava()
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "ni pravic")):
+            link_datoteke._poslji_datoteko(o, pot, False)
+        self.assertEqual(o.koda, 403)
+
     def test_celotna_in_delna(self):
         pot = self.dat("film.bin", b"0123456789")
         for obseg, koda, telo in ((None, 200, b"0123456789"), ("bytes=2-4", 206, b"234"), ("bytes=-3", 206, b"789")):

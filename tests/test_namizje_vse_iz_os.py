@@ -329,6 +329,26 @@ class NamizjeQmlVseIzOs(unittest.TestCase):
         self._js("vrstaPopup.izberi(2)")
         self.assertTrue(self._klicano("predvajalnikUkaz", ["predvajaj", 2]))
 
+    def test_cakalna_vrsta_ob_spremembi_obdrzi_izbiro(self):
+        """Dodana ali odigrana skladba zamenja seznam: Enter mora predvajati izbrano, ne tiste, ki igra."""
+        self._namizje()
+        self._predvaja()
+        self._js("vrstaPopup.open()")
+        self.assertTrue(self._pocakaj(lambda: self._obj("vrstaPopup").property("visible")))
+        self._js("seznamVrste.currentIndex = 2")                              # Morje
+        def vrsta(*imena):
+            return [{"naslov": i, "vrsta": "zvok", "izvor": ""} for i in imena]
+        self._predvaja(vrstaSeznam=vrsta("Uvod", "Gora", "Reka", "Morje"), indeks=2, skupaj=4)
+        self.assertTrue(self._pocakaj(lambda: self._js("seznamVrste.count") == 4))
+        self.assertEqual(self._js("seznamVrste.currentIndex"), 3)
+        # Isto ime dvakrat: ostane najblizja; okno se premakne (zacetniIndeks), izbrana je ista skladba.
+        self._predvaja(vrstaSeznam=vrsta("Gora", "Reka", "Morje", "Gora", "Morje"), zacetniIndeks=1, indeks=2, skupaj=6)
+        self.assertTrue(self._pocakaj(lambda: self._js("seznamVrste.count") == 5))
+        self.assertEqual(self._js("seznamVrste.currentIndex"), 2)
+        self._predvaja(vrstaSeznam=vrsta("Gora", "Reka"), zacetniIndeks=0, indeks=1, skupaj=2)     # izbrane ni vec
+        self.assertTrue(self._pocakaj(lambda: self._js("seznamVrste.count") == 2))
+        self.assertEqual(self._js("seznamVrste.currentIndex"), 1)
+
     def test_glasnost(self):
         self._namizje()
         self._predvaja()

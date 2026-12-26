@@ -660,6 +660,15 @@ class Katalog(unittest.TestCase):
         self._viri({"naslov": "Kanal X", "url": "http://drug.primer.test/9.m3u8"})      # isto ime, drug tok: oba
         self.assertEqual(len(self.mc.isci_v_predpomnilniku("kanal")), 2)
 
+    def test_delno_nalozen_pogled_je_v_lupi_najnovejsi(self):
+        """Delni pogled ima cas 0 (naslednje odprtje ga osvezi), v lupi pa je njegova kartica najnovejsa."""
+        def pogled(opis):
+            return {"vnosi": [{"id": "abc", "naslov": "Kanal X", "opis": opis, "vrsta": "tv-v-zivo"}]}
+        self.mc._zapomni_katalog("star", pogled("staro"))
+        self.mc._zapomni_katalog("delni", pogled("novo"), cas=0.0)
+        self.assertEqual(self.mc.isci_v_predpomnilniku("kanal")[0]["opis"], "novo")
+        self.assertEqual(self.mc._predpomnilnik["katalog"]["delni"]["cas"], 0.0)
+
     def test_izbira_drzave_v_virih(self):
         self.mc.nastavi_tv_izbiro(["SI", "HU"], ["en"])
         self.assertEqual(self.naslovi("tv-v-zivo"), ["H2 HD", "Kanal A", "Sosednji kanal (Hungary)"])

@@ -24,7 +24,7 @@ function nov() {
     const a = Object.create(ctx.A.prototype);
     cakajo = null; naprave = [bat(100)]; primarna = '/bat'; napakaNaprav = null; zgrajenih = unicenih = 0;
     const odgovor = (f) => cakajo ? cakajo.push(f) : f();
-    Object.assign(a, {metadata: {uuid: 'u'}, settings: {finalize() {}}, _cancellable: {c: false, cancel() { this.c = true; }}, _deviceItems: [], _devices: [], aliases: [], menu: {addMenuItem() {}}, labelinfo: 'nothing', showmulti: false, v_vrstici: null,
+    Object.assign(a, {metadata: {uuid: 'u'}, settings: {finalize() {}}, _cancellable: {c: false, cancel() { this.c = true; }}, _deviceItems: [], _devices: [], aliases: [], menu: {addMenuItem() {}, destroy() {}}, _applet_tooltip: {destroy() {}}, labelinfo: 'nothing', showmulti: false, v_vrstici: null,
         set_applet_enabled() {}, set_applet_tooltip() {}, set_applet_label() {}, set_applet_icon_symbolic_name() {}, _getDeviceStatus: () => '',
         showDeviceInPanel(d) { this.v_vrstici = d[5]; }, _applet_icon: {}, brightness: {actor: {visible: false}}, keyboard: {actor: {visible: false}},
         _proxy: {Icon: 'i',
@@ -70,4 +70,12 @@ const d = Object.create(ctx.D.prototype); let priklopov = 0;
 Object.assign(d, {_applet: {_removed: true, menu: {connect() { priklopov++; }}}, actor: {show() {}, hide() {}}, _updateBrightnessLabel() {}, setValue() {}, connect() {},
     _proxy: {connectSignal() { priklopov++; return 1; }, GetStepRemote() {}}});
 d._dbusAcquired([50], null); preveri('drsnik po odstranitvi appleta ne priklopi signalov', priklopov === 0);
+a = nov(); cakajo = []; naprave = [bat(70)]; a.signal(); cakajo.shift()(); naprave = [bat(60)]; a.signal(); cakajo.pop()();
+while (cakajo.length) cakajo.pop()();     // novejsi odgovor pride prvi
+preveri(`starejsi odgovor ne prepise novejsega (vrstica ${a.v_vrstici})`, a.v_vrstici === 60 && a._devices[0][5] === 60);
+a = nov(); cakajo = []; const odgovori = []; for (let i = 0; i < 5; i++) { naprave = [bat(50 - i)]; a.signal(); cakajo.pop()(); }
+while (cakajo.length) { cakajo.shift()(); odgovori.push(a.v_vrstici); }
+preveri('neprekinjeni signali prikaza ne ustavijo', a.v_vrstici === 46 && odgovori.includes(50));
+a = nov(); const pospravljeno = []; a.menu.destroy = () => pospravljeno.push('meni'); a._applet_tooltip = {destroy() { pospravljeno.push('namig'); }};
+a.on_applet_removed_from_panel(); preveri('odstranitev pospravi meni in namig', pospravljeno.join() === 'meni,namig');
 process.exit(napake ? 1 : 0);

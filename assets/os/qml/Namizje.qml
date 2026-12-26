@@ -1323,7 +1323,25 @@ Item {
         // Medij se osvezi vsako sekundo (polozaj); seznam se zamenja samo, ko so v njem res druge skladbe - sicer bi izbira
         // s tipkovnico skakala na prvo in Enter bi predvajal napacno.
         readonly property string podpis: JSON.stringify(koren.medij.vrstaSeznam || [])
+        onPodpisChanged: zamenjajVrsto()
+        Component.onCompleted: zamenjajVrsto()
         onOpened: { naTrenutno(); seznamVrste.forceActiveFocus() }
+        // Izbira ostane na isti skladbi (vnosi nimajo oznake: enak vnos, najblizji prejsnjemu mestu v celi vrsti); ce je
+        // ni vec, gre na tisto, ki igra. ListView jo ob novem modelu postavi na zacetek.
+        property var vrsta: []
+        property int zacetekModela: 0
+        function zamenjajVrsto() {
+            var izbrana = JSON.stringify(vrsta[seznamVrste.currentIndex])
+            var mesto = zacetekModela + seznamVrste.currentIndex, nova = -1
+            var novaVrsta = JSON.parse(podpis)
+            zacetekModela = koren.medij.zacetniIndeks || 0
+            novaVrsta.forEach(function (v, i) {
+                if (JSON.stringify(v) === izbrana && (nova < 0 || Math.abs(zacetekModela + i - mesto) < Math.abs(zacetekModela + nova - mesto))) nova = i
+            })
+            vrsta = novaVrsta
+            if (nova < 0) naTrenutno()
+            else { seznamVrste.currentIndex = nova; seznamVrste.positionViewAtIndex(nova, ListView.Contain) }
+        }
         function naTrenutno() {
             seznamVrste.currentIndex = Math.max(0, Math.min((koren.medij.indeks || 0) - zacetek, seznamVrste.count - 1))
             seznamVrste.positionViewAtIndex(seznamVrste.currentIndex, ListView.Contain)
@@ -1341,8 +1359,7 @@ Item {
                 id: seznamVrste
                 objectName: "seznamVrste"
                 width: parent.width; height: Math.min(contentHeight, 300)
-                model: JSON.parse(vrstaPopup.podpis); clip: true; spacing: 2
-                onModelChanged: vrstaPopup.naTrenutno()
+                model: vrstaPopup.vrsta; clip: true; spacing: 2
                 keyNavigationEnabled: true; activeFocusOnTab: true
                 Accessible.role: Accessible.List; Accessible.name: koren.t("cakalnaVrsta")
                 Keys.onReturnPressed: vrstaPopup.izberi(currentIndex)
