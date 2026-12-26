@@ -1624,6 +1624,7 @@ class MediaCenter:
         self._krajevnih = 0
         self._predpomnilnika_pociscena = time.time()
         self._dynamic_items: dict[str, dict] = {}
+        self._kartice_lock = threading.Lock()   # kartica in njena oznaka _iz_lupe se zapiseta skupaj
         self._iz_lupe: set[str] = set()       # kartice, ki jih je zapisala lupa; katalog jih zamenja s svojimi
         #: koren dodatka -> ali je zaseben (manifest behaviorHints.adult); velja do konca tega zagona.
         self._zasebni_koreni: dict[str, bool] = {}
@@ -2211,11 +2212,12 @@ class MediaCenter:
         tudi razlicice z osebnih streznikov in dodatkov; kanal samo iz seznamov dobi nove naslove tokov, ko se seznam
         spremeni. Shranjen pogled ([iz_pogleda]) je lahko star, zato kanala iz seznama nikoli ne zamenja."""
         ident = kartica["id"]
-        stara, seznam = self._dynamic_items.get(ident), self._samo_seznam(kartica)
-        if stara is None or not (iz_pogleda and seznam) and (
-                ident in self._iz_lupe or seznam and self._samo_seznam(stara) and self._toki(stara) != self._toki(kartica)):
-            self._dynamic_items[ident] = kartica
-            (self._iz_lupe.add if iz_lupe else self._iz_lupe.discard)(ident)
+        with self._kartice_lock:
+            stara, seznam = self._dynamic_items.get(ident), self._samo_seznam(kartica)
+            if stara is None or not (iz_pogleda and seznam) and (
+                    ident in self._iz_lupe or seznam and self._samo_seznam(stara) and self._toki(stara) != self._toki(kartica)):
+                self._dynamic_items[ident] = kartica
+                (self._iz_lupe.add if iz_lupe else self._iz_lupe.discard)(ident)
 
     @staticmethod
     def _toki(item: dict) -> set:

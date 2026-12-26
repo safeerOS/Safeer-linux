@@ -20,6 +20,23 @@ class JezikZvoka(unittest.TestCase):
         self.assertEqual(link_sprotno.izberi_sled(["", "por"], ["en"]), 0, "brez zadetka prva sled")
         self.assertEqual(link_sprotno.izberi_sled([], ["en"]), 0)
 
+    def test_razlicice_jezika(self):
+        """26. 12. 2026: ffprobe vrne oznako iz seznama HLS nespremenjeno (es-419, zh-Hans, iw)."""
+        yt = ["ar", "es", "es-419", "iw", "nl-nl", "zh-hans", "zh-hant"]
+        for zelja, indeks in ((["es-419", "es"], 2), (["es"], 1), (["nl-nl", "nl"], 4), (["nl"], 4), (["he"], 3), (["iw"], 3),
+                              (["zh-hant", "zh"], 6), (["zh"], 5), (["es-us", "es"], 1), (["fr"], 0)):
+            self.assertEqual(link_sprotno.izberi_sled(yt, zelja), indeks, zelja)
+        self.assertEqual(link_sprotno.izberi_sled(["por", "spa"], ["es-419", "es"]), 1, "tricrkovna oznaka")
+        self.assertEqual(link_sprotno.izberi_sled(["en-us", "sl"], ["sl", "en"]), 1, "vrstni red zelja")
+        for koda, oznake in (("nl", ("nld", "dut")), ("cs", ("ces", "cze")), ("he", ("heb",)), ("pl", ("pol",)), ("sv", ("swe",)),
+                             ("da", ("dan",)), ("no", ("nor",)), ("fi", ("fin",)), ("el", ("ell", "gre")), ("tr", ("tur",)),
+                             ("ar", ("ara",)), ("hu", ("hun",)), ("ro", ("ron", "rum")), ("uk", ("ukr",)), ("sk", ("slk", "slo")),
+                             ("bg", ("bul",)), ("mk", ("mkd", "mac")), ("id", ("ind",)), ("vi", ("vie",)), ("th", ("tha",))):
+            for o in oznake:
+                self.assertEqual(link_sprotno.izberi_sled(["en", o], [koda]), 1, o)
+        self.assertEqual(link_sprotno.jeziki_zahteve(["es-419", "ES", "zh-Hans", "x-1"]), ["es-419", "es", "zh-hans"])
+        self.assertEqual(link_sprotno.jeziki_zahteve(["es_419", "es-", "../a", "e"]), [])
+
     def test_jeziki_zahteve(self):
         self.assertEqual(link_sprotno.jeziki_zahteve(["EN", "sl", "en", "x", "de"]), ["en", "sl"], "najvec 4 vnosi zahteve")
         self.assertEqual(link_sprotno.jeziki_zahteve("en"), [])

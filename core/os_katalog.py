@@ -1993,6 +1993,8 @@ class Katalog:
         item = mc._dynamic_items.get(ident)
         if not isinstance(item, dict) or os_media.lastni_vir(item):   # na lastnem strezniku je vedno na voljo
             return False
+        if mc._samo_seznam(item) and uri not in mc._toki(item) | {item.get("url")}:
+            return False                    # seznam se je medtem zamenjal: nov tok se ni preizkusen
         if mc.skrij_kanal(item):
             # Kanal s seznama IPTV ni zaigral: takoj skrit (lastnik, 25. 10. 2026: »kar ne deluje, se naj nikoli vec ne
             # prikaze«), stran pove, zakaj je izginil. Tiha ponovna preverba ga vrne, ko spet oddaja.

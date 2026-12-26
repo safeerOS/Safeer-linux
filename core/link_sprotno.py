@@ -129,29 +129,45 @@ def bitna_hitrost(velikost: int, trajanje_ms: int, sirina: int, visina: int) -> 
 
 #: ISO 639-1 -> ISO 639-2 (ffmpeg in vecina vsebnikov oznaci jezik s tremi crkami).
 _JEZIK3 = {"en": "eng", "sl": "slv", "de": "ger", "fr": "fre", "es": "spa", "it": "ita", "pt": "por", "hr": "hrv",
-           "sr": "srp", "ru": "rus", "hi": "hin", "ja": "jpn", "ko": "kor", "zh": "chi"}
-_JEZIK3_B = {"ger": "deu", "fre": "fra", "chi": "zho"}
+           "sr": "srp", "ru": "rus", "hi": "hin", "ja": "jpn", "ko": "kor", "zh": "chi", "nl": "dut", "cs": "cze", "he": "heb", "pl": "pol", "sv": "swe", "da": "dan",
+           "no": "nor", "fi": "fin", "el": "gre", "tr": "tur", "ar": "ara", "hu": "hun", "ro": "rum", "uk": "ukr", "sk": "slo",
+           "bg": "bul", "mk": "mac", "id": "ind", "vi": "vie", "th": "tha"}
+_JEZIK3_B = {"ger": "deu", "fre": "fra", "chi": "zho", "dut": "nld", "cze": "ces", "gre": "ell", "rum": "ron", "slo": "slk",
+             "mac": "mkd"}
+#: Stare oznake ISO 639-1, ki jih YouTube se uporablja (naprava posilja nove).
+_STARI_JEZIKI = {"iw": "he", "in": "id", "ji": "yi"}
+_OZNAKA_JEZIKA = re.compile(r"[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}")
+
+
+def _oznaka(o: str) -> str:
+    """Oznaka jezika z malimi crkami, osnovni jezik v novi obliki (iw -> he)."""
+    osnova, crta, ostalo = str(o or "").strip().lower().partition("-")
+    return _STARI_JEZIKI.get(osnova, osnova) + crta + ostalo
 
 
 def izberi_sled(oznake: List[str], jeziki: List[str]) -> int:
     """Indeks prve zvocne sledi, ki je v enem od `jeziki` (po vrsti zelja); 0, ce ni nobene."""
-    for j in jeziki:
-        j = str(j or "").strip().lower()
+    oznake = [_oznaka(o) for o in oznake]
+    for j in map(_oznaka, jeziki):
         kandidati = {j, _JEZIK3.get(j, j), _JEZIK3_B.get(_JEZIK3.get(j, j), "")} - {""}
         for i, o in enumerate(oznake):
             if o in kandidati:
+                return i
+        # Osnovni jezik (nl) velja tudi za sled z razlicico (nl-NL); zahtevana razlicica (es-419) samo zase.
+        for i, o in enumerate(oznake):
+            if o.partition("-")[0] in kandidati:
                 return i
     return 0
 
 
 def jeziki_zahteve(polje) -> List[str]:
-    """audio_langs iz video.stream: najvec 4 kode (2-3 crke)."""
+    """audio_langs iz video.stream: najvec 4 oznake jezika (en, slv, es-419, zh-Hans)."""
     if not isinstance(polje, list):
         return []
     izid = []
     for v in polje[:4]:
         v = str(v or "").strip().lower()
-        if 2 <= len(v) <= 3 and v.isascii() and v.isalpha() and v not in izid:
+        if _OZNAKA_JEZIKA.fullmatch(v) and v not in izid:
             izid.append(v)
     return izid
 

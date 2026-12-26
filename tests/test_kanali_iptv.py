@@ -667,6 +667,33 @@ class Katalog(unittest.TestCase):
             self.mc._zapomni_kartico(star, iz_pogleda=True)          # star pogled, odprt pozneje, novega ne povozi
             self.assertEqual(self.mc.resolve(star["id"])["url"], "http://a.primer.test/nov")
 
+    def test_napaka_starega_toka_ne_skrije_novega(self):
+        """Seznam se je zamenjal med klikom in napako predvajalnika: nov tok se ni preizkusen, zato ostane viden."""
+        from core.os_katalog import Katalog as Lupina
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/nov"})
+        kartica = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]
+        lupina = mock.Mock(mc=self.mc, _predvajano={"http://a.primer.test/%s" % x: {"id": kartica["id"]} for x in ("star", "nov")})
+        self.assertFalse(Lupina.predvajanje_ni_uspelo(lupina, "http://a.primer.test/star"))
+        self.assertEqual(self.mc.resolve(kartica["id"])["url"], "http://a.primer.test/nov")
+        self.assertTrue(Lupina.predvajanje_ni_uspelo(lupina, "http://a.primer.test/nov"))      # pravi mrtvi tok se skrije
+
+    def test_hkratna_lupa_in_katalog_ne_pustita_napacne_oznake(self):
+        """Katalog in lupa zapiseta isto kartico hkrati: po obeh velja kartica kataloga, ne glede na vrstni red."""
+        doma = {"id": "k", "vrsta": "tv-v-zivo", "url": "d", "razlicice": [{"url": "d"}, {"url": "a", "iptv": True}]}
+        lupa = {"id": "k", "vrsta": "tv-v-zivo", "url": "a", "razlicice": [{"url": "a", "iptv": True}]}
+        pravi, drugi = self.mc._samo_seznam, []
+
+        def vmes(item):
+            if item is lupa and not drugi:
+                drugi.append(threading.Thread(target=self.mc._zapomni_kartico, args=(doma,)))
+                drugi[0].start()
+                drugi[0].join(0.2)
+            return pravi(item)
+        with mock.patch.object(self.mc, "_samo_seznam", side_effect=vmes):
+            self.mc._zapomni_kartico(lupa, iz_lupe=True)
+            drugi[0].join(5)
+        self.assertEqual((self.mc._dynamic_items["k"]["url"], self.mc._iz_lupe), ("d", set()))
+
     def test_kanal_z_osebnega_streznika_po_zagonu_odpre_katalog(self):
         """Seznam pozna samo rezervni tok: kartica z lastnim streznikom ima prednost."""
         self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/1"})
