@@ -2214,7 +2214,9 @@ class MediaCenter:
         ident = kartica["id"]
         with self._kartice_lock:
             stara, seznam = self._dynamic_items.get(ident), self._samo_seznam(kartica)
-            if stara is None or not (iz_pogleda and seznam) and (
+            if iz_pogleda and seznam:
+                return                  # tudi kot prve ne: resolve() jo sestavi iz seznama na disku (_kanal_iz_virov)
+            if stara is None or (
                     ident in self._iz_lupe or seznam and self._samo_seznam(stara) and self._toki(stara) != self._toki(kartica)):
                 self._dynamic_items[ident] = kartica
                 (self._iz_lupe.add if iz_lupe else self._iz_lupe.discard)(ident)

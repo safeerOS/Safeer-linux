@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import functools
 import os
 import shutil
 import struct
 import subprocess
+import sys
 import urllib.parse
 from typing import Optional, Tuple
 
@@ -32,6 +34,19 @@ class NapakaUrejanja(Exception):
     """Sporocilo je kratka koda za napravo (npr. `obstaja`, `ni_dovoljeno`)."""
 
 
+def _javi_spremembo(f):
+    """Datoteke Safeer OS po spremembi ne smejo pokazati prej prebranega seznama mape (os_datoteke._spremenjeno)."""
+    @functools.wraps(f)
+    def ovoj(*a, **k):
+        try:
+            return f(*a, **k)
+        finally:
+            datoteke = sys.modules.get("core.os_datoteke")      # ce ni nalozen, tudi seznamov ni
+            if datoteke is not None:
+                datoteke._spremenjeno()
+    return ovoj
+
+
 def varno_ime(ime: str) -> str:
     """Novo ime datoteke: brez poti, brez skritih imen, brez kontrolnih znakov, najvec 255 bajtov."""
     ime = str(ime or "").strip()
@@ -44,6 +59,7 @@ def varno_ime(ime: str) -> str:
 
 # ------------------------------------------------------------------ Smeti
 
+@_javi_spremembo
 def v_smeti(pot: str) -> None:
     """Premakne datoteko ali mapo v Smeti (gio trash; brez gio po specifikaciji freedesktop v ~/.local/share/Trash)."""
     if not os.path.lexists(pot):
@@ -100,6 +116,7 @@ def _prestavi(pot: str, cilj: str) -> None:
         raise NapakaUrejanja("delno")
 
 
+@_javi_spremembo
 def preimenuj(pot: str, novo_ime: str) -> str:
     """Preimenuje datoteko ali mapo v isti mapi; obstojece nikoli ne prepise. Vrne novo pot."""
     novo_ime = varno_ime(novo_ime)
@@ -112,6 +129,7 @@ def preimenuj(pot: str, novo_ime: str) -> str:
     return cilj
 
 
+@_javi_spremembo
 def premakni(pot: str, mapa: str) -> str:
     """Premakne datoteko ali mapo v drugo mapo (znotraj deljenih); obstojece nikoli ne prepise."""
     if not os.path.isdir(mapa):
@@ -171,6 +189,7 @@ def _exif_orientacija(podatki: bytes) -> Optional[Tuple[int, str, int]]:
     return None
 
 
+@_javi_spremembo
 def zavrti(pot: str, stopinje: int) -> str:
     """Zavrti sliko za 90 (v desno) ali 270 (v levo) stopinj in jo shrani na isto mesto.
 

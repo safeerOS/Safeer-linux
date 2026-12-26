@@ -566,10 +566,12 @@ class TestKopiranje(Osnova):
         import fcntl
         zaklep = os.open(ostanek, os.O_RDONLY)
         fcntl.flock(zaklep, fcntl.LOCK_EX)
-        D.prilepi([vir], self.b)
-        self.assertTrue(os.path.exists(ostanek), "kopiranje, ki se tece, je zaklenjeno")
-        os.close(zaklep)
-        D.prilepi([vir], self.b)
+        with mock.patch.object(D, "_MED_POGLEDOMA_S", 0):
+            D.prilepi([vir], self.b)
+            D.prilepi([vir], self.b)
+            self.assertTrue(os.path.exists(ostanek), "kopiranje, ki se tece, je zaklenjeno")
+            os.close(zaklep)
+            D.prilepi([vir], self.b)
         self.assertEqual((os.path.exists(ostanek), os.path.exists(sveza)), (False, True))
 
 

@@ -2,6 +2,7 @@
 import errno
 import hashlib
 import os
+import stat
 import random
 import shutil
 import tempfile
@@ -109,6 +110,8 @@ class TestKopijaBrezProstora(Osnova):
 
     def test_disk_ki_deli_podatke_dovoli_kopijo(self):
         def deli(do, ukaz, od):
+            if ukaz == 0x80086601:                  # vprasanje po oznakah datoteke: brez posebnosti
+                return 0
             self.assertEqual(ukaz, 0x40049409)
             with open("/proc/self/fd/%d" % od, "rb") as f:
                 os.pwrite(do, f.read(), 0)
@@ -117,6 +120,41 @@ class TestKopijaBrezProstora(Osnova):
             r = D.prilepi([self.vir], self.b)
         self.assertEqual((r["napake"], odtis(r["narejeno"][0])), ([], odtis(self.vir)))
         self.assertEqual(os.listdir(self.b), ["film.mkv"])
+
+    def test_datoteka_brez_enega_zapisanega_bloka_ne_potrebuje_prostora(self):
+        """Sama luknja (npr. sveza slika diska): na disku, ki luknje pozna, kopija ne zasede nic."""
+        prazna = self.redka("slika.img", 64 * KOS, [])
+        if os.stat(prazna).st_blocks or not D._zna_luknje(self.b):
+            self.skipTest("disk lukenj ne pozna")
+        with self.poln, mock.patch.object(D.fcntl, "ioctl", side_effect=OSError(errno.EOPNOTSUPP, "ni podprto")):
+            r = D.prilepi([prazna], self.b)
+        self.assertEqual((r["napake"], os.listdir(self.b)), ([], ["slika.img"]))
+
+    def test_delitev_podatkov_se_preveri_za_vsak_disk_v_mapi(self):
+        """V mapi je priklopljen drug disk: njegove datoteke prostor potrebujejo, cetudi ga prva datoteka ne."""
+        os.mkdir(os.path.join(self.a, "album"))
+        self.redka("album/a", KOS, [(0, os.urandom(KOS))])
+        os.mkdir(os.path.join(self.a, "album", "usb"))
+        self.redka("album/usb/b", 2 * KOS, [(0, os.urandom(2 * KOS))])
+        pravi = os.lstat
+
+        def lstat(pot, *a, **k):
+            st = pravi(pot, *a, **k)
+            if os.sep + "usb" + os.sep not in str(pot):
+                return st
+            return mock.Mock(st_dev=st.st_dev + 1, st_mode=st.st_mode, st_size=st.st_size, st_blocks=st.st_blocks)
+        with mock.patch.object(D.os, "lstat", side_effect=lstat), \
+                mock.patch.object(D, "_deli_datoteko", side_effect=lambda pot, cilj: "usb" not in pot):
+            self.assertEqual(D._nedeljeni_bajti(os.path.join(self.a, "album"), self.b), 2 * KOS)
+
+    def test_datoteka_ki_podatkov_ne_deli_se_preveri_sama(self):
+        """btrfs: datoteka z oznako »brez kopije ob pisanju« (navidezni disk) podatkov ne deli, cetudi jih sosednja."""
+        os.mkdir(os.path.join(self.a, "album"))
+        self.redka("album/a", KOS, [(0, os.urandom(KOS))])
+        self.redka("album/disk.img", 2 * KOS, [(0, os.urandom(2 * KOS))])
+        with mock.patch.object(D, "_brez_kopije_ob_pisanju", side_effect=lambda pot: pot.endswith(".img")), \
+                mock.patch.object(D, "_deli_datoteko", side_effect=lambda pot, cilj: not pot.endswith(".img")):
+            self.assertEqual(D._nedeljeni_bajti(os.path.join(self.a, "album"), self.b), 2 * KOS)
 
     def test_disk_ki_podatkov_ne_deli_kopijo_zavrne(self):
         with self.poln, mock.patch.object(D.fcntl, "ioctl", side_effect=OSError(errno.EOPNOTSUPP, "ni podprto")):
@@ -159,15 +197,43 @@ class TestOstanekPrekinjenegaKopiranja(Osnova):
         os.utime(m, (time.time() - starost,) * 2)
         return m
 
+    def _pospravi(self):
+        """Dva pogleda brez cakanja: kar po drugem ostane, ostane zaradi pravila, ne zato, ker je bil pogled prvi."""
+        with mock.patch.object(D, "_MED_POGLEDOMA_S", 0):
+            D._pospravi_prekinjene(self.b)
+            D._pospravi_prekinjene(self.b)
+
     def test_na_krajevnem_disku_ga_pobere_naslednje_kopiranje(self):
         m = self._ostanek(120)
-        D._pospravi_prekinjene(self.b)
+        self._pospravi()
+        self.assertFalse(os.path.exists(m))
+
+    def test_pobrise_sele_ko_med_dvema_pogledoma_ni_znaka_zivljenja(self):
+        """Ura drugega racunalnika je lahko zamaknjena: odloca, ali se je cas mape med pogledoma premaknil, ne njena starost."""
+        m = self._ostanek(7200)
+        with mock.patch.object(D, "_MED_POGLEDOMA_S", 0):
+            D._pospravi_prekinjene(self.b)
+            self.assertTrue(os.path.exists(m), "prvi pogled samo zapise")
+            os.utime(m, (time.time() - 3600,) * 2)           # utrip zivega kopiranja z uro, ki zaostaja
+            D._pospravi_prekinjene(self.b)
+            self.assertTrue(os.path.exists(m))
+            D._pospravi_prekinjene(self.b)
+        self.assertFalse(os.path.exists(m))
+
+    def test_ostanek_se_pospravi_sam_brez_novega_kopiranja(self):
+        m = self._ostanek(120)
+        with mock.patch.object(D, "_MED_POGLEDOMA_S", 0.05):
+            D._pospravi_prekinjene(self.b)
+            for _ in range(100):
+                if not os.path.exists(m):
+                    break
+                time.sleep(0.05)
         self.assertFalse(os.path.exists(m))
 
     def test_mapa_ki_je_sele_nastala_ostane(self):
         """Med ustvarjanjem mape in zaklepom je kratek hip: drugo kopiranje je takrat se zivo."""
         m = self._ostanek(5)
-        D._pospravi_prekinjene(self.b)
+        self._pospravi()
         self.assertTrue(os.path.exists(m))
 
     def test_zaklenjena_ostane(self):
@@ -175,7 +241,7 @@ class TestOstanekPrekinjenegaKopiranja(Osnova):
         fd = os.open(m, os.O_RDONLY | os.O_DIRECTORY)
         self.addCleanup(os.close, fd)
         D.fcntl.flock(fd, D.fcntl.LOCK_EX)
-        D._pospravi_prekinjene(self.b)
+        self._pospravi()
         self.assertTrue(os.path.exists(m))
 
     def test_prenos_drugega_racunalnika_ostane(self):
@@ -183,11 +249,161 @@ class TestOstanekPrekinjenegaKopiranja(Osnova):
         Pobrisana zacasna mapa bi ob premiku pomenila izgubo obeh izvodov."""
         for oznaka in ("0123456789ab-", ""):
             m = self._ostanek(3600, oznaka)
-            D._pospravi_prekinjene(self.b)
+            self._pospravi()
             self.assertTrue(os.path.exists(m), oznaka)
         with mock.patch.object(D, "_oznaka_racunalnika", return_value=""):
-            D._pospravi_prekinjene(self.b)
+            self._pospravi()
         self.assertTrue(os.path.exists(m))
+
+    def test_tekoce_kopiranje_sproti_potrjuje_da_je_zivo(self):
+        """Klon z isto oznako racunalnika nasega zaklepa na deljenem disku ne vidi: ziva zacasna mapa zato nikoli ni stara."""
+        self.redka("film", 10, [(0, b"0123456789")])
+        pravi, casi = D._kopiraj_drevo, []
+
+        def pocasi(vir, cilj, zacasna):
+            os.utime(zacasna, (time.time() - 3600,) * 2)
+            for _ in range(100):
+                if os.stat(zacasna).st_mtime > time.time() - 60:
+                    break
+                time.sleep(0.02)
+            casi.append(os.stat(zacasna).st_mtime)
+            return pravi(vir, cilj, zacasna)
+        with mock.patch.object(D, "UTRIP_S", 0.02), mock.patch.object(D, "_kopiraj_drevo", side_effect=pocasi):
+            D._kopiraj(os.path.join(self.a, "film"), os.path.join(self.b, "film"))
+        self.assertGreater(casi[0], time.time() - 60)
+        self.assertEqual(os.listdir(self.b), ["film"])
+
+    def test_premik_ne_izbrise_izvirnika_ce_kopija_ni_cela(self):
+        """Tuj program (ali klon) je med premikom pobrisal del kopije: izvirnik mora ostati cel, napaka se pove."""
+        os.mkdir(os.path.join(self.a, "album"))
+        for ime in ("ena", "dve", "tri"):
+            self.redka("album/" + ime, 10, [(0, b"0123456789")])
+        os.symlink("ena", os.path.join(self.a, "album", "povezava"))
+        pravi, drevo = D._preimenuj_brez_prepisa, D._kopiraj_drevo
+
+        def drug_disk(vir, cilj):
+            if D.PREDPONA_PRENOSA not in vir + cilj:
+                raise OSError(errno.EXDEV, "drug disk")
+            pravi(vir, cilj)
+        for zrtev, okrni in (("dve", os.remove), ("povezava", os.remove), ("tri", lambda p: os.truncate(p, 3))):
+            def okrnjeno(vir, cilj, zacasna, zrtev=zrtev, okrni=okrni):
+                izid = drevo(vir, cilj, zacasna)
+                okrni(os.path.join(cilj, zrtev))
+                return izid
+            with self.subTest(zrtev), mock.patch.object(D, "_preimenuj_brez_prepisa", side_effect=drug_disk), \
+                    mock.patch.object(D, "_kopiraj_drevo", side_effect=okrnjeno):
+                r = D.prilepi([os.path.join(self.a, "album")], self.b, premakni=True)
+            self.assertEqual(sorted(os.listdir(os.path.join(self.a, "album"))), ["dve", "ena", "povezava", "tri"])
+            self.assertEqual([n["pot"] for n in r["napake"]], [os.path.join(self.a, "album")])
+            with self.subTest(zrtev, kopija=True), mock.patch.object(D, "_kopiraj_drevo", side_effect=okrnjeno):
+                r = D.prilepi([os.path.join(self.a, "album")], self.b)
+            self.assertEqual(([n["pot"] for n in r["napake"]], r["narejeno"]), ([os.path.join(self.a, "album")], []))
+            self.assertEqual(os.listdir(self.b), [], "okrnjena kopija ne ostane pod pravim imenom")
+
+    def test_kar_uporabnik_naredi_v_novi_mapi_med_premikom_ostane(self):
+        """Kopija, ki je ze vidna, je uporabnikova: preverba je ne sme vec pobrisati, tudi ce izvirnika ne potrdi."""
+        pravi = D._preimenuj_brez_prepisa
+
+        def drug_disk(vir, cilj):
+            if D.PREDPONA_PRENOSA not in vir + cilj:
+                raise OSError(errno.EXDEV, "drug disk")
+            pravi(vir, cilj)
+        for skrajsa in (False, True):
+            izvor, cilj = os.path.join(self.a, "album%d" % skrajsa), os.path.join(self.b, "album%d" % skrajsa)
+            os.mkdir(izvor)
+            self.redka(os.path.relpath(os.path.join(izvor, "zapiski.txt"), self.a), 10, [(0, b"0123456789")])
+            vidna = []
+
+            def uporabnik(izvor_, kopija, odtisi, cilj=cilj, skrajsa=skrajsa, vidna=vidna):
+                vidna.append(os.path.isdir(cilj))
+                if vidna[-1]:
+                    with open(os.path.join(cilj, "fotografija.jpg"), "w") as f:
+                        f.write("nova")
+                    if skrajsa:
+                        os.truncate(os.path.join(cilj, "zapiski.txt"), 3)
+                return D_kopija_cela(izvor_, kopija, odtisi)
+            D_kopija_cela = D._kopija_cela
+            with self.subTest(skrajsa=skrajsa), mock.patch.object(D, "_preimenuj_brez_prepisa", side_effect=drug_disk), \
+                    mock.patch.object(D, "_kopija_cela", side_effect=uporabnik):
+                r = D.prilepi([izvor], self.b, premakni=True)
+            self.assertIn(True, vidna, "preverba pred brisanjem izvirnika")
+            self.assertTrue(os.path.exists(os.path.join(cilj, "fotografija.jpg")), skrajsa)
+            self.assertEqual((os.path.exists(os.path.join(izvor, "zapiski.txt")), bool(r["napake"])), (skrajsa, skrajsa))
+
+    def test_zapis_novega_imena_na_disk(self):
+        """Disk, ki zapisa mape ne pozna, premika ne ustavi; ob napaki diska izvirnik ostane, vidna mapa ima svoje pravice."""
+        pravi, zapis = D._preimenuj_brez_prepisa, os.fsync
+
+        def drug_disk(vir, cilj):
+            if D.PREDPONA_PRENOSA not in vir + cilj:
+                raise OSError(errno.EXDEV, "drug disk")
+            pravi(vir, cilj)
+        for koda, ostane in ((errno.EINVAL, False), (errno.EOPNOTSUPP, False), (errno.EIO, True)):
+            ime = "album%d" % koda
+            os.mkdir(os.path.join(self.a, ime))
+            self.redka(ime + "/ena", 10, [(0, b"0123456789")])
+            os.chmod(os.path.join(self.a, ime), 0o755)
+
+            def fsync(fd, koda=koda):
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    raise OSError(koda, os.strerror(koda))
+                return zapis(fd)
+            with self.subTest(koda), mock.patch.object(D, "_preimenuj_brez_prepisa", side_effect=drug_disk), \
+                    mock.patch.object(D.os, "fsync", side_effect=fsync):
+                r = D.prilepi([os.path.join(self.a, ime)], self.b, premakni=True)
+            self.assertEqual((os.path.exists(os.path.join(self.a, ime)), bool(r["napake"])), (ostane, ostane), koda)
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.b, ime)).st_mode), 0o755, koda)
+
+    def test_premik_v_mapo_brez_pravice_branja(self):
+        """V mapo se sme pisati, brati pa ne: zapisa njenih vnosov ne moremo zahtevati, premik vseeno uspe."""
+        vir = self.redka("porocilo.txt", 10, [(0, b"0123456789")])
+        pravi, odpri = D._preimenuj_brez_prepisa, os.open
+
+        def drug_disk(v, cilj):
+            if D.PREDPONA_PRENOSA not in v + cilj:
+                raise OSError(errno.EXDEV, "drug disk")
+            pravi(v, cilj)
+
+        zavrnjeno = []
+
+        def brez_branja(pot, zastavice, *a, **k):
+            if pot == self.b and not zavrnjeno and os.path.exists(os.path.join(self.b, "porocilo.txt")):
+                zavrnjeno.append(pot)               # samo odprtje za zapis vnosov, tik po preimenovanju
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES), pot)
+            return odpri(pot, zastavice, *a, **k)
+        with mock.patch.object(D, "_preimenuj_brez_prepisa", side_effect=drug_disk), \
+                mock.patch.object(D.os, "open", side_effect=brez_branja):
+            r = D.prilepi([vir], self.b, premakni=True)
+        self.assertEqual((r["napake"], os.path.exists(vir), os.listdir(self.b)), ([], False, ["porocilo.txt"]))
+        self.assertEqual(zavrnjeno, [self.b])
+
+    def test_vir_ki_pove_premajhno_velikost_se_kopira(self):
+        vir = self.redka("porocilo.txt", 10, [(0, b"0123456789")])
+        pravi = D._kopiraj_drevo
+
+        def vec(v, cilj, zacasna):
+            izid = pravi(v, cilj, zacasna)
+            with open(cilj, "ab") as f:
+                f.write(b"se nekaj")                 # vir (npr. /proc, oblak) je dal vec, kot je napovedal
+            return izid
+        with mock.patch.object(D, "_kopiraj_drevo", side_effect=vec):
+            r = D.prilepi([vir], self.b)
+        self.assertEqual((r["napake"], os.listdir(self.b)), ([], ["porocilo.txt"]))
+
+    def test_utrip_deluje_tudi_ce_disk_ne_dovoli_nastaviti_casa(self):
+        os.mkdir(os.path.join(self.a, "album"))
+        casi, nastavi = [], os.utime
+
+        def pocasi(vir, cilj, zacasna):
+            nastavi(zacasna, (time.time() - 500,) * 2)
+            time.sleep(0.3)
+            casi.append(os.stat(zacasna).st_mtime)
+            os.mkdir(cilj)
+            return set(), []
+        with mock.patch.object(D, "UTRIP_S", 0.05), mock.patch.object(D, "_kopiraj_drevo", side_effect=pocasi), \
+                mock.patch.object(D.os, "utime", side_effect=OSError(errno.EPERM, "ni dovoljeno")):
+            D._kopiraj(os.path.join(self.a, "album"), os.path.join(self.b, "album"))
+        self.assertGreater(casi[0], time.time() - 60)
 
     def test_kopija_nosi_oznako_racunalnika(self):
         imena, prava = [], D._kopiraj_drevo
@@ -303,6 +519,63 @@ class TestNeodzivnaMapa(Osnova):
             self.assertEqual(D.preglej(self.b)["elementi"], ["novo"])
             self.assertEqual(D._zastala_branja, {})             # tudi mape, ki je nihce vec ne odpre, ne hranimo
             self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
+
+    def test_lastna_sprememba_zavrze_zapoznel_seznam(self):
+        """Mapa je odgovorila po roku, nato je uporabnik v njej nekaj naredil: starega seznama ne sme vec videti."""
+        spusti = threading.Event()
+
+        def beri(*_a):
+            spusti.wait(5)
+            return {"elementi": ["staro"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
+            D.preglej(self.a)
+        spusti.set()
+        time.sleep(0.05)
+        for i, sprememba in enumerate((lambda: D.ustvari_mapo(self.a, "nova"), lambda: link_urejanje.preimenuj(
+                os.path.join(self.a, "nova"), "druga"))):
+            with self.subTest(i), mock.patch.object(D, "_preglej", return_value={"elementi": ["staro"]}):
+                D._zastala_branja[(self.a, False)] = D._beri_v_niti(self.a, False)
+                time.sleep(0.05)
+                sprememba()
+                with mock.patch.object(D, "_preglej", return_value={"elementi": ["novo"]}):
+                    self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
+
+    def test_sprememba_drugega_programa_ne_dobi_branja_zacetega_pred_njo(self):
+        """Nadzor mape javi spremembo, medtem ko prejsnje branje se tece: stran mora dobiti nov seznam."""
+        spusti, izidi, klici = threading.Event(), [], []
+
+        def beri(*_a):
+            klici.append(1)
+            if len(klici) == 1:
+                spusti.wait(5)
+                return {"elementi": ["staro"]}
+            return {"elementi": ["novo"]}
+        nadzor = mock.Mock(_casovniki={}, _zadnje={}, _pogledi={1: self.a}, _NOSILCI="nosilci", SMETI="smeti",
+                           _ob_spremembi=lambda pogled: izidi.append(D.preglej(pogled)))
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.3), mock.patch.object(D, "_preglej", side_effect=beri):
+            prva = threading.Thread(target=D.preglej, args=(self.a,))
+            prva.start()
+            time.sleep(0.05)
+            D.NadzorMap._poslji(nadzor, self.a)
+            spusti.set()
+            prva.join()
+        self.assertEqual([i.get("elementi") for i in izidi], [["novo"]])
+
+    def test_socasna_branja_iste_mape_imajo_eno_nit(self):
+        spusti, branja = threading.Event(), []
+
+        def beri(*_a):
+            branja.append(1)
+            spusti.wait(5)
+            return {"elementi": []}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.3), mock.patch.object(D, "_preglej", side_effect=beri):
+            niti = [threading.Thread(target=D.preglej, args=(self.a,)) for _ in range(4)]
+            for n in niti:
+                n.start()
+            for n in niti:
+                n.join()
+            spusti.set()
+        self.assertEqual(len(branja), 1)
 
     def test_napaka_branja_ne_postane_neodzivnost(self):
         with mock.patch.object(D, "_preglej", side_effect=RuntimeError("napaka")), self.assertRaises(RuntimeError):

@@ -7,6 +7,7 @@ na uporabnikovo zahtevo; nicesar ne prepise, brisanje gre samo v Smeti.
 
 from __future__ import annotations
 
+import array
 import contextlib
 import ctypes
 import errno
@@ -131,6 +132,26 @@ ROK_OMREZNE_MAPE_S = 15.0
 #: Koncano branje velja samo kratko: kdor mapo odpre pozneje, mora videti, kar je v njej zdaj.
 _zastala_branja: dict = {}
 _ZAPOZNELO_VELJA_S = 30.0
+_branja_zaklep = threading.Lock()
+#: Stevec sprememb, ki jih naredi Safeer sam: branje, zaceto pred zadnjo, kaze stanje izpred nje in ne velja vec.
+_rod = 0
+
+
+def _spremenjeno() -> None:
+    global _rod
+    with _branja_zaklep:
+        _rod += 1
+
+
+def _spreminja(f):
+    """Dejanje, ki spremeni vsebino map: po njem noben prej zacet seznam mape ne velja vec."""
+    @functools.wraps(f)
+    def ovoj(*a, **k):
+        try:
+            return f(*a, **k)
+        finally:
+            _spremenjeno()
+    return ovoj
 
 
 def preglej(pot: str, skrite: bool = False) -> dict:
@@ -138,20 +159,24 @@ def preglej(pot: str, skrite: bool = False) -> dict:
     povezavo) vodi na omrezje, se brez dotika diska ne da zanesljivo vedeti."""
     pot = os.path.abspath(os.path.expanduser(str(pot or "~")))
     kljuc = (pot, skrite)
-    for k, f in list(_zastala_branja.items()):
-        if f.done() and time.monotonic() - f.koncano > _ZAPOZNELO_VELJA_S:
-            _zastala_branja.pop(k, None)
-    izid = _zastala_branja.pop(kljuc, None)
-    if izid is None:
-        izid = _beri_v_niti(pot, skrite)
+    with _branja_zaklep:
+        for k, f in list(_zastala_branja.items()):
+            if f.rod != _rod or (f.done() and time.monotonic() - f.koncano > _ZAPOZNELO_VELJA_S):
+                _zastala_branja.pop(k, None)
+        izid = _zastala_branja.get(kljuc)           # isto mapo hkrati bere ena sama nit
+        if izid is None:
+            izid = _zastala_branja[kljuc] = _beri_v_niti(pot, skrite)
     if not wait([izid], ROK_OMREZNE_MAPE_S).done:
-        _zastala_branja[kljuc] = izid
         return {"pot": pot, "napaka": "ne_odziva", "elementi": []}
+    with _branja_zaklep:
+        if _zastala_branja.get(kljuc) is izid:      # prebrano: naslednji bere znova
+            del _zastala_branja[kljuc]
     return izid.result()
 
 
 def _beri_v_niti(pot: str, skrite: bool) -> Future:
     izid: Future = Future()
+    izid.rod = _rod
 
     def beri() -> None:
         try:
@@ -419,6 +444,7 @@ def predloge() -> List[dict]:
     return izid
 
 
+@_spreminja
 def ustvari_mapo(mapa: str, ime: str) -> dict:
     """{"ok", "pot"} ali {"ok": False, "napaka"}; obstojecega imena ne prepise (doda (2), (3) ...)."""
     from core import link_urejanje
@@ -434,6 +460,7 @@ def ustvari_mapo(mapa: str, ime: str) -> dict:
         return {"ok": False, "napaka": _koda_napake(e)}
 
 
+@_spreminja
 def ustvari_datoteko(mapa: str, ime: str, vrsta: str = "prazna", predloga: str = "") -> dict:
     """Nova datoteka: prazna, besedilna, prazen dokument ODF ali kopija predloge iz mape Predloge."""
     from core import link_urejanje
@@ -471,6 +498,7 @@ def ustvari_datoteko(mapa: str, ime: str, vrsta: str = "prazna", predloga: str =
         return {"ok": False, "napaka": _koda_napake(e)}
 
 
+@_spreminja
 def preimenuj(pot: str, novo_ime: str) -> dict:
     from core import link_urejanje
     try:
@@ -480,6 +508,7 @@ def preimenuj(pot: str, novo_ime: str) -> dict:
         return {"ok": False, "napaka": str(e)}
 
 
+@_spreminja
 def v_smeti(pot: str) -> dict:
     """Nikoli trajno: v Smeti, od koder se datoteka obnovi (Nemo -> Smeti)."""
     from core import link_urejanje
@@ -560,19 +589,43 @@ def _za_kopijo(st) -> int:
     return min(st.st_size, st.st_blocks * 512) or st.st_size
 
 
-def _velikost_drevesa(pot: str, meri=_za_kopijo) -> int:
+def _brez_podatkov(pot: str) -> bool:
+    """Datoteka brez enega samega zapisanega bajta (sama luknja). Samo za oceno prostora: kopiranje izvirnik vseeno prebere
+    cel; ce disk tu ne pove resnice, zmanjka prostora med kopiranjem in kopija se pocisti."""
+    try:
+        fd = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return False
+    try:
+        os.lseek(fd, 0, os.SEEK_DATA)
+        return False
+    except OSError as e:
+        return e.errno == errno.ENXIO
+    finally:
+        os.close(fd)
+
+
+def _mera(pot: str, meri, st=None) -> int:
+    st = st or os.lstat(pot)
+    if meri is _za_kopijo and stat.S_ISREG(st.st_mode) and st.st_size and not st.st_blocks and _brez_podatkov(pot):
+        return 0                                    # 0 blokov pomeni tudi »disk blokov ne pove« (FUSE): zato vprasamo
+    return meri(st)
+
+
+def _datoteke_drevesa(pot: str):
     if not os.path.isdir(pot) or os.path.islink(pot):
-        try:
-            return meri(os.lstat(pot))
-        except OSError:                             # medtem izginila: napako pove kopiranje
-            return 0
-    skupaj = 0
+        yield pot
+        return
     for koren, _mape, datoteke in os.walk(pot):
         for ime in datoteke:
-            try:
-                skupaj += meri(os.lstat(os.path.join(koren, ime)))
-            except OSError:
-                pass
+            yield os.path.join(koren, ime)
+
+
+def _velikost_drevesa(pot: str, meri=_za_kopijo) -> int:
+    skupaj = 0
+    for datoteka in _datoteke_drevesa(pot):
+        with contextlib.suppress(OSError):          # medtem izginila: napako pove kopiranje
+            skupaj += _mera(datoteka, meri)
     return skupaj
 
 
@@ -719,10 +772,21 @@ def _oznaka_racunalnika() -> str:
     return hashlib.sha256(b"safeer-prenos|" + ident).hexdigest()[:12] + "-" if len(ident) == 32 else ""
 
 
-def _pospravi_prekinjene(mapa: str) -> None:
+#: Na toliko sekund tekoce kopiranje osvezi cas svoje zacasne mape (glej _pospravi_prekinjene: mlajsa od minute ostane).
+UTRIP_S = 10.0
+#: Tekoce kopiranje cas svoje mape osvezi na UTRIP_S: mapa, ki se med pogledoma v tem razmiku ni spremenila, ni ziva.
+#: Dalj od casa, ko omrezni disk se vraca shranjene lastnosti mape (NFS do 60 s).
+_MED_POGLEDOMA_S = 90.0
+_videni_ostanki: dict = {}
+_caka_pospravljanje: set = set()
+
+
+def _pospravi_prekinjene(mapa: str, znova: bool = True) -> None:
     """Ostanki kopiranja, ki ga je prekinil izklop: brez zaklepa in starejsi od minute (mapa nastane tik pred zaklepom), brez
-    oznake tega racunalnika od dneva. Izvirniki so takrat se na mestu."""
-    nasa = _oznaka_racunalnika()
+    oznake tega racunalnika od dneva. Izvirniki so takrat se na mestu. Zaklepa drugega racunalnika na deljenem disku ne
+    vidimo in njegova ura je lahko zamaknjena, zato brisemo sele, ko se cas mape med dvema pogledoma ni premaknil; drugi
+    pogled pride sam, brez novega kopiranja."""
+    nasa, kandidati = _oznaka_racunalnika(), False
     with contextlib.suppress(OSError), os.scandir(mapa) as vnosi:
         for v in list(vnosi):
             if not v.name.startswith(PREDPONA_PRENOSA):
@@ -734,33 +798,111 @@ def _pospravi_prekinjene(mapa: str) -> None:
                     continue
                 fd = os.open(v.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                 try:
+                    cas = os.fstat(fd).st_mtime_ns          # po odprtju: omrezni disk takrat lastnosti prebere znova
+                    prej, zdaj = _videni_ostanki.get(v.path), time.monotonic()
+                    if prej is None or prej[0] != cas:
+                        _videni_ostanki[v.path] = (cas, zdaj)
+                        kandidati = True
+                        continue
+                    if zdaj - prej[1] < _MED_POGLEDOMA_S:
+                        kandidati = True
+                        continue
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     _izbrisi_mapo(v.path)
                 finally:
                     os.close(fd)
+    for pot in [p for p in list(_videni_ostanki) if os.path.dirname(p) == mapa and not os.path.lexists(p)]:
+        _videni_ostanki.pop(pot, None)
+    if kandidati and znova and mapa not in _caka_pospravljanje:
+        def drugi_pogled() -> None:
+            _caka_pospravljanje.discard(mapa)
+            _pospravi_prekinjene(mapa, znova=False)
+        _caka_pospravljanje.add(mapa)
+        casovnik = threading.Timer(_MED_POGLEDOMA_S + 0.01, drugi_pogled)
+        casovnik.daemon = True
+        casovnik.start()
+
+
+def _zapisi_mapo(mapa: str) -> None:
+    """Vnose mape (novo ime) zapise na disk; napaka diska je napaka premika, izvirnik takrat ostane."""
+    try:
+        fd = os.open(mapa, os.O_RDONLY | os.O_DIRECTORY)
+    except PermissionError:                         # mapa samo za pisanje: zapisa njenih vnosov ne moremo zahtevati
+        return
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):      # disk zapisa mape ne pozna
+            raise
+    finally:
+        os.close(fd)
+
+
+def _kopija_cela(vir: str, cilj: str, odtisi: set) -> bool:
+    """Ali ima vse, kar bi premik zdaj izbrisal, svoj izvod v kopiji (ista vrsta, datoteka ni krajsa). Kopijo lahko
+    med delom okrni drug racunalnik na istem deljenem disku, ki nasega zaklepa ne vidi."""
+    def pari():
+        if not os.path.isdir(vir) or os.path.islink(vir):
+            yield vir, cilj
+            return
+        for koren, mape, datoteke in os.walk(vir):
+            for ime in datoteke + mape:
+                pot = os.path.join(koren, ime)
+                yield pot, os.path.join(cilj, os.path.relpath(pot, vir))
+    for pot, kopija in pari():
+        try:
+            st = os.lstat(pot)
+        except OSError:
+            continue
+        if _odtis(st) not in odtisi:
+            continue
+        try:
+            k = os.lstat(kopija)
+        except OSError:
+            return False
+        if stat.S_IFMT(k.st_mode) != stat.S_IFMT(st.st_mode) or (stat.S_ISREG(st.st_mode) and k.st_size < st.st_size):
+            return False
+    return True
 
 
 def _kopiraj(vir: str, cilj: str, zapisi: bool = False) -> tuple:
-    """Kopija nastane pod zacasnim imenom in dobi pravo ime sele cela; obstojecega nikoli ne prepise, ob napaki za njo ne
-    ostane nic. [zapisi]: pocaka tudi na zapis na disk. Vrne isto kot _kopiraj_drevo."""
+    """Kopija nastane pod zacasnim imenom in dobi pravo ime sele cela; obstojecega nikoli ne prepise, ob napaki pred tem
+    za njo ne ostane nic; kopije s pravim imenom ne brise vec. [zapisi]: pocaka tudi na zapis na disk. Vrne isto kot _kopiraj_drevo."""
     zacasna = tempfile.mkdtemp(prefix=PREDPONA_PRENOSA + _oznaka_racunalnika(), dir=os.path.dirname(cilj))
     zaklep = os.open(zacasna, os.O_RDONLY | os.O_DIRECTORY)
+    konec = threading.Event()
+
+    def utrip():                                    # zaklepa drug racunalnik na deljenem disku ne vidi, casa mape pa
+        while not konec.wait(UTRIP_S):
+            try:
+                os.utime(zaklep)
+            except OSError:                         # disk casa ne da nastaviti: mapo premakne vnos, ki nastane in izgine
+                with contextlib.suppress(OSError):
+                    fd, pot = tempfile.mkstemp(prefix=".utrip-", dir=zacasna)
+                    os.close(fd)
+                    os.remove(pot)
+    nit = threading.Thread(target=utrip, name="safeer-prenos-utrip", daemon=True)
+    nit.start()
     try:
         with contextlib.suppress(OSError):          # omrezni disk brez zaklepov
             fcntl.flock(zaklep, fcntl.LOCK_EX)
         kopija = os.path.join(zacasna, os.path.basename(cilj))
         izid = _kopiraj_drevo(vir, kopija, zacasna)
-        _preimenuj_brez_prepisa(kopija, cilj)
+        # Vse, kar lahko spodleti ali traja (zapis na kljuc tudi minute), se zgodi, dokler je kopija se skrita: ko dobi
+        # pravo ime, je uporabnikova in je ne preimenujemo in ne brisemo vec.
         if zapisi:
-            try:
-                _zapisi_na_disk(zaklep)
-            except OSError:
-                _preimenuj_brez_prepisa(cilj, kopija)
-                raise
+            _zapisi_na_disk(zaklep)
+        if not _kopija_cela(vir, kopija, izid[0]):   # okrnil jo je nekdo drug: pravega imena ne dobi
+            raise OSError(errno.EIO, os.strerror(errno.EIO), cilj)
+        _preimenuj_brez_prepisa(kopija, cilj)
         if os.path.isdir(cilj) and not os.path.islink(cilj):
             _prenesi_lastnosti(vir, cilj)           # sele zdaj: mape samo za branje ni mogoce prestaviti
+        if zapisi:
+            _zapisi_mapo(os.path.dirname(cilj))     # se preimenovanje; brez tega bi po izpadu ostala samo skrita kopija
         return izid
     finally:
+        konec.set()
+        nit.join()                                  # pred zaprtjem: stevilka zaklepa ne sme dobiti druge datoteke
         os.close(zaklep)
         with contextlib.suppress(OSError):
             _izbrisi_mapo(zacasna)
@@ -794,6 +936,8 @@ def _prestavi(vir: str, cilj: str, povezave: Optional[list] = None) -> bool:
     odtisi, izpuscene = _kopiraj(vir, cilj, zapisi=True)
     if povezave is not None:
         povezave += izpuscene
+    if not _kopija_cela(vir, cilj, odtisi):         # izvirnik ostane cel; vidne kopije ne brisemo, je ze uporabnikova
+        raise OSError(errno.EIO, os.strerror(errno.EIO), cilj)
     with contextlib.suppress(OSError):
         if os.path.isdir(vir) and not os.path.islink(vir):
             _izbrisi_mapo(vir, odtisi)
@@ -802,21 +946,47 @@ def _prestavi(vir: str, cilj: str, povezave: Optional[list] = None) -> bool:
     return not _se_obstaja(vir)
 
 
-def _deli_podatke(vir: str, cilj: str) -> bool:
-    """Ali disk kopijo iz [vir] v mapo [cilj] naredi brez prostora: poskus s prvo neprazno datoteko in zacasno brez imena."""
-    poti = [vir] if not os.path.isdir(vir) else (os.path.join(k, i) for k, _m, dat in os.walk(vir) for i in dat)
+def _deli_datoteko(pot: str, cilj: str) -> bool:
+    """Ali disk kopijo datoteke v mapo [cilj] naredi brez prostora: poskus z zacasno datoteko brez imena."""
     with contextlib.suppress(OSError):
-        for pot in poti:
-            st = os.lstat(pot)
-            if stat.S_ISREG(st.st_mode) and st.st_size:
-                od = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                try:
-                    with tempfile.TemporaryFile(dir=cilj) as do:
-                        fcntl.ioctl(do.fileno(), _FICLONE, od)
-                        return True
-                finally:
-                    os.close(od)
+        od = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            with tempfile.TemporaryFile(dir=cilj) as do:
+                fcntl.ioctl(do.fileno(), _FICLONE, od)
+                return True
+        finally:
+            os.close(od)
     return False
+
+
+def _brez_kopije_ob_pisanju(pot: str) -> bool:
+    """btrfs, oznaka C (chattr +C, obicajno navidezni diski): taka datoteka podatkov ne deli vedno, cetudi jih disk."""
+    with contextlib.suppress(OSError):
+        fd = os.open(pot, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            oznake = array.array("l", [0])
+            fcntl.ioctl(fd, 0x80086601, oznake)     # FS_IOC_GETFLAGS
+            return bool(oznake[0] & 0x00800000)     # FS_NOCOW_FL
+        finally:
+            os.close(fd)
+    return False
+
+
+def _nedeljeni_bajti(vir: str, cilj: str) -> int:
+    """Bajti, ki jih kopija [vir] v mapi [cilj] res zasede. Datoteke z diska, ki podatke s ciljem deli, ne stejejo; vsak disk
+    v drevesu (priklop v mapi) preverimo posebej, s svojo prvo neprazno datoteko, datoteko z oznako C pa vsako zase."""
+    deli, skupaj = {}, 0
+    for pot in _datoteke_drevesa(vir):
+        with contextlib.suppress(OSError):
+            st = os.lstat(pot)
+            n = _mera(pot, _za_kopijo, st)
+            if n and stat.S_ISREG(st.st_mode):
+                if st.st_dev not in deli:
+                    deli[st.st_dev] = _deli_datoteko(pot, cilj)
+                if deli[st.st_dev] and (not _brez_kopije_ob_pisanju(pot) or _deli_datoteko(pot, cilj)):
+                    continue
+            skupaj += n
+    return skupaj
 
 
 def _zna_luknje(mapa: str) -> bool:
@@ -839,12 +1009,12 @@ def _zmanjka_prostora(viri: list, cilj: str) -> bool:
         return False
     if not _zna_luknje(cilj):
         return True
-    velikosti = {v: _velikost_drevesa(v) for v in viri}
-    if sum(velikosti.values()) <= prostor.free:
+    if sum(_velikost_drevesa(v) for v in viri) <= prostor.free:
         return False
-    return sum(n for v, n in velikosti.items() if not _deli_podatke(v, cilj)) > prostor.free
+    return sum(_nedeljeni_bajti(v, cilj) for v in viri) > prostor.free
 
 
+@_spreminja
 def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
     """Kopira ali premakne datoteke in mape v mapo `cilj_mapa`. Obstojecega nikoli ne prepise (dobi ime »ime (2)«),
     mape ne kopira same vase, domace mape in korena se ne dotakne. Vrne {"ok", "narejeno": [poti], "napake": [...]}."""
@@ -904,6 +1074,7 @@ def prilepi(viri, cilj_mapa: str, premakni: bool = False) -> dict:
     return {"ok": bool(narejeno) or not napake, "narejeno": narejeno, "napake": napake, "pari": pari}
 
 
+@_spreminja
 def razveljavi(zapis) -> dict:
     """Razveljavi dejanje v Datotekah. `zapis` opise, kaj je bilo narejeno (sestavi ga stran iz odgovorov dejanj):
         {"vrsta": "premik", "pari": [[od_kod, kam], ...]}         datoteke gredo nazaj, od koder so prisle
@@ -1188,6 +1359,7 @@ def _id_v_smeteh(id_: str) -> Optional[str]:
     return pot if os.path.lexists(pot) else None
 
 
+@_spreminja
 def obnovi_iz_smeti(id_: str) -> dict:
     """Vrne datoteko tja, kjer je bila; ce je tam medtem nastala druga, dobi ime »ime (2)«."""
     import urllib.parse
@@ -1374,6 +1546,7 @@ def _bajtov(st) -> int:
     return getattr(st, "st_blocks", 0) * 512 or st.st_size
 
 
+@_spreminja
 def izprazni_smeti() -> dict:
     """TRAJNO izbrise vsebino Smeti. Klicatelj (Safeer OS) mora prej dobiti potrditev v sistemskem oknu.
     `ostalo`: predmeti, ki jih ni bilo mogoce izbrisati (v celoti); vmesnik takrat ne sme reci »izpraznjeno«."""
@@ -1469,6 +1642,7 @@ def nosilci() -> List[dict]:
     return izid
 
 
+@_spreminja
 def izvrzi(pot: str) -> dict:
     """Varno odstrani nosilec: odklopi datotecni sistem in (USB) izklopi napravo. Samo nosilci s seznama `nosilci()`."""
     cilj = next((n for n in nosilci() if n["pot"] == str(pot or "") and n.get("naprava")), None)
@@ -1691,6 +1865,7 @@ def predogled(pot: str, najdi=shutil.which) -> dict:
     return izid
 
 
+@_spreminja
 def v_smeti_vec(poti) -> dict:
     """Vec datotek in map v Smeti (izbira v Datotekah): {"ok", "idji", "narejeno": [poti], "napake"}. Idji gredo v en
     zapis za Razveljavi, da Ctrl+Z vrne VSE, kar je slo v Smeti z enim dejanjem."""
@@ -1951,6 +2126,7 @@ class NadzorMap:
                     # Mapa Smeti je morda pravkar nastala: nadzor postavimo znova (zdaj neposredno nanjo).
                     self._ustavi(self._nadzori.get(pogled))
                     self._nadzori[pogled] = self._postavi(pogled)
+                _spremenjeno()                      # tudi sprememba drugega programa: prej zaceto branje ne velja vec
                 self._ob_spremembi(pogled)
         except Exception:  # noqa: BLE001
             pass

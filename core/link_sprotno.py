@@ -145,17 +145,27 @@ def _oznaka(o: str) -> str:
     return _STARI_JEZIKI.get(osnova, osnova) + crta + ostalo
 
 
+#: Vsaka oblika oznake (slv, ger, deu) v dvocrkovno; bokmal in nynorsk sta norvescina.
+_V_DVE = {tri: dve for dve, tri in _JEZIK3.items()}
+_V_DVE.update({t: _V_DVE[b] for b, t in _JEZIK3_B.items()}, nb="no", nob="no", nn="no", nno="no")
+
+
+def _enotna(o: str) -> str:
+    """Oznaka z osnovnim jezikom v dvocrkovni obliki (slv-si -> sl-si), da se zelja in sled primerjata v isti."""
+    osnova, crta, ostalo = _oznaka(o).partition("-")
+    return _V_DVE.get(osnova, osnova) + crta + ostalo
+
+
 def izberi_sled(oznake: List[str], jeziki: List[str]) -> int:
     """Indeks prve zvocne sledi, ki je v enem od `jeziki` (po vrsti zelja); 0, ce ni nobene."""
-    oznake = [_oznaka(o) for o in oznake]
-    for j in map(_oznaka, jeziki):
-        kandidati = {j, _JEZIK3.get(j, j), _JEZIK3_B.get(_JEZIK3.get(j, j), "")} - {""}
+    oznake = [_enotna(o) for o in oznake]
+    for j in map(_enotna, jeziki):
         for i, o in enumerate(oznake):
-            if o in kandidati:
+            if o == j:
                 return i
         # Osnovni jezik (nl) velja tudi za sled z razlicico (nl-NL); zahtevana razlicica (es-419) samo zase.
         for i, o in enumerate(oznake):
-            if o.partition("-")[0] in kandidati:
+            if o.partition("-")[0] == j:
                 return i
     return 0
 

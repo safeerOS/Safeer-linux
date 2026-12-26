@@ -655,6 +655,17 @@ class Katalog(unittest.TestCase):
         self.assertEqual([x["id"] for x in self.mc.isci_v_predpomnilniku("x hd")], [ident])
         self.assertEqual(self.mc.resolve(ident)["url"], "http://doma.primer.test/1")
 
+    def test_star_shranjen_pogled_predvaja_naslov_iz_seznama(self):
+        """Po zagonu se pokaze shranjen pogled s starim naslovom: klik pred osvezitvijo mora odpreti naslov iz seznama."""
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/star"})
+        star = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/nov"})
+        self.mc._dynamic_items.clear()
+        self.mc._iz_lupe.clear()
+        self.mc._zapomni_kartico(star, iz_pogleda=True)
+        self.mc.catalog = lambda *a, **k: self.fail("za kanal seznama ni treba cakati na katalog")
+        self.assertEqual(self.mc.resolve(star["id"])["url"], "http://a.primer.test/nov")
+
     def test_nov_naslov_toka_velja_ze_v_isti_seji(self):
         self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/star"})
         star = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]

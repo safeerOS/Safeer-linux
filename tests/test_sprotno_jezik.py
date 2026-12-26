@@ -37,6 +37,14 @@ class JezikZvoka(unittest.TestCase):
         self.assertEqual(link_sprotno.jeziki_zahteve(["es-419", "ES", "zh-Hans", "x-1"]), ["es-419", "es", "zh-hans"])
         self.assertEqual(link_sprotno.jeziki_zahteve(["es_419", "es-", "../a", "e"]), [])
 
+    def test_tricrkovna_zelja_in_norvescina(self):
+        """Zelja in sled sta lahko vsaka v svoji obliki (slv proti sl); bokmal in nynorsk sta norvescina."""
+        for sledi, zelja in ((["en", "sl"], ["slv"]), (["en", "de"], ["ger"]), (["en", "de-at"], ["deu"]), (["en", "nb"], ["no"]),
+                             (["en", "nor"], ["nb"]), (["en", "nob"], ["nb"]), (["en", "nno"], ["no"]), (["en", "nb-no"], ["nor"]),
+                             (["en", "zh-hans"], ["chi"]), (["en", "fra"], ["fre"])):
+            self.assertEqual(link_sprotno.izberi_sled(sledi, zelja), 1, (sledi, zelja))
+        self.assertEqual(link_sprotno.izberi_sled(["nor", "en"], ["sv", "en"]), 1, "svedscina ni norvescina")
+
     def test_jeziki_zahteve(self):
         self.assertEqual(link_sprotno.jeziki_zahteve(["EN", "sl", "en", "x", "de"]), ["en", "sl"], "najvec 4 vnosi zahteve")
         self.assertEqual(link_sprotno.jeziki_zahteve("en"), [])

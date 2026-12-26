@@ -809,6 +809,9 @@ class Namizje:
         except Exception as e:  # noqa: BLE001
             print("[SafeerOS lupina] tema:", e, flush=True)
         try:
+            import gi
+            if "gi.repository.Gtk" not in sys.modules:
+                gi.require_version("Gtk", "4.0")    # brez tega gi izbere sam in opozori; ze nalozena razlicica ostane
             from gi.repository import Gtk
             nastavitve = Gtk.Settings.get_default()
             if nastavitve is not None:
