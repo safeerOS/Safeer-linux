@@ -62,7 +62,6 @@ jobs:
             exit 0
           fi
           dpkg-buildpackage -b -us -uc 2>&1 | tee ../gradnja.log
-          if [ '${{ matrix.razlicica }}' = popravek ] && grep -E '(gi/(function|value)\.cpp|cjs/context(\.cpp|-private\.h)):[0-9:]+ warning:' ../gradnja.log; then echo 'Opozorilo v spremenjeni datoteki'; exit 1; fi
       - name: Zgoscene vrednosti
         if: matrix.razlicica != 'dokaz'
         run: |
@@ -75,3 +74,10 @@ jobs:
           path: izhod/
           if-no-files-found: error
           retention-days: 14
+      - name: Opozorila v spremenjenih datotekah
+        if: matrix.razlicica != 'dokaz'
+        run: |
+          set -euo pipefail
+          if grep -E '(gi/(function|value)\.cpp|cjs/context(\.cpp|-private\.h)):[0-9:]+ warning:' gradnja.log; then
+            if [ '${{ matrix.razlicica }}' = popravek ]; then echo 'Opozorilo v spremenjeni datoteki'; exit 1; fi
+          fi
