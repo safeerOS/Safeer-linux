@@ -511,6 +511,19 @@ class DeljeneMape:
         return vnosi
 
     def razresi(self, oznaka: str) -> Optional[Tuple[int, str]]:
+        """(i, absolutna pot) obstojece datoteke ali mape; glej _dovoljena_pot."""
+        r = self._dovoljena_pot(oznaka)
+        return r if r and os.path.exists(r[1]) else None
+
+    def brez_dovoljenja(self, oznaka: str) -> bool:
+        """Ali je pot v deljeni mapi, a ji racunalnik ne sme do konca slediti (zato ne ve, ali datoteka obstaja)."""
+        r = self._dovoljena_pot(oznaka)
+        try:
+            return bool(r and not os.stat(r[1]))
+        except OSError as e:
+            return isinstance(e, PermissionError)
+
+    def _dovoljena_pot(self, oznaka: str) -> Optional[Tuple[int, str]]:
         """`share:<i>:<rel>` -> (i, absolutna pot) ali None, ce oznaka ni veljavna ali kaze ven iz mape.
 
         `disk:<absolutna pot>` -> (-1, pot), a samo kadar je brskanje po celem racunalniku
@@ -524,7 +537,7 @@ class DeljeneMape:
             if (pot is None or _skrita(pot) or _sistemska_disk(pot) or _skrita_windows(pot) or _skrivnost(pot)
                     or _zasebna(pot)):
                 return None
-            return (-1, pot) if os.path.exists(pot) else None
+            return (-1, pot)
         if oznaka.startswith("dom:"):
             if not self.dom:
                 return None
@@ -538,7 +551,7 @@ class DeljeneMape:
                 return None
             if _sistemska(pot):
                 return None
-            return (-2, pot) if os.path.exists(pot) else None
+            return (-2, pot)
         deli = str(oznaka or "").split(":", 2)
         if len(deli) != 3 or deli[0] != "share":
             return None
@@ -563,7 +576,7 @@ class DeljeneMape:
             return None
         if _sistemska(pot):
             return None
-        return (i, pot) if os.path.exists(pot) else None
+        return (i, pot)
 
     def oznaka_poti(self, pot: str) -> str:
         """Obratno od `razresi`: absolutna pot -> `share:<i>:<rel>` (ali `disk:<pot>`, ce je ves disk vklopljen)."""
@@ -870,7 +883,10 @@ def postrezi_datoteko(obravnava, streznik: "StreznikDatotek", oznaka: str, samo_
         return
     r = streznik.mape.razresi(oznaka)
     if r is None or not os.path.isfile(r[1]):
-        _napaka_http(obravnava, 404, "datoteke ni")
+        if r is None and streznik.mape.brez_dovoljenja(oznaka):
+            _napaka_http(obravnava, 403, "datoteke ni dovoljeno brati")
+        else:
+            _napaka_http(obravnava, 404, "datoteke ni")
         return
     zeton = z.strip() if z else None
     _poslji_datoteko(obravnava, r[1], samo_glava,

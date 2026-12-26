@@ -8,6 +8,7 @@ stiskanja, slika ostane taka, kot jo je posnel fotoaparat; druge slike zavrti Pi
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import os
 import shutil
@@ -68,11 +69,15 @@ def _v_smeti_rocno(pot: str) -> None:
         cilj = os.path.join(datoteke, f"{koren} ({k}){konc}")
         k += 1
     zdaj = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-    with open(os.path.join(info, os.path.basename(cilj) + ".trashinfo"), "w", encoding="utf-8") as d:
-        d.write(f"[Trash Info]\nPath={urllib.parse.quote(os.fsencode(pot))}\nDeletionDate={zdaj}\n")
+    opis = os.path.join(info, os.path.basename(cilj) + ".trashinfo")
     try:
+        with open(opis, "w", encoding="utf-8") as d:
+            d.write(f"[Trash Info]\nPath={urllib.parse.quote(os.fsencode(pot))}\nDeletionDate={zdaj}\n")
         shutil.move(pot, cilj)
     except OSError as e:
+        if not os.path.lexists(cilj):           # v Smeteh ni nicesar: opis bi ostal brez predmeta
+            with contextlib.suppress(OSError):
+                os.remove(opis)
         raise NapakaUrejanja("ni_dovoljeno") from e
 
 

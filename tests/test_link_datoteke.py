@@ -192,6 +192,22 @@ class Streznik(unittest.TestCase):
         self.assertEqual(self._zahteva("/d/share:0:../../etc/passwd", glave={"X-Safeer-Token": zeton})[0], 404)
         self.assertEqual(self._zahteva("/nekaj", glave={"X-Safeer-Token": zeton})[0], 404)
 
+    @unittest.skipIf(os.getuid() == 0, "root pravic nima omejenih")
+    def test_zaprta_mapa_ni_izginula_datoteka(self):
+        """404 naprava prevede v »Datoteke ni vec«; tu je se tam, le mape ni dovoljeno preiskovati."""
+        zaprta = os.path.join(self.deljena, "zaprta")
+        os.mkdir(zaprta)
+        self.addCleanup(shutil.rmtree, zaprta, True)
+        with open(os.path.join(zaprta, "pismo.txt"), "w") as f:
+            f.write("x")
+        glave = {"X-Safeer-Token": self.d.seznam("share:0:", "tv-1")["server"]["token"]}
+        self.assertEqual(self._zahteva("/d/share:0:zaprta/ni.txt", glave=glave)[0], 404)
+        os.chmod(zaprta, 0)
+        self.addCleanup(os.chmod, zaprta, 0o700)
+        self.assertEqual(self._zahteva("/d/share:0:zaprta/pismo.txt", glave=glave)[0], 403)
+        self.assertEqual(self._zahteva("/d/share:0:zaprta/pismo.txt")[0], 401)
+        self.assertEqual(self._zahteva("/d/share:0:../zunaj/pismo.txt", glave=glave)[0], 404)
+
     def test_ukaz_files_list_v_controlu(self):
         izidi = []
         link_daljinec.izvedi_control("files.list", {"folder": ""}, lambda u: None, izidi.append,

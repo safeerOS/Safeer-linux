@@ -91,6 +91,28 @@ class Trdnost(qd.Osnova):
         self.assertTrue(self._pocakaj(lambda: self._js("datoteke.nalaga") is False and self._js("datoteke.prikazani.length") == 4))
         self.assertIsNotNone(self._jd("seznam.izbran()"))
 
+    def test_datoteke_naprave_po_osvezitvi_in_napaki_ne_dajo_fokusa_prvi(self):
+        def vnosi(*imena):
+            return {"ok": True, "shared": True, "items": [{"id": "s:" + i, "name": i, "type": "file"} for i in imena]}
+        self._namizje()
+        self.odgovori["datotekeNaprave"] = vnosi("a.txt", "b.txt", "c.txt")
+        self._js('datoteke.izberiNapravo("tv1", "TV")')
+        self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 3))
+        self._jd("seznam.currentIndex = 1; panel.izberiSamo(1)")
+        self.odgovori["datotekeNaprave"] = vnosi("a.txt", "aa.txt", "b.txt", "c.txt")
+        self._js("datoteke.nalozi(true)")
+        self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 4))
+        self.assertEqual(self._jd("seznam.izbran()")["ime"], "b.txt")
+        for napaka in ({"ok": False}, {"ok": True, "shared": False}):
+            self._jd("seznam.currentIndex = 1; panel.izberiSamo(1)")
+            polno, self.odgovori["datotekeNaprave"] = self.odgovori["datotekeNaprave"], napaka
+            self._js("datoteke.nalozi(true)")
+            self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 0))
+            self.odgovori["datotekeNaprave"] = polno
+            self._js("datoteke.nalozi(true)")
+            self.assertTrue(self._pocakaj(lambda: self._js("datoteke.prikazani.length") == 4))
+            self.assertIsNone(self._jd("seznam.izbran()"), napaka)
+
     def test_preklop_skritih_obdrzi_datoteko(self):
         self._dokumenti()
         i = [e["ime"] for e in self._js("datoteke.prikazani")].index("pesem.mp3")
@@ -234,6 +256,19 @@ class Trdnost(qd.Osnova):
         self.assertTrue(self._pocakaj(lambda: self._obj("napisObvestila").property("text") not in ("", None)))
         self.assertEqual(self._obj("napisObvestila").property("text"),
                          self._js('koren.t("delnoUspelo", { ok: 1, ne: 2 }) + " " + koren.t("obnovljenoDelno")'))
+
+    def test_premik_brez_povezav_pove_razlog(self):
+        """Prej »Uspelo: 1, ni uspelo: 1«: uporabnik ni vedel, kaj je ostalo in zakaj."""
+        self._namizje()
+        napake = [{"pot": "/a/povezava", "napaka": "ni_povezav"}]
+        for dodatno, besedilo in (([], 'koren.t("prilepiNapaka_ni_povezav")'),
+                                  ([{"pot": "/a", "napaka": "ni_dovoljenja"}], 'koren.t("delnoUspelo", { ok: 1, ne: 2 })')):
+            self.odgovori["prilepiDatoteke"] = {"ok": True, "narejeno": ["/b/a"], "pari": [["/a", "/b/a"]], "napake": napake + dodatno}
+            for ukaz in ('datoteke.prenesi(["/a"], "/b", true, "")',
+                         'datoteke.odlozisce = { poti: ["/a"], rezi: true, ime: "a" }; datoteke.prilepi("/b")'):
+                self._obj("napisObvestila").setProperty("text", "")
+                self._js(ukaz)
+                self.assertTrue(self._pocakaj(lambda: self._obj("napisObvestila").property("text") == self._js(besedilo)), ukaz)
 
     def test_razvrscanje_brez_izbire_ne_da_fokusa(self):
         self._dokumenti()

@@ -298,15 +298,17 @@ Steklo {
             koren.klic("datotekeNaprave", [naprava, vir.pot], function (r) {
                 if (st !== zahteva) return
                 nalaga = false
-                if (!r || !r.ok) { stanje = "napaka"; elementi = []; return }
-                if (!r.shared) { stanje = "neDeli"; elementi = []; return }
+                if (!r || !r.ok) { napaka(); return }
+                if (!r.shared) { napaka(); stanje = "neDeli"; return }
                 if (r.server) streznik = r.server
                 if (r.kljuc) kljucNaprave = r.kljuc
                 naslednjiDel = r.next_offset || 0; skupajNaprave = r.total || 0; dostopNaprave = r.access || ""
                 var vnosi = (r.items || []).map(panel.vnosNaprave)
                 // Zbirke fotografij in delov prideta urejeni po datumu z naprave (najnovejse prve) - tega ne prestavljamo.
                 if (!naslednjiDel) vnosi.sort(function (a, b) { return a.mapa !== b.mapa ? (a.mapa ? -1 : 1) : a.ime.toLowerCase().localeCompare(b.ime.toLowerCase()) })
+                var m = mesto()
                 elementi = vnosi
+                vrniMesto(m)
                 naloziSliciceNaprave()
                 if (vir.pot === "") {   // koren naprave: mape tudi v stranski vrstici
                     viri = [{ naslov: koren.t("mapeNaprave") }].concat(vnosi.filter(function (e) { return e.mapa })
@@ -521,6 +523,11 @@ Steklo {
         koren.obvesti(koren.t(rezi ? "izrezano" : "kopirano", { ime: ime }))
     }
     function kamNovo() { return vir.vrsta === "lokalno" && vir.pot ? vir.pot : (koren.dom || "~") }
+    // Samo povezave, ki jih ciljni disk ne pozna: vse drugo je na cilju, zato povemo razlog in ne stevila neuspelih.
+    function delniIzid(narejeno, napake) {
+        return napake.every(function (n) { return n.napaka === "ni_povezav" }) ? koren.t("prilepiNapaka_ni_povezav")
+                                                                               : koren.t("delnoUspelo", { ok: narejeno.length, ne: napake.length })
+    }
     function prilepi(vMapo) {
         if (!odlozisce.poti.length) return
         var cilj = vMapo || kamNovo(), rezi = odlozisce.rezi, ime = odlozisce.ime, poti = odlozisce.poti
@@ -530,7 +537,7 @@ Steklo {
             var narejeno = r.narejeno || [], napake = r.napake || []
             if (narejeno.length) {
                 var nazaj = zapomni({ vrsta: rezi ? "premik" : "kopija", pari: r.pari || [] })
-                if (napake.length) obvestiZRazveljavi(koren.t("delnoUspelo", { ok: narejeno.length, ne: napake.length }), nazaj)
+                if (napake.length) obvestiZRazveljavi(delniIzid(narejeno, napake), nazaj)
                 else obvestiZRazveljavi(koren.t(rezi ? "premaknjeno" : "prilepljeno",
                                                 { ime: narejeno.length === 1 ? String(narejeno[0]).split("/").pop() : ime }), nazaj)
                 if (rezi) panel.odlozisce = { poti: [], rezi: false, ime: "" }
@@ -574,7 +581,7 @@ Steklo {
             if (narejeno.length && !napake.length) {
                 obvestiZRazveljavi(koren.t(premakni ? "premaknjenoV" : "kopiranoV", { mapa: cilj.replace(/\/$/, "").split("/").pop() || "/",
                     ime: narejeno.length === 1 ? String(narejeno[0]).split("/").pop() : steviloElementov(narejeno.length) }), nazaj)
-            } else if (narejeno.length) obvestiZRazveljavi(koren.t("delnoUspelo", { ok: narejeno.length, ne: napake.length }), nazaj)
+            } else if (narejeno.length) obvestiZRazveljavi(delniIzid(narejeno, napake), nazaj)
             else {
                 var koda = r.napaka || ((napake[0] || {}).napaka) || ""
                 koren.obvesti(koren.t("prilepiNapaka_" + koda) !== "prilepiNapaka_" + koda ? koren.t("prilepiNapaka_" + koda) : koren.t("niUspelo"))
