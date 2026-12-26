@@ -26,7 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           patch -d cjs -p1 --fuzz=0 < veja/popravek-cjs-115.2.diff
-          if grep -nE 'gjs->sweeping\(\)' cjs/gi/*.cpp; then echo 'Popravek ni zajel vseh mest'; exit 1; fi
+          if grep -rnE 'sweeping\(\)|m_in_gc_sweep' cjs/gi cjs/cjs; then echo 'Popravek ni zajel vseh mest'; exit 1; fi
       - name: Gradnja in uradni preizkusi cjs
         env:
           DEBEMAIL: info@safeer.si
@@ -39,7 +39,7 @@ jobs:
           dch --force-distribution -D zena -v '115.2+mint22.3+safeer1' 'Preverjaj dejansko stanje ciscenja pomnilnika (GNOME gjs 4e53510fbc).'
           sudo mk-build-deps -i -r -t 'apt-get -yq --no-install-recommends' debian/control
           dpkg-buildpackage -b -us -uc 2>&1 | tee ../gradnja.log
-          if [ '${{ matrix.razlicica }}' = popravek ] && grep -E 'gi/(function|value)\.cpp:[0-9:]+ warning:' ../gradnja.log; then echo 'Opozorilo v spremenjeni datoteki'; exit 1; fi
+          if [ '${{ matrix.razlicica }}' = popravek ] && grep -E '(gi/(function|value)\.cpp|cjs/context(\.cpp|-private\.h)):[0-9:]+ warning:' ../gradnja.log; then echo 'Opozorilo v spremenjeni datoteki'; exit 1; fi
       - name: Zgoscene vrednosti
         run: |
           set -euo pipefail
