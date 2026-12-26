@@ -610,12 +610,73 @@ class Katalog(unittest.TestCase):
     def _odpri(self, iskano):
         return {x["naslov"]: self.mc.resolve(x["id"])["url"] for x in self.mc.isci_v_predpomnilniku(iskano) if x.get("id")}
 
-    def test_vsak_zadetek_lupe_odpre_svoj_tok(self):
-        """Id iz imena je bil isti za »Kanal A« in »Kanal A HD« ter za razlicni imeni v cirilici."""
-        toki = {"Kanal A": "http://a.primer.test/1", "Kanal A HD": "http://a.primer.test/2",
-                "Первый канал": "http://a.primer.test/3", "Россия канал": "http://a.primer.test/4"}
-        self._viri(*({"naslov": n, "url": u} for n, u in toki.items()))
-        self.assertEqual({**self._odpri("kanal"), **self._odpri("канал")}, toki)
+    def test_kanal_iz_lupe_je_kartica_kataloga(self):
+        """Isti id kot v katalogu (na policah en vnos), z rezervnimi tokovi; cirilicna imena ostanejo loceni kanali."""
+        self._viri(*({"naslov": n, "url": "http://a.primer.test/%d" % i, "iptv": True} for i, n in enumerate(
+            ("Kanal A", "Kanal A HD", "Первый канал", "Россия канал", "Россия 24", "Канал 24"))))
+        zadetki = {x["naslov"]: x["id"] for i in ("kanal", "канал", "россия") for x in self.mc.isci_v_predpomnilniku(i)}
+        self.assertEqual(len(set(zadetki.values())), 5)
+        self.assertEqual([r["url"][-1] for r in self.mc.resolve(zadetki["Kanal A"])["razlicice"]], ["0", "1"])
+        self.assertEqual({x["id"] for x in self.mc.catalog("", "tv-v-zivo")["vnosi"]}, set(zadetki.values()))
+
+    def test_drzavi_istega_imena_sta_v_lupi_dva_kanala(self):
+        self._viri(*({"naslov": "Kanal X", "drzava": d, "iptv": True, "url": "http://a.primer.test/" + d} for d in ("SI", "HR")))
+        idji = [x["id"] for x in self.mc.isci_v_predpomnilniku("kanal")]
+        self.mc._dynamic_items.clear()
+        self.assertEqual([self.mc.resolve(i)["url"][-2:] for i in idji], ["SI", "HR"])
+
+    def test_id_kanala_ni_odvisen_od_naslova_toka(self):
+        """Ponudnik zamenja naslov: vnos s police po ponovnem zagonu odpre novega, tudi ce star pogled pozna starega."""
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/star"})
+        ident = self.mc.isci_v_predpomnilniku("kanal")[0]["id"]
+        self.mc._zapomni_katalog("p", self.mc.catalog("", "tv-v-zivo"))
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/nov"})
+        self.mc._dynamic_items.clear()
+        self.mc.catalog = lambda *a, **k: self.fail("za kanal seznama ni treba cakati na katalog")
+        self.assertEqual([x["id"] for x in self.mc.isci_v_predpomnilniku("kanal")], [ident])
+        self.mc._dynamic_items.clear()
+        self.assertEqual(self.mc.resolve(ident)["url"], "http://a.primer.test/nov")
+
+    def test_kanal_ki_ga_v_seznamu_ni_vec_ni_v_lupi(self):
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/1"})
+        self.mc._zapomni_katalog("p", self.mc.catalog("", "tv-v-zivo"))
+        self._viri()
+        self.assertEqual(self.mc.isci_v_predpomnilniku("kanal"), [])
+
+    def test_lupa_po_zagonu_ne_zasede_kartice_z_osebnim_streznikom(self):
+        """Iskano ime ima samo seznam (»SI: ... HD«), kartica pogleda pa isti id in tudi domaci streznik."""
+        self._viri({"naslov": "SI: Kanal X HD", "iptv": True, "url": "http://a.primer.test/1"})
+        ident = self.mc.isci_v_predpomnilniku("x hd")[0]["id"]
+        doma = {"id": ident, "naslov": "Kanal X", "vrsta": "tv-v-zivo", "url": "http://doma.primer.test/1",
+                "razlicice": [{"url": "http://doma.primer.test/1"}, {"url": "http://a.primer.test/1", "iptv": True}]}
+        self.mc._zapomni_katalog("p", {"vnosi": [doma]})
+        self.mc._dynamic_items.clear()
+        self.mc.catalog = lambda *a, **k: {"vnosi": [doma]}
+        self.assertEqual([x["id"] for x in self.mc.isci_v_predpomnilniku("x hd")], [ident])
+        self.assertEqual(self.mc.resolve(ident)["url"], "http://doma.primer.test/1")
+
+    def test_nov_naslov_toka_velja_ze_v_isti_seji(self):
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/star"})
+        star = self.mc.catalog("", "tv-v-zivo")["vnosi"][0]
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/nov"})
+        for osvezi in (lambda: self.mc.isci_v_predpomnilniku("kanal"), lambda: self.mc.catalog("", "tv-v-zivo")):
+            self.mc._dynamic_items[star["id"]] = star
+            self.mc._iz_lupe.clear()
+            osvezi()
+            self.assertEqual(self.mc.resolve(star["id"])["url"], "http://a.primer.test/nov")
+            self.mc._zapomni_kartico(star, iz_pogleda=True)          # star pogled, odprt pozneje, novega ne povozi
+            self.assertEqual(self.mc.resolve(star["id"])["url"], "http://a.primer.test/nov")
+
+    def test_kanal_z_osebnega_streznika_po_zagonu_odpre_katalog(self):
+        """Seznam pozna samo rezervni tok: kartica z lastnim streznikom ima prednost."""
+        self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/1"})
+        ident = self.mc.isci_v_predpomnilniku("kanal")[0]["id"]
+        doma = {"id": ident, "naslov": "Kanal X", "vrsta": "tv-v-zivo", "url": "http://doma.primer.test/1",
+                "razlicice": [{"url": "http://doma.primer.test/1"}, {"url": "http://a.primer.test/1", "iptv": True}]}
+        self.mc._zapomni_katalog("p", {"vnosi": [doma]})
+        self.mc._dynamic_items.clear()
+        self.mc.catalog = lambda *a, **k: {"vnosi": [doma]}
+        self.assertEqual(self.mc.resolve(ident)["url"], "http://doma.primer.test/1")
 
     def test_lupa_odpre_vnos_ki_se_ujema(self):
         self._viri({"naslov": "Intro", "vrsta": "glasba", "izvajalec": "Ana", "url": "http://a.primer.test/ana.mp3"},

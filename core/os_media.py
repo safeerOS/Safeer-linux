@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import difflib
+import functools
 import http.client
 import ipaddress
 import json
@@ -1138,12 +1139,32 @@ _PREDPONA_DRZAVE = re.compile(r"^\s*(?:\[([a-z]{2})\]|\(([a-z]{2})\)|([a-z]{2})\
 _PRIPONA_DRZAVE = re.compile(r"\s*(?:\[([a-z]{2})\]|\(([a-z]{2})\))\s*$")
 
 
+def _znaki_kljuca(besedilo: Any) -> str:
+    """Besedilo za primerjavo naslovov: male crke brez naglasov. Pisave, ki niso latinica (cirilica, grscina, arabscina,
+    kitajscina ...), ostanejo: prej so odpadle in »Россия 24« je bil isti kanal kot »Канал 24«."""
+    # Znaka za mikro in ohm nista grski besedi: odpadeta kot prej, da latinicni naslov obdrzi svoj id.
+    t = unicodedata.normalize("NFKD", _text(besedilo, 200).translate({0xb5: None, 0x2126: None})).lower()
+    for razstavljena, crka in (("и\u0306", "й"), ("у\u0306", "ў"), ("і\u0308", "ї")):       # svoje crke, ne naglasi
+        t = t.replace(razstavljena, crka)
+    return "".join(c for c in t
+                   if c < "\x80" or (c >= "\u0370" and not "\ufe00" <= c <= "\ufe0f"
+                                     and unicodedata.category(c) in _VRSTE_CRK))
+
+
+_VRSTE_CRK = frozenset(("Lu", "Ll", "Lt", "Lm", "Lo", "Nd", "Nl", "No", "Mn", "Mc"))
+_NE_CRKE = re.compile("[^a-z0-9\u0370-\U0010ffff]+")
+
+
 def ime_kanala(item: dict) -> tuple:
     """(normalizirano ime, drzava) kanala TV v zivo. Kanali nimajo uradnega id-ja, zato isti kanal iz TVHeadenda,
     dodatka Stremio, seznama M3U in javnega seznama spoznamo po imenu brez oznak kakovosti (HD, FHD, 1080p, HEVC)
     in drzave (»SI: POP TV HD« = »POP TV« iz Slovenije). Drzava je iz polja `drzava` ali iz oznake v imenu."""
-    t = unicodedata.normalize("NFKD", _text(item.get("naslov"), 200)).encode("ascii", "ignore").decode().lower()
-    drzava = str(item.get("drzava") or "").strip().lower()[:2]
+    return _ime_kanala(str(item.get("naslov") or ""), str(item.get("drzava") or "").strip().lower()[:2])
+
+
+@functools.lru_cache(maxsize=32768)
+def _ime_kanala(naslov: str, drzava: str) -> tuple:
+    t = _znaki_kljuca(naslov)
     for vzorec in (_PREDPONA_DRZAVE, _PRIPONA_DRZAVE):
         m = vzorec.search(t)
         if m:
@@ -1151,17 +1172,16 @@ def ime_kanala(item: dict) -> tuple:
             t = t[:m.start()] + " " + t[m.end():]
     t = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", t).replace("+", " plus ")
     t = _KAKOVOST_KANALA.sub(" ", t)
-    return re.sub(r"[^a-z0-9]+", " ", t).strip(), (drzava if re.fullmatch(r"[a-z]{2}", drzava) else "")
+    return _NE_CRKE.sub(" ", t).strip(), (drzava if re.fullmatch(r"[a-z]{2}", drzava) else "")
 
 
 def _identity(item: dict, include_year: bool = True) -> str:
     if item.get("vrsta") == "tv-v-zivo":
         ime, drzava = ime_kanala(item)
         return "|".join(("tv-v-zivo", ime) + ((drzava,) if include_year else ()))
-    title = unicodedata.normalize("NFKD", _text(item.get("naslov"), 200)).encode("ascii", "ignore").decode().lower()
-    title = re.sub(r"\b(4k|uhd|fhd|hd|1080p?|720p?|2160p?|webrip|bluray)\b", "", title)
-    title = re.sub(r"[^a-z0-9]+", " ", title).strip()
-    artist = re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", _text(item.get("izvajalec"))).encode("ascii", "ignore").decode().lower()).strip()
+    title = re.sub(r"\b(4k|uhd|fhd|hd|1080p?|720p?|2160p?|webrip|bluray)\b", "", _znaki_kljuca(item.get("naslov")))
+    title = _NE_CRKE.sub(" ", title).strip()
+    artist = _NE_CRKE.sub(" ", _znaki_kljuca(item.get("izvajalec"))).strip()
     parts = [item.get("vrsta", "film"), title]
     if include_year:
         parts.append(str(item.get("leto") or ""))
@@ -1198,6 +1218,10 @@ def _metadata_score(item: dict) -> int:
     generic = title.casefold() in ("film", "serija", "vir", "vsebina") or bool(_imdb_id(title))
     return (0 if generic else 30) + (15 if item.get("slika") else 0) + (10 if item.get("opis") else 0) \
         + (8 if item.get("leto") else 0) + (5 if item.get("imdb_id") else 0) + (5 if item.get("tmdb_id") else 0)
+
+
+def _id_kartice(identiteta: str) -> str:
+    return hashlib.sha256(identiteta.encode()).hexdigest()[:20]
 
 
 def merge_duplicates(items: Iterable[dict]) -> list[dict]:
@@ -1327,7 +1351,7 @@ def merge_duplicates(items: Iterable[dict]) -> list[dict]:
             identity = f"{scope}|tmdb:{tmdb}"
         else:
             identity = _identity(best, include_year=True)
-        best["id"] = hashlib.sha256(identity.encode()).hexdigest()[:20]
+        best["id"] = _id_kartice(identity)
         best["razlicice"] = [dict({k: value for k, value in item.items()
                                    if k in ("url", "vir", "vir_id", "kakovost", "locljivost", "bitrate",
                                             "glave", "referer", "imdb_id", "tmdb_id", "iptv")},
@@ -1600,6 +1624,7 @@ class MediaCenter:
         self._krajevnih = 0
         self._predpomnilnika_pociscena = time.time()
         self._dynamic_items: dict[str, dict] = {}
+        self._iz_lupe: set[str] = set()       # kartice, ki jih je zapisala lupa; katalog jih zamenja s svojimi
         #: koren dodatka -> ali je zaseben (manifest behaviorHints.adult); velja do konca tega zagona.
         self._zasebni_koreni: dict[str, bool] = {}
         #: Moji viri so se z usklajevanjem v Linku spremenili (core/viri_sink.py): klicatelj osvezi zaslon.
@@ -2061,7 +2086,7 @@ class MediaCenter:
             rezultat = dict(zapis["rezultat"])
             for item in rezultat.get("vnosi") or []:
                 if isinstance(item, dict) and item.get("id"):
-                    self._dynamic_items.setdefault(item["id"], item)
+                    self._zapomni_kartico(item, iz_pogleda=True)
             starost = time.time() - float(zapis.get("cas") or 0)
             osvezi = starost >= self.SVEZE_SEKUND
             if osvezi:
@@ -2181,12 +2206,51 @@ class MediaCenter:
             zapisi.sort(key=lambda z: float(z.get("shranjeno") or z.get("cas") or 0), reverse=True)
             return [x for z in zapisi for x in (z["rezultat"].get("vnosi") or []) if isinstance(x, dict)]
 
+    def _zapomni_kartico(self, kartica: dict, iz_lupe: bool = False, iz_pogleda: bool = False) -> None:
+        """Kartica za resolve(). Prva obvelja (morda je ze razresena), razen: kartico iz lupe katalog zamenja s svojo, ki ima
+        tudi razlicice z osebnih streznikov in dodatkov; kanal samo iz seznamov dobi nove naslove tokov, ko se seznam
+        spremeni. Shranjen pogled ([iz_pogleda]) je lahko star, zato kanala iz seznama nikoli ne zamenja."""
+        ident = kartica["id"]
+        stara, seznam = self._dynamic_items.get(ident), self._samo_seznam(kartica)
+        if stara is None or not (iz_pogleda and seznam) and (
+                ident in self._iz_lupe or seznam and self._samo_seznam(stara) and self._toki(stara) != self._toki(kartica)):
+            self._dynamic_items[ident] = kartica
+            (self._iz_lupe.add if iz_lupe else self._iz_lupe.discard)(ident)
+
+    @staticmethod
+    def _toki(item: dict) -> set:
+        return {str(r.get("url") or "") for r in item.get("razlicice") or [item] if isinstance(r, dict)}
+
+    @staticmethod
+    def _samo_seznam(item: dict) -> bool:
+        """Kanal, ki ima samo tokove uvozenih seznamov: velja seznam na disku, ne shranjen pogled s starimi naslovi."""
+        razlicice = [r for r in item.get("razlicice") or [] if isinstance(r, dict)] or [item]
+        return item.get("vrsta") == "tv-v-zivo" and all(r.get("iptv") for r in razlicice)
+
+    @staticmethod
+    def _kanali_po_imenu(vnosi: list[dict]) -> dict[str, list[dict]]:
+        izid: dict[str, list[dict]] = {}
+        for x in vnosi:
+            if x.get("vrsta") == "tv-v-zivo" and not x.get("id"):
+                izid.setdefault(ime_kanala(x)[0], []).append(x)
+        return izid
+
+    def _kanal_iz_virov(self, item_id: str) -> Optional[dict]:
+        """Kartica kanala uvozenega seznama po id-ju, kot jo sestavi katalog, brez omrezja."""
+        with self._lock:
+            data = self._load()
+        for ime, skupina in self._kanali_po_imenu(self.brez_zasebnih(self._vnosi_virov(data, "tv-v-zivo", preveri=False))).items():
+            drzave = {ime_kanala(x)[1] for x in skupina} | {""}
+            if any(_id_kartice("|".join(("tv-v-zivo", ime, d))) == item_id for d in drzave):
+                return next((k for k in merge_duplicates(skupina) if k["id"] == item_id), None)
+        return None
+
     def isci_v_predpomnilniku(self, query: str, meja: int = 8) -> list[dict]:
         """Poišči za sprotne predloge brez omrežja in brez osveževanja kataloga."""
         iskano = _text(query, 120).casefold().strip()
         if not iskano:
             return []
-        kandidati = self._vnosi_pogledov()
+        kandidati = [x for x in self._vnosi_pogledov() if not self._samo_seznam(x)]
         # Uporabnikovi uvoženi viri so že na disku in zato prav tako ne povzročijo omrežnega klica.
         with self._lock:
             data = self._load()
@@ -2195,7 +2259,9 @@ class MediaCenter:
 
         # Predlogi iskanja nikoli ne pokazejo zasebne vsebine (tudi iz shranjenih pogledov kategorije »Zasebno«).
         kandidati = self.brez_zasebnih(kandidati)
-        zadetki, videni = [], set()
+        # Kanal, ki ga shranjen pogled pozna tudi z osebnega streznika ali dodatka: velja ta kartica, ne samo seznam.
+        znane = {x["id"]: x for x in reversed(kandidati) if x.get("id")}
+        zadetki, videni, kanali = [], set(), None
         for item in kandidati:
             haystack = " ".join(str(item.get(k) or "") for k in ("naslov", "izvajalec", "album", "opis", "vrsta")).casefold()
             if iskano not in haystack:
@@ -2207,18 +2273,27 @@ class MediaCenter:
             url = str(item.get("url") or "")
             kljuc = str(item.get("id") or "")
             if not kljuc:
-                # Vnos vira nima id-ja. Id iz naslova toka (zgoscen: naslov lahko nosi prijavo), ne iz imena: »Kanal A« in
-                # »Kanal A HD« imata v katalogu isti id. resolve() ga po ponovnem zagonu znova najde v virih.
-                # shortcut: samo ta tok, brez rezervnih razlicic; zdruzi po vzorcu kataloga, ce bo mrtev tok v lupi motil.
+                # Vnos vira nima id-ja. Kanal dobi kartico in id kataloga (vsi njegovi tokovi, id ni odvisen od naslova
+                # toka), drugo id iz naslova toka (zgoscen: naslov lahko nosi prijavo); resolve() oba najde v virih.
                 if not url or url in videni:
                     continue
-                item = self._zadetek_vira(item)
-                kljuc = str((item.get("naslov"), item.get("vrsta")))       # po pretvorbi: epizode so ena serija
+                if item.get("vrsta") == "tv-v-zivo":
+                    if kanali is None:
+                        kanali = self._kanali_po_imenu(kandidati)
+                    item = next(k for k in merge_duplicates(kanali[ime_kanala(item)[0]])
+                                if any(r["url"] == url for r in k["razlicice"]))
+                    kljuc = item["id"]
+                    znana = znane.get(kljuc)
+                    if znana is None:
+                        self._zapomni_kartico(item, iz_lupe=True)
+                    item = znana or item
+                else:
+                    item = self._zadetek_vira(item)
+                    kljuc = str((item.get("naslov"), item.get("vrsta")))   # po pretvorbi: epizode so ena serija
+                    self._zapomni_kartico(item, iz_lupe=True)
             if kljuc in videni:
                 continue
             videni.update([kljuc, url], (str(v.get("url") or "") for v in item.get("razlicice") or [] if isinstance(v, dict)))
-            if str(item["id"]).startswith("lupa:"):
-                self._dynamic_items[item["id"]] = item
             zadetki.append({k: item.get(k) for k in ("id", "naslov", "izvajalec", "opis", "vrsta", "slika") if item.get(k) is not None})
             if len(zadetki) >= max(1, min(int(meja or 8), 20)):
                 break
@@ -6159,7 +6234,7 @@ class MediaCenter:
             merged = self._razvrsti_vnose(merge_duplicates(local), razvrsti)
             for shown in merged:
                 if shown.get("id"):
-                    self._dynamic_items.setdefault(shown["id"], shown)
+                    self._zapomni_kartico(shown)
             return {"vnosi": merged, "viri": self.vidni_viri(), "skupaj": len(merged), "stran": 1,
                     "skupaj_strani": 1, "mape": [str(path) for path in self.roots],
                     "krajevno": self._rez_krajevnih() if kind in KATEGORIJE_S_KRAJEVNIMI else {}}
@@ -6309,8 +6384,8 @@ class MediaCenter:
         # da jih resolve() najde, ko uporabnik klikne - sicer se klik na zadetek
         # iskanja tiho ne zgodi, ker katalog brez iskanja tega vnosa nima.
         for shown in merged:
-            if isinstance(shown, dict) and shown.get("id") and shown["id"] not in self._dynamic_items:
-                self._dynamic_items[shown["id"]] = shown
+            if isinstance(shown, dict) and shown.get("id"):
+                self._zapomni_kartico(shown)
         if len(self._dynamic_items) > 5000:
             for old_key in list(self._dynamic_items)[:len(self._dynamic_items) - 4000]:
                 self._dynamic_items.pop(old_key, None)
@@ -6340,7 +6415,7 @@ class MediaCenter:
                 zdruzi_epizode_v_serije(merge_duplicates(vnosi)), izklopljeni), razvrsti)
         for shown in merged:
             if shown.get("id"):
-                self._dynamic_items.setdefault(shown["id"], shown)
+                self._zapomni_kartico(shown)
         total_pages = max(1, math.ceil(len(merged) / NA_STRAN))
         trenutna = min(max(1, int(page or 1)), total_pages)
         return {"vnosi": merged[(trenutna - 1) * NA_STRAN:trenutna * NA_STRAN], "viri": self.vidni_viri(),
@@ -6823,7 +6898,16 @@ class MediaCenter:
         else:
             # catalog() vrne samo prvo stran, registrira pa vse kartice. Zadetka lupe iz pogleda, ki po ponovnem zagonu se
             # ni bil odprt, morda ni niti tam: takrat najnovejsi shranjen pogled (iskanje ga ne pripne: bil bi lahko star).
-            item = self._dynamic_items.get(item_id) or next((item for item in self.catalog()["vnosi"] if item.get("id") == item_id), None) \
+            item = self._dynamic_items.get(item_id)
+            if not item:
+                # Kanal samo iz uvozenih seznamov: takoj in s svezim naslovom, brez cakanja na spletne kataloge. Ce ga
+                # shranjen pogled pozna tudi z osebnega streznika ali dodatka, odloci katalog.
+                pogled = next((x for x in self._vnosi_pogledov() if x.get("id") == item_id), None)
+                if pogled is None or self._samo_seznam(pogled):
+                    item = self._kanal_iz_virov(str(item_id or ""))
+                    if item:
+                        self._zapomni_kartico(item, iz_lupe=True)
+            item = item or next((item for item in self.catalog()["vnosi"] if item.get("id") == item_id), None) \
                 or self._dynamic_items.get(item_id) \
                 or next((x for x in self.brez_zasebnih(self._vnosi_pogledov()) if item_id and x.get("id") == item_id), None)
         if not item:

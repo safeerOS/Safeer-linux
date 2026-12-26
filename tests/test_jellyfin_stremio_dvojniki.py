@@ -234,6 +234,17 @@ class KanaliTvVZivo(unittest.TestCase):
         self.assertEqual(len(os_media.merge_duplicates([a, c])), 1)
         self.assertEqual(os_media.ime_kanala({"naslov": "[SI] Planet TV (1080p) HEVC"}), ("planet tv", "si"))
         self.assertEqual(os_media.ime_kanala({"naslov": "RTL - Living"}), ("rtl living", ""))
+        self.assertEqual(os_media.ime_kanala({"naslov": "RU: Россия 24 HD"}), ("россия 24", "ru"))
+        self.assertEqual(os_media.ime_kanala({"naslov": "Čebelica ❤️ ŠPORT Đ"}), ("cebelica sport", ""))   # id latinice ostane
+        self.assertEqual(os_media.ime_kanala({"naslov": "5 \u00b5F in 3 \u2126"}), ("5 f in 3", ""))
+
+    def test_naslovi_v_drugih_pisavah_niso_dvojniki(self):
+        for vrsta in ("film", "glasba", "tv-v-zivo"):
+            with self.subTest(vrsta=vrsta):
+                vnosi = [{"vrsta": vrsta, "naslov": n, "url": "http://a.primer.test/%d" % i}
+                         for i, n in enumerate(("Война", "Солярис", "Мой", "Мои", "千と千尋", "عربي", "Ωδή"))]
+                self.assertEqual(len(os_media.merge_duplicates(vnosi)), 7)
+                self.assertEqual(len(os_media.merge_duplicates(vnosi[-1:] + [dict(vnosi[0], naslov="ΩΔΗ")])), 1)
 
 
 class IzbiraIzTmdb(unittest.TestCase):
