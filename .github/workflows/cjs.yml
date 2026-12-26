@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        razlicica: [izvirnik, popravek]
+        razlicica: [izvirnik, popravek, dokaz]
     steps:
       - name: Vir cjs 115.2 in popravek te veje
         env:
@@ -27,6 +27,22 @@ jobs:
           set -euo pipefail
           patch -d cjs -p1 --fuzz=0 < veja/popravek-cjs-115.2.diff
           if grep -rnE 'sweeping\(\)|m_in_gc_sweep' cjs/gi cjs/cjs; then echo 'Popravek ni zajel vseh mest'; exit 1; fi
+      # Dokaz: nova preizkusa na stari kodi (value.cpp iz 115.2, v function.cpp vrstni red GNOME) morata pasti.
+      - name: Preizkusa brez popravka
+        if: matrix.razlicica == 'dokaz'
+        run: |
+          set -euo pipefail
+          patch -d cjs -p1 --fuzz=0 < veja/popravek-cjs-115.2.diff
+          git -C cjs checkout -q -- gi/value.cpp cjs/context.cpp cjs/context-private.h
+          python3 - <<'PY'
+          p = 'cjs/gi/function.cpp'
+          s = open(p).read()
+          nit = s.index('    if (G_UNLIKELY(!gjs->is_owner_thread())) {')
+          gc = s.index('    if (JS::RuntimeHeapIsCollecting()) {')
+          konec = s.index('    JSAutoRealm ar(context, callable());', gc)
+          assert nit < gc < konec
+          open(p, 'w').write(s[:nit] + s[gc:konec] + s[nit:gc] + s[konec:])
+          PY
       - name: Gradnja in uradni preizkusi cjs
         env:
           DEBEMAIL: info@safeer.si
@@ -36,15 +52,24 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends devscripts equivs
           cd cjs
-          dch --force-distribution -D zena -v '115.2+mint22.3+safeer1' 'Preverjaj dejansko stanje ciscenja pomnilnika (GNOME gjs 4e53510fbc).'
+          dch --force-distribution -D zena -v '115.2+mint22.3+safeer1' 'Preverjaj dejansko stanje ciscenja pomnilnika in nit klica (GNOME gjs 4e53510fbc, b53421bfc8).'
           sudo mk-build-deps -i -r -t 'apt-get -yq --no-install-recommends' debian/control
+          if [ '${{ matrix.razlicica }}' = dokaz ]; then
+            dpkg-buildpackage -b -us -uc 2>&1 | tee ../gradnja.log || true
+            for t in GObject GObjectDestructionAccess; do
+              grep -E "[ /:]$t +(ERROR|FAIL)" ../gradnja.log || { echo "$t brez popravka ni padel"; exit 1; }
+            done
+            exit 0
+          fi
           dpkg-buildpackage -b -us -uc 2>&1 | tee ../gradnja.log
           if [ '${{ matrix.razlicica }}' = popravek ] && grep -E '(gi/(function|value)\.cpp|cjs/context(\.cpp|-private\.h)):[0-9:]+ warning:' ../gradnja.log; then echo 'Opozorilo v spremenjeni datoteki'; exit 1; fi
       - name: Zgoscene vrednosti
+        if: matrix.razlicica != 'dokaz'
         run: |
           set -euo pipefail
           mkdir izhod && mv ./*.deb izhod/ && cd izhod && sha256sum ./*.deb | tee SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - if: matrix.razlicica != 'dokaz'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cjs-${{ matrix.razlicica }}
           path: izhod/

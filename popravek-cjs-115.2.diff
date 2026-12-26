@@ -1,21 +1,3 @@
---- a/cjs/context-private.h
-+++ b/cjs/context-private.h
-@@ -117,7 +117,6 @@
- 
-     /* flags */
-     std::atomic_bool m_destroying = ATOMIC_VAR_INIT(false);
--    bool m_in_gc_sweep : 1;
-     bool m_should_exit : 1;
-     bool m_force_gc : 1;
-     bool m_draining_job_queue : 1;
-@@ -192,7 +191,6 @@
-     [[nodiscard]] GjsProfiler* profiler() const { return m_profiler; }
-     [[nodiscard]] const GjsAtoms& atoms() const { return *m_atoms; }
-     [[nodiscard]] bool destroying() const { return m_destroying.load(); }
--    [[nodiscard]] bool sweeping() const { return m_in_gc_sweep; }
-     [[nodiscard]] const char* program_name() const { return m_program_name; }
-     void set_program_name(char* value) { m_program_name = value; }
-     GJS_USE const char* program_path(void) const { return m_program_path; }
 --- a/cjs/context.cpp
 +++ b/cjs/context.cpp
 @@ -942,36 +942,9 @@
@@ -74,6 +56,24 @@
              if (m_profiler && m_sweep_begin_time != 0) {
                  _gjs_profiler_add_mark(m_profiler, m_sweep_begin_time,
                                         now - m_sweep_begin_time, "GJS", "Sweep",
+--- a/cjs/context-private.h
++++ b/cjs/context-private.h
+@@ -117,7 +117,6 @@
+ 
+     /* flags */
+     std::atomic_bool m_destroying = ATOMIC_VAR_INIT(false);
+-    bool m_in_gc_sweep : 1;
+     bool m_should_exit : 1;
+     bool m_force_gc : 1;
+     bool m_draining_job_queue : 1;
+@@ -192,7 +191,6 @@
+     [[nodiscard]] GjsProfiler* profiler() const { return m_profiler; }
+     [[nodiscard]] const GjsAtoms& atoms() const { return *m_atoms; }
+     [[nodiscard]] bool destroying() const { return m_destroying.load(); }
+-    [[nodiscard]] bool sweeping() const { return m_in_gc_sweep; }
+     [[nodiscard]] const char* program_name() const { return m_program_name; }
+     void set_program_name(char* value) { m_program_name = value; }
+     GJS_USE const char* program_path(void) const { return m_program_path; }
 --- a/gi/function.cpp
 +++ b/gi/function.cpp
 @@ -25,6 +25,7 @@
@@ -84,15 +84,37 @@
  #include <js/PropertyAndElement.h>
  #include <js/PropertyDescriptor.h>  // for JSPROP_PERMANENT
  #include <js/PropertySpec.h>
-@@ -317,7 +318,7 @@
+@@ -317,7 +318,15 @@
  
      JSContext* context = this->context();
      GjsContextPrivate* gjs = GjsContextPrivate::from_cx(context);
 -    if (G_UNLIKELY(gjs->sweeping())) {
++    // Must come first: RuntimeHeapIsCollecting() crashes on a non-JS thread
++    if (G_UNLIKELY(!gjs->is_owner_thread())) {
++        warn_about_illegal_js_callback("on a different thread",
++                                       "an API not intended to be used in JS",
++                                       false);
++        return;
++    }
++
 +    if (JS::RuntimeHeapIsCollecting()) {
          warn_about_illegal_js_callback(
              "during garbage collection",
              "destroying a Clutter actor or GTK widget with ::destroy signal "
+@@ -326,13 +335,6 @@
+         return;
+     }
+ 
+-    if (G_UNLIKELY(!gjs->is_owner_thread())) {
+-        warn_about_illegal_js_callback("on a different thread",
+-                                       "an API not intended to be used in JS",
+-                                       false);
+-        return;
+-    }
+-
+     JSAutoRealm ar(context, callable());
+ 
+     int n_args = g_callable_info_get_n_args(m_info);
 --- a/gi/value.cpp
 +++ b/gi/value.cpp
 @@ -20,6 +20,7 @@
@@ -103,12 +125,172 @@
  #include <js/Realm.h>
  #include <js/RootingAPI.h>
  #include <js/TypeDecls.h>
-@@ -131,7 +132,7 @@
+@@ -131,17 +132,26 @@
  
      context = m_cx;
      GjsContextPrivate* gjs = GjsContextPrivate::from_cx(context);
 -    if (G_UNLIKELY(gjs->sweeping())) {
-+    if (JS::RuntimeHeapIsCollecting()) {
++    if (G_UNLIKELY(!gjs->is_owner_thread()) || JS::RuntimeHeapIsCollecting()) {
          GSignalInvocationHint *hint = (GSignalInvocationHint*) invocation_hint;
          std::ostringstream message;
  
+-        message << "Attempting to call back into JSAPI during the sweeping "
++        if (!gjs->is_owner_thread()) {
++            message << "Attempting to call back into JSAPI on a different "
++                       "thread. This is most likely caused by an API not "
++                       "intended to be used in JS. Because it would crash the "
++                       "application, it has been blocked.";
++        } else {
++            message
++                << "Attempting to call back into JSAPI during the sweeping "
+                    "phase of GC. This is most likely caused by not destroying "
+                    "a Clutter actor or Gtk+ widget with ::destroy signals "
+                    "connected, but can also be caused by using the destroy(), "
+                    "dispose(), or remove() vfuncs. Because it would crash the "
+                    "application, it has been blocked and the JS callback not "
+                    "invoked.";
++            message << "\n" << gjs_dumpstack_string();
++        }
+         if (hint) {
+             gpointer instance;
+             g_signal_query(hint->signal_id, &signal_query);
+@@ -151,7 +161,6 @@
+                     << " on " << g_type_name(G_TYPE_FROM_INSTANCE(instance))
+                     << " " << instance << ".";
+         }
+-        message << "\n" << gjs_dumpstack_string();
+         g_critical("%s", message.str().c_str());
+         return;
+     }
+--- a/installed-tests/js/libgjstesttools/gjs-test-tools.cpp
++++ b/installed-tests/js/libgjstesttools/gjs-test-tools.cpp
+@@ -106,6 +106,39 @@
+     // cppcheck-suppress memleak
+ }
+ 
++static gpointer emit_test_signal_other_thread_func(gpointer data) {
++    g_signal_emit_by_name(data, "test");
++    return nullptr;
++}
++
++void gjs_test_tools_emit_test_signal_other_thread(GObject* object,
++                                                  GError** error) {
++    auto* thread =
++        g_thread_try_new("emit_signal_object",
++                         emit_test_signal_other_thread_func, object, error);
++    if (thread)
++        g_thread_join(thread);
++}
++
++static gpointer call_other_thread_func(gpointer data) {
++    reinterpret_cast<GjsTestToolsCallback>(data)();
++    return nullptr;
++}
++
++/**
++ * gjs_test_tools_call_other_thread:
++ * @callback: (scope call): function to call on another thread
++ * @error: location for a #GError
++ */
++void gjs_test_tools_call_other_thread(GjsTestToolsCallback callback,
++                                      GError** error) {
++    auto* thread =
++        g_thread_try_new("call_function", call_other_thread_func,
++                         reinterpret_cast<gpointer>(callback), error);
++    if (thread)
++        g_thread_join(thread);
++}
++
+ typedef enum {
+     REF = 1 << 0,
+     UNREF = 1 << 1,
+--- a/installed-tests/js/libgjstesttools/gjs-test-tools.h
++++ b/installed-tests/js/libgjstesttools/gjs-test-tools.h
+@@ -47,6 +47,16 @@
+                                                    GError** error);
+ 
+ _GJS_TEST_TOOL_EXTERN
++void gjs_test_tools_emit_test_signal_other_thread(GObject* object,
++                                                  GError** error);
++
++typedef void (*GjsTestToolsCallback)(void);
++
++_GJS_TEST_TOOL_EXTERN
++void gjs_test_tools_call_other_thread(GjsTestToolsCallback callback,
++                                      GError** error);
++
++_GJS_TEST_TOOL_EXTERN
+ GThread* gjs_test_tools_delayed_ref_unref_other_thread(GObject* object,
+                                                        int interval,
+                                                        GError** error);
+--- a/installed-tests/js/testGObjectDestructionAccess.js
++++ b/installed-tests/js/testGObjectDestructionAccess.js
+@@ -738,3 +738,15 @@
+         expect(GjsTestTools.get_weak()).toBeNull();
+     }).pend('Flaky, see https://gitlab.gnome.org/GNOME/gjs/-/issues/NNN');
+ });
++
++describe('JS callback called on a different thread', function () {
++    it('is blocked without crashing', function () {
++        const callback = jasmine.createSpy('callback');
++        GLib.test_expect_message('Gjs', GLib.LogLevelFlags.LEVEL_CRITICAL,
++            'Attempting to run a JS callback on a different thread*');
++        GjsTestTools.call_other_thread(callback);
++        expect(callback).not.toHaveBeenCalled();
++        GLib.test_assert_expected_messages_internal('Gjs',
++            'testGObjectDestructionAccess.js', 0, 'callOtherThread');
++    });
++});
+--- a/installed-tests/js/testGObject.js
++++ b/installed-tests/js/testGObject.js
+@@ -6,7 +6,7 @@
+ // except for the class machinery, interface machinery, and GObject.ParamSpec,
+ // which are big enough to get their own files.
+ 
+-const {GLib, GObject} = imports.gi;
++const {GLib, GObject, GjsTestTools} = imports.gi;
+ const {system: System} = imports;
+ 
+ const TestObj = GObject.registerClass({
+@@ -51,6 +51,16 @@
+             GObject.signal_emit_by_name(o, 'test');
+             expect(handler).not.toHaveBeenCalled();
+         });
++
++        it('guards against signal emission on non-js thread', function () {
++            handler.calls.reset();
++            GObject.signal_connect(o, 'test', handler);
++            GLib.test_expect_message('Gjs', GLib.LogLevelFlags.LEVEL_CRITICAL, 'Attempting to call back into JSAPI on a different thread.*The offending signal was test on Gjs_TestObj*');
++            GjsTestTools.emit_test_signal_other_thread(o);
++            expect(handler).not.toHaveBeenCalled();
++            GLib.test_assert_expected_messages_internal('Gjs', 'testGObject.js', 0,
++                'testSignalEmissionOtherThread');
++        });
+     });
+ 
+     it('toString() shows the native object address', function () {
+--- a/installed-tests/js/testGtk3.js
++++ b/installed-tests/js/testGtk3.js
+@@ -228,6 +228,22 @@
+             'GTK destroy signal is emitted while disposing objects');
+     });
+ 
++    it('destroy signal is not emitted when objects are garbage collected', function () {
++        let label = new Gtk.Label({label: 'Hello'});
++        const handleDispose = jasmine.createSpy('handleDispose').and.callFake(() => {
++            expect(label.label).toBe('Hello');
++        });
++        label.connect('destroy', handleDispose);
++
++        label = null;
++
++        System.gc();
++
++        System.gc();
++
++        expect(handleDispose).not.toHaveBeenCalled();
++    });
++
+     it('accepts string in place of GdkAtom', function () {
+         expect(() => Gtk.Clipboard.get(1)).toThrow();
+         expect(() => Gtk.Clipboard.get(true)).toThrow();
