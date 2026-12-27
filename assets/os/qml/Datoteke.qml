@@ -124,7 +124,9 @@ Steklo {
             preveriProstor()
             koren.klic("predlogeDatotek", [], function (p) { panel.predloge = (p || []).slice(0, 12) })
         }
-        odpri({ vrsta: "nedavno", pot: "" })
+        // Ponoven zacetek (Safeer OS se je vrnil) pogleda, ki ga je uporabnik ze izbral, ne zamenja.
+        if (vir.vrsta === "nedavno" && naprava === "") odpri({ vrsta: "nedavno", pot: "" })
+        else if (naprava === "") nalozi(true)      // med izpadom potekel pogled se nalozi znova
     }
     function sestaviVire() {
         var v = [{ oznaka: koren.t("nedavno"), vir: { vrsta: "nedavno", pot: "" } }]

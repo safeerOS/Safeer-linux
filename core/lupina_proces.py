@@ -194,7 +194,7 @@ class Odjemalec:
         if self.sock is None:
             return                     # stanje in casovnik je ze nastavil _prekinjeno
         self._nastavi_stanje("", ponovno)
-        if self._casovnik is not None:
+        if self.sock is not None and self._casovnik is not None:     # padla v obravnavi dogodka: casovnik tece naprej
             self._casovnik.stop()
 
     def _prekinjeno(self) -> None:

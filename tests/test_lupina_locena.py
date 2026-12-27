@@ -369,6 +369,178 @@ class Odjemalec(unittest.TestCase):
         self.assertFalse(lupina_proces.zazeni_lokalno("ni-tega-programa-safeer.desktop"))
 
 
+class ZacetekNamizja(unittest.TestCase):
+    """Namizje, ki ob zagonu ne dobi odgovora »zacetek« (Safeer OS zamrznjen ali se se zaganja), ga zahteva znova ob
+    povezavi - sicer levi stolpec Datotek ostane brez map (prenosnik, 26. 12. 2026)."""
+
+    ZACETEK = {"jezik": "sl", "platforma": "linux", "mape": [{"vrsta": "DOCUMENTS", "pot": "/x/d", "ime": "d"}]}
+    setUpClass = classmethod(Odjemalec.setUpClass.__func__)
+    vrti, poslusaj, sprejmi = Odjemalec.vrti, Odjemalec.poslusaj, Odjemalec.sprejmi
+
+    def setUp(self):
+        self.mapa = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.mapa, True)
+        self.pot = os.path.join(self.mapa, "l.sock")
+        self.streznik = None
+        z = mock.patch("core.lupina_most.beri_stanje_varuha", return_value={})
+        z.start()
+        self.addCleanup(z.stop)
+
+    def zazeni(self, kratko=True):
+        """kratko: klic v vrsti potece po 0,3 s in stanje je takoj »zaganja«; sicer pravi casi."""
+        from core import lupina_proces
+        from qml_okno import pospravi_ob_koncu
+        for ime, v in (("CAKANJE_KLICA_S", 0.3), ("PRVI_ZAGON_S", 0)) if kratko else ():
+            z = mock.patch.object(lupina_proces, ime, v)
+            z.start()
+            self.addCleanup(z.stop)
+        self.n = pospravi_ob_koncu(self, lupina_proces.LupinaProces(self.pot))
+        self.addCleanup(self.ustavi)
+        self.n.odjemalec.zacni()
+
+    def ustavi(self):
+        if self.streznik is not None:                 # najprej streznik, sicer se lupina takoj znova poveze
+            self.streznik.close()
+            if os.path.exists(self.pot):
+                os.unlink(self.pot)
+        o = self.n.odjemalec
+        if o.sock is not None:
+            o._prekinjeno()
+        o._casovnik.stop()
+
+    def qml(self, izraz):
+        from PySide6.QtQml import QQmlEngine, QQmlExpression
+        koren = self.n.okno.rootObject()
+        e = QQmlExpression(QQmlEngine.contextForObject(koren), koren, izraz)
+        izid = e.evaluate()
+        self.assertFalse(e.hasError(), e.error().toString())
+        return izid[0] if isinstance(izid, tuple) else izid
+
+    def viri(self):
+        return self.qml("datoteke.viri.length")
+
+    def zacetki(self, c, rok=1.5, metoda="zacetek"):
+        """Id-ji vseh klicev »zacetek« (ali druge metode), ki jih namizje poslje v roku."""
+        d, izid = lm.Dekoder(), []
+        c.settimeout(0.02)
+        konec = time.monotonic() + rok
+        while time.monotonic() < konec:
+            self.app.processEvents()
+            try:
+                for v, t in d.dodaj(c.recv(65536)):
+                    ime, vsebina = lm.razcleni(v, t)
+                    if ime == "K" and vsebina["m"] == metoda:
+                        izid.append(vsebina["k"])
+            except socket.timeout:
+                pass
+        return izid
+
+    def povezi(self):
+        c = self.sprejmi()
+        self.addCleanup(c.close)
+        return c
+
+    def odnehaj(self, c):
+        self.streznik.close()
+        os.unlink(self.pot)
+        c.close()
+        self.assertTrue(self.vrti(lambda: self.n.odjemalec.sock is None))
+
+    def uspeh(self, c, zica):
+        brez_map = self.viri()
+        c.sendall(lm.odgovor(zica, True, json.dumps(self.ZACETEK)))
+        self.assertTrue(self.vrti(lambda: self.viri() > brez_map), "Datoteke so ostale brez map")
+
+    def test_obicajen_zagon(self):
+        self.poslusaj()
+        self.zazeni(kratko=False)
+        c = self.povezi()
+        ids = self.zacetki(c)
+        self.assertEqual(len(ids), 1, ids)
+        self.uspeh(c, ids[0])
+
+    def test_safeer_os_pride_tik_za_namizjem(self):
+        self.zazeni(kratko=False)
+        self.vrti(lambda: False, 1.2)                 # nekaj tikov brez povezave
+        self.poslusaj()
+        self.assertEqual(len(self.zacetki(self.povezi())), 1)
+
+    def test_safeer_os_se_ni_zagnan(self):
+        self.zazeni()
+        self.assertTrue(self.vrti(lambda: self.viri() > 0), "napaka »zacetek« pokaze vsaj osnovni stolpec")
+        self.qml('datoteke.odpri({ vrsta: "smeti", pot: "smeti" })')
+        self.poslusaj()
+        c = self.povezi()
+        ids = self.zacetki(c)
+        self.assertEqual(len(ids), 1, ids)
+        self.uspeh(c, ids[0])
+        self.assertEqual(self.qml("datoteke.vir.vrsta"), "smeti", "pozen odgovor ne zamenja uporabnikovega pogleda")
+        self.assertTrue(self.zacetki(c, metoda="smeti"), "ohranjeni pogled se nalozi znova")
+        # Ko zacetek uspe, ga naslednja ponovna povezava ne ponovi.
+        self.odnehaj(c)
+        self.poslusaj()
+        self.assertEqual(self.zacetki(self.povezi()), [])
+
+    def test_safeer_os_zamrznjen_in_ubit(self):
+        self.poslusaj()
+        self.zazeni()
+        c = self.povezi()
+        self.assertEqual(len(self.zacetki(c)), 1)
+        self.odnehaj(c)                               # ni odgovoril in je bil ubit
+        self.assertTrue(self.vrti(lambda: self.viri() > 0))
+        self.poslusaj()
+        c = self.povezi()
+        ids = self.zacetki(c)
+        self.assertEqual(len(ids), 1, ids)
+        self.uspeh(c, ids[0])
+
+    def dva_klica(self, drugi_uspe):
+        """Varuh pred prvo povezavo javi »pomnilnik«: zastavica se sprosti in ob povezavi gresta ven dva klica."""
+        z = mock.patch("core.lupina_most.beri_stanje_varuha",
+                       return_value={"procesi": {"safeer-os": {"stanje": "pomnilnik"}}})
+        z.start()
+        self.addCleanup(z.stop)
+        self.zazeni(kratko=False)
+        self.vrti(lambda: False, 1.2)
+        self.poslusaj()
+        c = self.povezi()
+        ids = self.zacetki(c)
+        self.assertEqual(len(ids), 2, ids)
+        self.uspeh(c, ids[0])
+        mape = self.viri()
+        c.sendall(lm.odgovor(ids[1], True, json.dumps(self.ZACETEK)) if drugi_uspe
+                  else lm.odgovor(ids[1], False, '"ni slo"'))
+        povezav = self.zacetki(c, metoda="povezava")
+        self.assertEqual(self.viri(), mape, "drugi odgovor ne sme odstraniti map")
+        return povezav
+
+    def test_napaka_po_uspehu_map_ne_odstrani(self):
+        self.dva_klica(drugi_uspe=False)
+
+    def test_drugi_uspeh_ne_ponovi_zagona(self):
+        self.assertEqual(len(self.dva_klica(drugi_uspe=True)), 1)
+
+    def test_povezava_pade_med_posiljanjem(self):
+        """Odgovor z napako pride ze znotraj Most.klic (povratnih klicev se ni): naslednja povezava zahteva znova."""
+        self.zazeni()
+        self.assertTrue(self.vrti(lambda: self.viri() > 0))
+        o = self.n.odjemalec
+        pravi, padla = o._poslji_klic, []
+
+        def pade(klic_id, metoda, a, cas):
+            pravi(klic_id, metoda, a, cas)
+            if metoda == "zacetek" and not padla:
+                padla.append(1)
+                self.streznik.close()
+                os.unlink(self.pot)
+                o._prekinjeno()
+        with mock.patch.object(o, "_poslji_klic", pade):
+            self.poslusaj()
+            self.assertTrue(self.vrti(lambda: bool(padla)))
+        self.poslusaj()
+        self.assertEqual(len(self.zacetki(self.povezi())), 1)
+
+
 class Povezano(unittest.TestCase):
     """Safeer OS ne nalozi Qt, ko je lupina v svojem procesu; lupina ne nalozi Gtk, WebKit ali Gio."""
 

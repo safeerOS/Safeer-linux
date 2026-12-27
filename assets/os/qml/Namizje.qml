@@ -1595,7 +1595,21 @@ Item {
             for (var i = 0; i < paneli.length; i++) { paneli[i].opacity = 0; paneli[i].scale = 0.97 }
             vstop.start()
         }
+        koren.zahtevajZacetek()
+        programi.nalozi()
+        koren.klic("lupaUcenje", [], function (p) { zadetki.izbire = (p && p.izbire) || [] })
+        osveziLink()
+    }
+    // Zacetni podatki (mape, ozadje, jezik, platforma). Ce odgovora ni bilo (Safeer OS zamrznjen ali se se zaganja), jih
+    // namizje zahteva znova ob naslednji povezavi (dogodek »osStanje«); po prvem uspehu nic vec. Na poti je obicajno en klic; ce sta dva, steje prvi uspeh.
+    property bool zacetekUspel: false
+    property bool zacetekVTeku: false
+    function zahtevajZacetek() {
+        if (koren.zacetekUspel || koren.zacetekVTeku) return
+        koren.zacetekVTeku = true      // pred klicem: odgovor ali prekinitev lahko pride ze znotraj njega
         koren.klic("zacetek", [], function (z) {
+            if (koren.zacetekUspel) return      // drugi klic (stanje varuha pred prvo povezavo sprosti zastavico)
+            koren.zacetekUspel = true
             z = z || {}
             koren.nastaviJezik(z.jezik)
             if (z.platforma) koren.platforma = z.platforma
@@ -1618,10 +1632,11 @@ Item {
             // Nova namestitev: vodnik ob prvem zagonu (jezik, racuni, Scit, Safeer Link) v oknu Nastavitve - prej ga je
             // pokazalo samo staro glavno okno, uporabnik namizja ga ni videl (popis 3.1, 18. 10. 2026).
             if (z.vodnik && koren.platforma === "linux") koren.klic("odpriRazdelek", ["vodnik"])
-        }, function () { datoteke.zacni([]); koren.obvesti(koren.t("niUspelo")) })
-        programi.nalozi()
-        koren.klic("lupaUcenje", [], function (p) { zadetki.izbire = (p && p.izbire) || [] })
-        osveziLink()
+        }, function () {
+            koren.zacetekVTeku = false
+            if (koren.zacetekUspel) return      // drugi klic ne sme odstraniti map
+            datoteke.zacni([]); koren.obvesti(koren.t("niUspelo"))
+        })
     }
     // Safeer Link se ob zagonu sele poveze: stevilo naprav osvezimo na 20 s.
     property var naprave: []
@@ -1726,6 +1741,9 @@ Item {
             try { p = JSON.parse(podatki) } catch (e) {}
             if (!p) return
             koren.osStanje = String(p.stanje || "")
+            // Izgubljena povezava (ne prvo cakanje nanjo): poslani klici so odgovorjeni ali izgubljeni.
+            if (koren.osStanje !== "" && koren.osStanje !== "zaganja") koren.zacetekVTeku = false
+            if (koren.osStanje === "") koren.zahtevajZacetek()
             if (p.ponovno && koren.osStanje === "") {
                 programi.osveziTiho(); koren.osveziMedij(); koren.osveziLink(); koren.osveziSporocila()
                 koren.klic("videzNamizja", [], function (v) { koren.uporabiVidez(v) })
