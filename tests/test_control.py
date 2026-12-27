@@ -167,6 +167,12 @@ class ControlSorodnik(unittest.TestCase):
                 klici.clear()
                 self.assertFalse(sc.prevzemi_seznanitev_brskalnika(n, "pc-primer-control", "Safeer Control (primer)"))
                 self.assertEqual(klici, [])
+                # Po odjavi te naprave je tiha povezava z zetonom brskalnika ne vrne med prejsnje naprave.
+                n = link_hub.Nastavitve(os.path.join(mapa, "odjavljen", "link.json"))
+                with mock.patch("core.link_krog.oznaka_odjave", return_value="ab" * 16):
+                    self.assertFalse(sc.prevzemi_seznanitev_brskalnika(n, "pc-primer-control", "Safeer Control (primer)"))
+                self.assertEqual(klici, [])
+                self.assertIsNone(n.get("control_token"))
             finally:
                 link_hub.NASTAVITVE_MAPA, link_tls.zahteva = stara_mapa, stara_zahteva
 

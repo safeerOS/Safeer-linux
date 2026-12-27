@@ -22,9 +22,9 @@
   // Odprt daljinec (daljinec.js) prekrije vse drugo; glej pokaziDaljinec.
   var daljinecOdprt = false;
 
-  // Krajevna imena naprav: vsak uporabnik na svoji napravi poimenuje ostale po svoje.
-  // Shranjena so na tej napravi (most.vzdevki / most.shraniVzdevek), ne na Safeer Linku,
-  // zato prezivijo tudi zamenjavo naprave, ki gosti. Brez mostu ostane localStorage.
+  // Krajevna imena naprav (do 1.0.149): shranjena so na tej napravi (most.vzdevki / most.shraniVzdevek), druge naprave
+  // jih niso videle, okno pa je napisalo »Ime je shranjeno«. Nova imena gredo v Safeer Link in veljajo za vse
+  // (shraniIme); stara ostanejo samo, dokler se ime naprave ne spremeni (uskladiVzdevke).
   var vzdevki = {};
   function naloziVzdevke() {
     try {
@@ -40,6 +40,29 @@
       window.localStorage.setItem("safeer_link_vzdevki", JSON.stringify(vzdevki));
       return true;
     } catch (e) { return false; }
+  }
+  // Vzdevek ne sme zakriti novejsega imena: ob prvem seznamu si zapomnimo ime iz Linka (kljuc "ime:<id>"); ko se
+  // spremeni ali je enako vzdevku, vzdevek odpade. Drugim ga ne posljemo sami - lahko je zaseben.
+  // Klice samo glavni seznam: Global Link bere drug krog, ki ima lahko se staro ime. Zastarelo krajevno ime vzdevek()
+  // skrije, izbrise pa ga le preimenovanje ali enako ime.
+  function uskladiVzdevke(naprave) {
+    naprave.forEach(function (n) {
+      var ime = String((n && n.ime) || "").trim().slice(0, 64), kljuc = "ime:" + (n && n.id);
+      if (!ime || jeTehnicniId(ime) || !vzdevki[n.id]) return;
+      if (vzdevki[n.id] === ime) pobrisiVzdevek(n.id);
+      else if (!vzdevki[kljuc]) shraniVzdevek(kljuc, ime);
+    });
+  }
+  /** Krajevno ime, ali ime iz Linka, ce se je to medtem spremenilo; prazno, ce krajevnega ni. */
+  function vzdevek(id, ime) {
+    var krajevno = (id && vzdevki[id]) || "", prej = vzdevki["ime:" + id];
+    ime = String(ime || "").trim();
+    return krajevno && prej && ime && !jeTehnicniId(ime) && ime.slice(0, 64) !== prej ? ime : krajevno;
+  }
+  /** Sredisce preimenuje celo fizicno napravo (n-x, n-x-os, n-x-control), zato odpadejo vzdevki vseh njenih vnosov. */
+  function pobrisiVzdevek(id) {
+    function osnova(i) { return String(i).replace(/^ime:/, "").replace(/-(os|control)$/, ""); }
+    Object.keys(vzdevki).forEach(function (k) { if (osnova(k) === osnova(id)) shraniVzdevek(k, ""); });
   }
   naloziVzdevke();
 
@@ -67,6 +90,7 @@
       napSeznanitev: "Seznanitve ni bilo mogoče začeti.",
       napSeznanitevZaprta: "Povezovanje s kodo je na tisti napravi začasno zaprto, ker je nekdo ugibal kodo. Na njej odpri »Poveži naprave« ali uporabi kodo QR.",
       napIdZaseden: "Naprava je že v Safeer Linku. Povezala se bo sama s svojim ključem; če jo želiš seznaniti znova, jo najprej odstrani iz Linka na drugi napravi.",
+      napRabiPoroka: "Napravo lahko doda samo naprava s polnim dostopom. Na novi napravi vpiši kodo, ki jo pokaže računalnik, ki gosti Safeer Link.",
       napPovezava: "Povezava ni uspela. Preveri, ali je Safeer Link na drugi napravi vklopljen.",
       napStranNiPrimerna: "Te strani ni mogoče poslati.",
       napSamoHttp: "Poslati je mogoče samo naslove http in https.",
@@ -197,6 +221,7 @@
       napSeznanitev: "Pairing could not be started.",
       napSeznanitevZaprta: "Pairing by code is temporarily closed on that device because someone was guessing the code. Open “Connect devices” on it or use the QR code.",
       napIdZaseden: "The device is already in Safeer Link. It will connect on its own with its key; to pair it again, first remove it from Link on another device.",
+      napRabiPoroka: "Only a device with full access can add this device. On the new device, enter the code shown on the computer hosting Safeer Link.",
       napPovezava: "The connection failed. Check that Safeer Link is switched on on the other device.",
       napStranNiPrimerna: "This page cannot be sent.",
       napSamoHttp: "Only http and https addresses can be sent.",
@@ -327,6 +352,7 @@
       napSeznanitev: "Die Kopplung konnte nicht gestartet werden.",
       napSeznanitevZaprta: "Die Kopplung per Code ist auf diesem Gerät vorübergehend gesperrt, weil jemand den Code erraten wollte. Öffne dort „Geräte verbinden“ oder nutze den QR-Code.",
       napIdZaseden: "Das Gerät ist bereits in Safeer Link. Es verbindet sich selbst mit seinem Schlüssel; um es neu zu koppeln, entferne es zuerst auf einem anderen Gerät aus Link.",
+      napRabiPoroka: "Nur ein Gerät mit vollem Zugriff kann dieses Gerät hinzufügen. Gib auf dem neuen Gerät den Code ein, den der Computer mit Safeer Link anzeigt.",
       napPovezava: "Die Verbindung ist fehlgeschlagen. Prüfe, ob Safeer Link auf dem anderen Gerät eingeschaltet ist.",
       napStranNiPrimerna: "Diese Seite kann nicht gesendet werden.",
       napSamoHttp: "Es können nur http- und https-Adressen gesendet werden.",
@@ -457,6 +483,7 @@
       napSeznanitev: "No se pudo iniciar el emparejamiento.",
       napSeznanitevZaprta: "El emparejamiento con código está cerrado temporalmente en ese dispositivo porque alguien intentaba adivinar el código. Abre allí «Conectar dispositivos» o usa el código QR.",
       napIdZaseden: "El dispositivo ya está en Safeer Link. Se conectará solo con su clave; para emparejarlo de nuevo, quítalo primero de Link en otro dispositivo.",
+      napRabiPoroka: "Solo un dispositivo con acceso completo puede añadir este dispositivo. En el dispositivo nuevo, introduce el código que muestra el ordenador que aloja Safeer Link.",
       napPovezava: "La conexión ha fallado. Comprueba que Safeer Link esté activado en el otro dispositivo.",
       napStranNiPrimerna: "Esta página no se puede enviar.",
       napSamoHttp: "Solo se pueden enviar direcciones http y https.",
@@ -587,6 +614,7 @@
       napSeznanitev: "L\'association n\'a pas pu démarrer.",
       napSeznanitevZaprta: "L\'association par code est temporairement fermée sur cet appareil, car quelqu\'un essayait de deviner le code. Ouvre « Connecter des appareils » sur celui-ci ou utilise le code QR.",
       napIdZaseden: "L'appareil est déjà dans Safeer Link. Il se connectera seul avec sa clé ; pour l'associer à nouveau, retire-le d'abord de Link sur un autre appareil.",
+      napRabiPoroka: "Seul un appareil avec un accès complet peut ajouter cet appareil. Sur le nouvel appareil, saisis le code affiché sur l'ordinateur qui héberge Safeer Link.",
       napPovezava: "La connexion a échoué. Vérifie que Safeer Link est activé sur l’autre appareil.",
       napStranNiPrimerna: "Cette page ne peut pas être envoyée.",
       napSamoHttp: "Seules les adresses http et https peuvent être envoyées.",
@@ -717,6 +745,7 @@
       napSeznanitev: "Non è stato possibile avviare l\'associazione.",
       napSeznanitevZaprta: "L\'associazione con codice è temporaneamente chiusa su quel dispositivo perché qualcuno cercava di indovinare il codice. Apri lì «Collega dispositivi» o usa il codice QR.",
       napIdZaseden: "Il dispositivo è già in Safeer Link. Si collegherà da solo con la sua chiave; per associarlo di nuovo, rimuovilo prima da Link su un altro dispositivo.",
+      napRabiPoroka: "Solo un dispositivo con accesso completo può aggiungere questo dispositivo. Sul nuovo dispositivo inserisci il codice mostrato dal computer che ospita Safeer Link.",
       napPovezava: "La connessione non è riuscita. Controlla che Safeer Link sia acceso sull’altro dispositivo.",
       napStranNiPrimerna: "Questa pagina non può essere inviata.",
       napSamoHttp: "Si possono inviare solo indirizzi http e https.",
@@ -861,6 +890,10 @@
     sync_tv_ni_na_voljo: "napSyncTvNiNaVoljo",
     preimenovanje_ni_uspelo: "napPreimenovanje"
   };
+  // Zakaj imena ni bilo mogoce shraniti (koda sredisca; "" = sredisce ni odgovorilo).
+  var RAZLOGI_IMENA = { hub_ni_znan: "napImeHub", sredisce_ne_zna: "napImeSredisce", naprava_ni_v_krogu: "napImeKrog",
+                        naprava_ni_seznanjena: "napImeHub", tuja_naprava: "napImeTuja",
+                        naprava_ni_povezana: "napImePovezana", ime_ni_shranjeno: "napImeZnova", "": "povezaveNi" };
 
   var BESEDILA_DELJENJE = {
     sl: {
@@ -876,6 +909,12 @@
       vnesiIme: "Novo ime naprave …",
       preimenovano: "Ime je shranjeno.",
       napPreimenovanje: "Imena ni bilo mogoče shraniti.",
+      napImeHub: "Ta računalnik ni povezan v Safeer Link.",
+      napImeSredisce: "Središče tega še ne zna – posodobi Safeer na napravi, ki je središče.",
+      napImeKrog: "Naprave ni v krogu zaupanja Safeer Linka.",
+      napImeTuja: "Ta računalnik ni v krogu zaupanja Safeer Linka.",
+      napImePovezana: "Naprava zdaj ni povezana.",
+      napImeZnova: "Poskusi znova.",
       napOdtis: "Datoteka ni prišla nepoškodovana. Poskusi znova.",
       zasedenaCakaj: "Ta naprava je zasedena; deljenje bo mogoče, ko {ime} konča.",
       deliZ: "Deli z: {ime}",
@@ -956,6 +995,12 @@
       vnesiIme: "New device name …",
       preimenovano: "Name saved.",
       napPreimenovanje: "The name could not be saved.",
+      napImeHub: "This computer is not connected to Safeer Link.",
+      napImeSredisce: "The hub cannot do this yet – update Safeer on the device that is the hub.",
+      napImeKrog: "The device is not in the Safeer Link circle of trust.",
+      napImeTuja: "This computer is not in the Safeer Link circle of trust.",
+      napImePovezana: "The device is not connected right now.",
+      napImeZnova: "Try again.",
       napOdtis: "The file did not arrive intact. Try again.",
       zasedenaCakaj: "This device is busy; sharing will be possible once {ime} finishes.",
       deliZ: "Share with: {ime}",
@@ -1032,6 +1077,12 @@
       vnesiIme: "Neuer Gerätename …",
       preimenovano: "Name gespeichert.",
       napPreimenovanje: "Der Name konnte nicht gespeichert werden.",
+      napImeHub: "Dieser Computer ist nicht mit Safeer Link verbunden.",
+      napImeSredisce: "Der Hub kann das noch nicht – aktualisiere Safeer auf dem Gerät, das der Hub ist.",
+      napImeKrog: "Das Gerät ist nicht im Vertrauenskreis von Safeer Link.",
+      napImeTuja: "Dieser Computer ist nicht im Vertrauenskreis von Safeer Link.",
+      napImePovezana: "Das Gerät ist gerade nicht verbunden.",
+      napImeZnova: "Versuche es erneut.",
       napOdtis: "Die Datei kam nicht unversehrt an. Versuche es erneut.",
       zasedenaCakaj: "Dieses Gerät ist belegt; Teilen ist möglich, sobald {ime} fertig ist.",
       deliZ: "Teilen mit: {ime}",
@@ -1103,6 +1154,12 @@
       vnesiIme: "Nuevo nombre del dispositivo …",
       preimenovano: "Nombre guardado.",
       napPreimenovanje: "No se pudo guardar el nombre.",
+      napImeHub: "Este equipo no está conectado a Safeer Link.",
+      napImeSredisce: "El hub aún no puede hacerlo: actualiza Safeer en el dispositivo que hace de hub.",
+      napImeKrog: "El dispositivo no está en el círculo de confianza de Safeer Link.",
+      napImeTuja: "Este equipo no está en el círculo de confianza de Safeer Link.",
+      napImePovezana: "El dispositivo no está conectado ahora.",
+      napImeZnova: "Inténtalo de nuevo.",
       napOdtis: "El archivo no llegó intacto. Inténtalo de nuevo.",
       zasedenaCakaj: "Este dispositivo está ocupado; podrás compartir cuando {ime} termine.",
       deliZ: "Compartir con: {ime}",
@@ -1174,6 +1231,12 @@
       vnesiIme: "Nouveau nom de l’appareil …",
       preimenovano: "Nom enregistré.",
       napPreimenovanje: "Le nom n’a pas pu être enregistré.",
+      napImeHub: "Cet ordinateur n’est pas connecté à Safeer Link.",
+      napImeSredisce: "Le hub ne sait pas encore le faire : mets à jour Safeer sur l’appareil qui sert de hub.",
+      napImeKrog: "L’appareil n’est pas dans le cercle de confiance de Safeer Link.",
+      napImeTuja: "Cet ordinateur n’est pas dans le cercle de confiance de Safeer Link.",
+      napImePovezana: "L’appareil n’est pas connecté pour le moment.",
+      napImeZnova: "Réessaie.",
       napOdtis: "Le fichier n’est pas arrivé intact. Réessaie.",
       zasedenaCakaj: "Cet appareil est occupé ; le partage sera possible quand {ime} aura fini.",
       deliZ: "Partager avec : {ime}",
@@ -1245,6 +1308,12 @@
       vnesiIme: "Nuovo nome del dispositivo …",
       preimenovano: "Nome salvato.",
       napPreimenovanje: "Impossibile salvare il nome.",
+      napImeHub: "Questo computer non è connesso a Safeer Link.",
+      napImeSredisce: "L’hub non è ancora in grado di farlo: aggiorna Safeer sul dispositivo che fa da hub.",
+      napImeKrog: "Il dispositivo non è nel cerchio di fiducia di Safeer Link.",
+      napImeTuja: "Questo computer non è nel cerchio di fiducia di Safeer Link.",
+      napImePovezana: "Il dispositivo non è connesso in questo momento.",
+      napImeZnova: "Riprova.",
       napOdtis: "Il file non è arrivato integro. Riprova.",
       zasedenaCakaj: "Questo dispositivo è occupato; potrai condividere quando {ime} avrà finito.",
       deliZ: "Condividi con: {ime}",
@@ -2023,7 +2092,7 @@
   /** Ime naprave, kot ga razume clovek. Tehnicnega ID nikoli ne pokazemo. */
   function prijaznoIme(naprava) {
     if (!naprava) return t("zaslon");
-    if (naprava.id && vzdevki[naprava.id]) return vzdevki[naprava.id];
+    if (vzdevek(naprava.id, naprava.ime)) return vzdevek(naprava.id, naprava.ime);
     var ime = (naprava.ime || "").trim();
     if (ime && !jeTehnicniId(ime)) return ime;
     return naprava.vloga === "receiver" ? t("televizor") : t("zaslon");
@@ -2539,7 +2608,7 @@
       seznam.innerHTML = "";
       var poti = gl.poti || [];
       poti.forEach(function (p) {
-        var ime = vzdevki[p.id] || p.ime || t("zaslon");
+        var ime = vzdevek(p.id, p.ime) || p.ime || t("zaslon");
         var oznaka = p.pot === "lan" ? t("glLokalno") : (p.pot === "neposredno" ? t("glNeposredno") : t("glRele"));
         var pod = (p.ms !== null && p.ms !== undefined) ? t("glMs", { ms: Math.round(p.ms) }) : "";
         if (p.napaka === "ni_virov") pod = t("glNiVirov");
@@ -2993,6 +3062,7 @@
     if (prijava.qr && most && most.prekiniQr) most.prekiniQr();
     prijava.qr = false;
     prijava.koda = false;
+    prijava.rabiPoroka = false;
   }
 
   function narisiQr(podatki) {
@@ -3058,7 +3128,7 @@
     } else {
       besedilo("opombaDodajKoda", t(r === "prevec_poskusov" ? "kodaPrevec" : r === "ista_naprava" ? "kodaIstaNaprava"
         : r === "ni_seznanjena" ? "kodaNiSeznanjena" : r === "ni_huba" ? "kodaNiHuba"
-        : r === "id_zaseden" ? "napIdZaseden" : "kodaNeVelja"));
+        : r === "id_zaseden" ? "napIdZaseden" : r === "rabi_poroka" ? "napRabiPoroka" : "kodaNeVelja"));
     }
     var vnos = el("dodajVnosKode");
     if (vnos) { vnos.value = ""; try { vnos.focus(); } catch (e) {} }
@@ -3154,7 +3224,9 @@
         besedilo("opombaBrezPovezave", sporociloOs);
         besedilo("opombaBrezPovezaveOs", sporociloOs);
       } else if (vrsta === "nacin" && jePrijavnoOkno()) {
-        besedilo("opombaPrijavaKoda", t("prijavaKodaNaSredisce"));
+        besedilo("opombaPrijavaKoda", t(prijava.rabiPoroka ? "napRabiPoroka" : "prijavaKodaNaSredisce"));
+        prijava.rabiPoroka = false;
+        prijava.koda = true;       // koda caka na vnos: fokus polja je ne sme zamenjati z novo
         var vp = el("prijavaVnosKode");
         if (vp) try { vp.focus(); } catch (e) {}
       } else if (vrsta === "kodaNiSprejeta" && jePrijavnoOkno()) {
@@ -3162,8 +3234,15 @@
         var rp = (podatki && podatki.razlog) || "napacna_koda";
         // id_zaseden: naprava je ze v Linku - nova koda ne pomaga, zato je ne zahtevamo znova (brez zanke).
         besedilo("opombaPrijavaKoda", t(rp === "prevec_poskusov" ? "napPrevecPoskusov"
-          : rp === "prijava_ne_obstaja" ? "napPrijavaPotekla" : rp === "id_zaseden" ? "napIdZaseden" : "napNapacnaKoda"));
-        if (rp === "prevec_poskusov" || rp === "prijava_ne_obstaja" || rp === "id_zaseden") prijava.koda = false;
+          : rp === "prijava_ne_obstaja" ? "napPrijavaPotekla" : rp === "id_zaseden" ? "napIdZaseden"
+          : rp === "rabi_poroka" ? "napRabiPoroka" : "napNapacnaKoda"));
+        if (rp === "prevec_poskusov" || rp === "prijava_ne_obstaja" || rp === "id_zaseden" || rp === "rabi_poroka") prijava.koda = false;
+        if (rp === "rabi_poroka") {
+          // Kodo z zaslona racunalnika dobi naprava v novem poskusu: zacnemo ga sami, razlaga ostane vidna.
+          prijava.rabiPoroka = true;
+          zacniKodo();
+          besedilo("opombaPrijavaKoda", t("napRabiPoroka"));
+        }
         var vk = el("prijavaVnosKode");
         if (vk) { vk.value = ""; try { vk.focus(); } catch (e) {} }
       } else if (vrsta === "nacin") {
@@ -3189,9 +3268,10 @@
         koncajPreverjanje();
         var razlog = (podatki && podatki.razlog) || "napacna_koda";
         var kljucNapake = razlog === "prevec_poskusov" ? "napPrevecPoskusov"
-          : razlog === "prijava_ne_obstaja" ? "napPrijavaPotekla" : razlog === "id_zaseden" ? "napIdZaseden" : "napNapacnaKoda";
+          : razlog === "prijava_ne_obstaja" ? "napPrijavaPotekla" : razlog === "id_zaseden" ? "napIdZaseden"
+          : razlog === "rabi_poroka" ? "napRabiPoroka" : "napNapacnaKoda";
         besedilo("opombaSeznanitev", t(kljucNapake));
-        if (razlog === "prevec_poskusov" || razlog === "prijava_ne_obstaja" || razlog === "id_zaseden") {
+        if (razlog === "prevec_poskusov" || razlog === "prijava_ne_obstaja" || razlog === "id_zaseden" || razlog === "rabi_poroka") {
           pokazi("vnosKodeBlok", false);
           pokazi("gumbSeznani", true);
           var gz = el("gumbSeznani");
@@ -3249,6 +3329,7 @@
         }
       } else if (vrsta === "naprave") {
         stanje.naprave = podatki || [];
+        uskladiVzdevke(stanje.naprave);
         if (window.SafeerDaljinec) window.SafeerDaljinec.naprave(stanje.naprave);
         if (deljenje.naprava && !stanje.naprave.some(function (n) { return n.id === deljenje.naprava.id; })) zapriDeljenje();
         narisiNaprave();
@@ -3318,9 +3399,11 @@
         // Clan kroga, ki ga sredisce ne sprejme vec: zdaj potrebuje prijavo (QR ali koda).
         var kodaNapake = podatki && typeof podatki === "object" ? podatki.koda : "";
         // Ime je uporabnik shranjeval na plosci »Deli z« (tam pise »Posiljam …«): razlog pride tudi tja.
-        if (kodaNapake === "preimenovanje_ni_uspelo") besedilo("opombaDeljenje", sporocilo);
+        if (kodaNapake === "preimenovanje_ni_uspelo" && konecImena(podatki.id) && zaOdprtoNapravo(podatki)) besedilo("opombaDeljenje", sporocilo);
         // Naprava je ze v Linku: seznanitev se ne zacne sama znova; klik na polje za kodo jo lahko zacne na novo.
-        if (kodaNapake === "id_zaseden") prijava.koda = false;
+        // Enako, ce spodleti prijava, ki se je po rabi_poroka zacela sama: naslednja koda dobi svoje navodilo.
+        if (["id_zaseden", "seznanitev_zaprta", "seznanitev_ni_stekla", "hub_star"].indexOf(kodaNapake) >= 0 || prijava.rabiPoroka) prijava.koda = false;
+        prijava.rabiPoroka = false;
         if (stanje.clanKroga && !prijava.krogNeuspel && kodaNapake === "naprava_ni_znana") {
           prijava.krogNeuspel = true;
           narisiZaslon();
@@ -3347,6 +3430,7 @@
       var kljuc = NAPAKE[String(podatki.koda || "")];
       if (kljuc) {
         var niz = t(kljuc);
+        if (podatki.razlog !== undefined && RAZLOGI_IMENA[podatki.razlog]) niz += " " + t(RAZLOGI_IMENA[podatki.razlog]);
         if (niz) return niz;
       }
       return clovesko(String(podatki.sporocilo || ""));
@@ -3409,6 +3493,7 @@
     pokazi("deljenjeBesedilo", false);
     pokazi("gumbPosljiNaNapravo", false);
     pokazi("preimenujBlok", false);
+    pokazi("gumbPreimenuj", !!(most && most.preimenujNapravo));
     pokaziDostop(naprava);
     // Daljinec: napravo, ki javi zmoznost "remote", je mogoce upravljati (Safeer Control).
     var znaDaljinec = !samoIme && !!(most && most.ukaz) && ((naprava.zmoznosti || []).indexOf("remote") >= 0) && !!window.SafeerDaljinec;
@@ -3447,6 +3532,7 @@
     if (stanje.televizor) {
       setTimeout(function () {
         var prvi = samoIme ? el("gumbPreimenuj") : (document.querySelector("#panelDeljenje .izbira:not([hidden])") || el("gumbPreimenuj"));
+        if (prvi && prvi.hidden) prvi = el("gumbDeljenjeZapri");
         try { if (prvi) prvi.focus(); } catch (e) {}
       }, 60);
     }
@@ -3535,10 +3621,31 @@
     pokazi("preimenujBlok", true);
     var v = el("vnosImena");
     if (v) {
-      v.value = prijaznoIme(n);
+      // Ime iz Linka, ne krajevni vzdevek ali nadomestni »Televizor«: »Shrani ime« ga objavi vsem napravam.
+      v.value = jeTehnicniId(n.ime) ? "" : String(n.ime || "").trim();
       v.setAttribute("placeholder", t("vnesiIme"));
       try { v.focus(); v.select(); } catch (e) {}
     }
+  }
+
+  // Za vsako napravo je na poti eno ime; naslednje pocaka, sicer bi odgovor za prvo veljal za drugo.
+  var imenaNaPoti = {};
+  function posljiIme(id, ime) {
+    if (imenaNaPoti[id]) { imenaNaPoti[id].nato = ime; return; }
+    imenaNaPoti[id] = { poslano: ime };
+    most.preimenujNapravo(id, ime);
+  }
+  /** Prisel je odgovor: {poslano}, ali null, ce je na pot slo naslednje ime. */
+  function konecImena(id) {
+    var c = imenaNaPoti[id] || {};
+    delete imenaNaPoti[id];
+    if (c.nato === undefined || c.nato === c.poslano) return c;
+    posljiIme(id, c.nato);
+    return null;
+  }
+  /** Odgovor na preimenovanje je lahko pozen: odprta je ze plosca druge naprave. */
+  function zaOdprtoNapravo(p) {
+    return !(p && p.id && deljenje.naprava) || deljenje.naprava.id === p.id;
   }
 
   function shraniIme() {
@@ -3546,20 +3653,10 @@
     if (!n) return;
     var v = el("vnosImena");
     var ime = v ? String(v.value || "").trim() : "";
-    // Svoje ime naprava sporoci Safeer Linku (vidijo ga vsi); imena drugih naprav so krajevna.
-    if (n.id !== stanje.idNaprave) {
-      if (ime === (n.ime || "").trim()) ime = "";
-      if (shraniVzdevek(n.id, ime)) {
-        pokazi("preimenujBlok", false);
-        besedilo("opombaDeljenje", t("preimenovano"));
-        besedilo("deljenjeNaslov", deljenje.samoIme ? prijaznoIme(n) : t("deliZ", { ime: prijaznoIme(n) }));
-        narisiVse();
-        return;
-      }
-    }
+    // Ime hrani Safeer Link in ga vidijo vse naprave; »shranjeno« napisemo sele ob potrditvi (naPreimenovano).
     if (!most || !most.preimenujNapravo) return;
     besedilo("opombaDeljenje", t("posiljam"));
-    most.preimenujNapravo(n.id, ime);
+    posljiIme(n.id, ime);
   }
 
   /** Odvzem dostopa napravi s plosce: prvi pritisk vprasa, drugi odvzame. */
@@ -3578,12 +3675,18 @@
 
   /** Odziv mostu "preimenovano": {id, ime}. Ime pride nazaj tudi v novem seznamu naprav. */
   function naPreimenovano(p) {
-    pokazi("preimenujBlok", false);
-    besedilo("opombaDeljenje", t("preimenovano"));
+    if (p && p.id) pobrisiVzdevek(p.id);
+    var konec = konecImena(p && p.id);
+    if (konec && zaOdprtoNapravo(p)) {
+      var v = el("vnosImena");       // kar je uporabnik vpisal po shranjevanju, ostane
+      if (konec.poslano === undefined || !v || String(v.value || "").trim() === konec.poslano) pokazi("preimenujBlok", false);
+      besedilo("opombaDeljenje", t("preimenovano"));
+    }
     if (p && deljenje.naprava && deljenje.naprava.id === p.id) {
       deljenje.naprava.ime = p.ime || deljenje.naprava.ime;
       besedilo("deljenjeNaslov", deljenje.samoIme ? prijaznoIme(deljenje.naprava) : t("deliZ", { ime: prijaznoIme(deljenje.naprava) }));
     }
+    narisiVse();
   }
 
   function izberiVrsto(vrsta) {

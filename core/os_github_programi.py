@@ -20,6 +20,8 @@ import urllib.request
 import uuid
 from typing import Callable, Dict, List, Optional
 
+from core import link_urejanje
+
 API = "https://api.github.com"
 AGENT = "SafeerOS"
 _REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
@@ -234,6 +236,7 @@ class Prenosi:
             d["preklic"] = True
         return {"ok": True}
 
+    @link_urejanje._javi_spremembo
     def _teci(self, delo: dict, url: str) -> None:
         zacasna = ""
         try:

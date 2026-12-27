@@ -172,6 +172,71 @@ class Nvenc(unittest.TestCase):
         self.assertNotIn("libx264", u)
 
 
+class Zaostanek(unittest.TestCase):
+    """27. 12. 2026: dekoder ni dohajal, slike so se kopicile pred njim (91 MB), slika pa je zaostajala vec sekund."""
+
+    def tek(self, dekodira, sekund=10, kos=70_000, zacetek=0.0):
+        z, vrsta, t = link_gledalec.Zaostanek(), 0.0, zacetek
+        for n in range(sekund * 60):
+            t += 1 / 60
+            vrsta = max(0.0, vrsta + kos - dekodira(n / 60) * kos / 60)
+            if z.vstavljeno(kos, int(vrsta), t):
+                return t - zacetek
+        return None
+
+    def test_prepocasen_dekoder(self):
+        self.assertLess(self.tek(lambda _t: 34), 4)
+        self.assertLess(self.tek(lambda _t: 46), 6)
+
+    def test_dohaja_ali_dohiti(self):
+        self.assertIsNone(self.tek(lambda _t: 60))
+        self.assertIsNone(self.tek(lambda _t: 75))
+        self.assertIsNone(self.tek(lambda t: 0 if 3 < t < 4 else 240), "enkraten zastoj, ki ga dohiti")
+
+    def test_premor_omrezja_ni_pocasen_dekoder(self):
+        """Slike iz premora pridejo naenkrat; dekoder jih dohiteva, zato se vrsta krajsa."""
+        for premor in (1, 2, 3):
+            for rezerva in (1.2, 1.5, 2.0):
+                z, vrsta, kos = link_gledalec.Zaostanek(), 0.0, 70_000
+                for n in range(60 * 30):
+                    t = max(n / 60, 5 + premor) if 5 <= n / 60 < 5 + premor else n / 60
+                    prej = (n - 1) / 60 if not 5 <= (n - 1) / 60 < 5 + premor else 5 + premor
+                    vrsta = max(0.0, vrsta - rezerva * 60 * kos * max(0.0, t - prej)) + kos
+                    self.assertFalse(z.vstavljeno(kos, int(vrsta), t), (premor, rezerva, n))
+
+    def test_ena_velika_slika_ni_zaostanek(self):
+        z = link_gledalec.Zaostanek()
+        self.assertFalse(any(z.vstavljeno(1_500_000 if n % 60 == 0 else 9_000, 1_500_000 if n % 60 == 0 else 0, n / 60)
+                             for n in range(600)))
+
+    def okno(self, kakovost):
+        o = mock.MagicMock(zaprto=False, id_naprave="n-zaost")
+        safeer_control._IZBIRA_ZASLONA["n-zaost"] = {"quality": kakovost}
+        self.addCleanup(safeer_control._IZBIRA_ZASLONA.pop, "n-zaost", None)
+        return o
+
+    def test_kakovost_gre_za_eno_stopnjo_nize(self):
+        for kakovost, izbran in (("najvisja", 1), ("visoka", 2), ("srednja", 3)):
+            o = self.okno(kakovost)
+            safeer_control.OddaljeniGledalec._znizaj_kakovost(o, o.gledalec)
+            o.izbira_kakovosti.set_selected.assert_called_once_with(izbran)
+            o.vrstica.t.assert_called_once_with("kakovost_nizja")
+            o.vrstica.sporoci.assert_called_once()
+        for kakovost, stara_seja in (("nizka", False), ("najvisja", True)):
+            o = self.okno(kakovost)
+            safeer_control.OddaljeniGledalec._znizaj_kakovost(o, object() if stara_seja else o.gledalec)
+            o.izbira_kakovosti.set_selected.assert_not_called()
+            o.vrstica.sporoci.assert_not_called()
+
+    def test_sporocilo_o_kakovosti_prezivi_novo_povezavo(self):
+        for sporocilo_tece in (False, True):
+            o = self.okno("visoka")
+            o._seja, o._glava, o.vrstica.ime, o.vrstica._napis_cas = {}, {"profil": {"opis": "LAN"}}, "Prenosnik", int(sporocilo_tece)
+            safeer_control.OddaljeniGledalec._povezano(o)
+            self.assertEqual(o.vrstica.ime, "Prenosnik · LAN")
+            self.assertEqual(o.vrstica.napis.set_text.called, not sporocilo_tece)
+
+
 class IzbiraSeje(unittest.TestCase):
     def test_gledalec_poslje_kakovost_in_monitor(self):
         lazna = mock.MagicMock()

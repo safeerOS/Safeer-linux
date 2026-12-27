@@ -92,17 +92,10 @@ class OkoljeProcesaMedTekom(unittest.TestCase):
 
     def test_ponovni_zagon_controla_ne_spremeni_okolja(self):
         import safeer_control
-        lazna = mock.MagicMock()
         prej = dict(os.environ)
-        with mock.patch.object(safeer_control, "VGRAJEN", False), \
-                mock.patch.object(safeer_control.os, "execve") as execve, \
-                mock.patch.object(safeer_control.os, "execv") as execv:
-            safeer_control.SafeerControl._znova_zazeni(lazna)
+        with mock.patch.object(safeer_control.nova_razlicica, "shrani_stanje"):
+            safeer_control.SafeerControl._znova_v_novo(mock.MagicMock(_ponovni_zagon=False))
         self.assertEqual(dict(os.environ), prej)
-        execv.assert_not_called()
-        program, argv, okolje = execve.call_args[0]
-        self.assertEqual(okolje.get("SAFEER_CONTROL_ODPRI"), "1")
-        self.assertIn("--ozadje", argv)
 
 
 class SpremenljivkeQt(unittest.TestCase):

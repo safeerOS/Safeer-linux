@@ -24,7 +24,10 @@ const vir0 = fs.readFileSync(process.argv[1], 'utf8').replace(/\r\n/g, '\n');
 const koraki = JSON.parse(process.argv[2]);
 const LOVILEC = '} catch (e) {\n      // Stran nikoli ne sme pasti zaradi odziva.\n    }';
 if (vir0.split(LOVILEC).length !== 2) { console.log(JSON.stringify({ogrodje: 'lovilca odzivov ni ali ni en sam'})); process.exit(0); }
-const vir = vir0.replace(LOVILEC, '} catch (e) { window.__napake.push(String((e && e.stack) || e)); }');
+// Koraki z __ upravljajo stran kot uporabnik: odprta plosca naprave in klik na gumb; most belezi klice.
+const SIDRO = '  function shraniIme() {\n';
+if (vir0.split(SIDRO).length !== 2) { console.log(JSON.stringify({ogrodje: 'funkcije shraniIme ni ali ni ena sama'})); process.exit(0); }
+const vir = vir0.replace(SIDRO, '  window.__tv = function () { stanje.televizor = true; }; window.__stanje = function (s) { for (var k in s) stanje[k] = s[k]; }; window.__odpri = odpriDeljenje; window.__ime = prijaznoIme; window.__vzdevek = typeof vzdevek === "function" ? vzdevek : function (id) { return vzdevki[id]; }; window.__gumb = { gumbPreimenuj: odpriPreimenovanje, gumbShraniIme: shraniIme, poljeZaKodo: function () { zacniKodo(); } };\n' + SIDRO).replace(LOVILEC, '} catch (e) { window.__napake.push(String((e && e.stack) || e)); }');
 
 function karkoli() {
   const f = function () { return karkoli(); };
@@ -39,6 +42,7 @@ function karkoli() {
     set() { return true; }
   });
 }
+let fokus = '';
 function element(id) {
   const stor = { id: id, textContent: '', hidden: false, value: '', innerHTML: '', className: '', title: '', disabled: false,
                  checked: false, children: [], childNodes: [], options: [], style: {}, dataset: {}, parentNode: null,
@@ -47,7 +51,7 @@ function element(id) {
                  getAttribute() { return null; }, appendChild(o) { stor.children.push(o); return o; },
                  removeChild(o) { return o; }, insertBefore(o) { stor.children.push(o); return o; },
                  querySelector() { return null; }, querySelectorAll() { return []; },
-                 focus() {}, blur() {}, click() {}, scrollIntoView() {}, contains() { return false; },
+                 focus() { fokus = id; }, blur() {}, click() {}, scrollIntoView() {}, contains() { return false; },
                  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }; } };
   return new Proxy(stor, {
     get(t, k) { if (k in t) return t[k]; if (typeof k === 'symbol') return undefined; return karkoli(); },
@@ -66,12 +70,24 @@ const document = {
 const okno = {
   document: document, navigator: { language: 'sl' }, location: { hash: '', search: '', href: '' },
   localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-  setTimeout() { return 0; }, clearTimeout() {}, setInterval() { return 0; }, clearInterval() {},
+  setTimeout(f) { if (okno.__takoj) f(); return 0; }, clearTimeout() {}, setInterval() { return 0; }, clearInterval() {},
   requestAnimationFrame() { return 0; }, addEventListener() {}, removeEventListener() {},
   matchMedia() { return { matches: false, addEventListener() {}, addListener() {} }; },
   console: { log() {}, warn() {}, error() {} }, __napake: []
 };
 okno.window = okno;
+const klici = [];
+let shranjeniVzdevki = {};
+if (koraki.length && koraki[0][0] === '__most') {
+  const brezPreimenovanja = koraki[0][2];
+  shranjeniVzdevki = koraki.shift()[1];
+  okno.SafeerLink = new Proxy({
+    vzdevki() { return JSON.stringify(shranjeniVzdevki); },
+    shraniVzdevek(id, ime) { if (ime) shranjeniVzdevki[id] = ime; else delete shranjeniVzdevki[id]; },
+    preimenujNapravo(id, ime) { klici.push([id, ime]); }, posljiBesedilo() {},
+    seznani() { klici.push(['nova koda']); }, poisciHub() { klici.push(['nova koda']); }
+  }, { get(t, k) { return brezPreimenovanja && k === 'preimenujNapravo' ? undefined : t[k]; } });
+}
 vm.createContext(okno);
 vm.runInContext(vir, okno);
 function zberi(e) {
@@ -80,17 +96,25 @@ function zberi(e) {
   const otroci = Array.isArray(e.children) ? e.children.map(zberi).join('|') : '';
   return svoje + (otroci ? '[' + otroci + ']' : '');
 }
-const BERI = ['opombaDeljenje', 'opombaNaprave', 'panelZaslonTece', 'zaslonTeceBesedilo', 'deljenjeBesedilo', 'preimenujBlok',
-              'dovoljenjaNaprav', 'opombaDovoljenja', 'seznamMape'];
+const BERI = ['vnosImena', 'gumbPreimenuj', 'seznamGlobalLink', 'opombaDeljenje', 'opombaNaprave', 'panelZaslonTece', 'zaslonTeceBesedilo', 'deljenjeBesedilo', 'preimenujBlok',
+              'dovoljenjaNaprav', 'opombaDovoljenja', 'seznamMape', 'opombaPrijavaKoda'];
 const slike = [];
 for (const korak of koraki) {
   if (korak[0] === '__nastavi') el(korak[1])[korak[2]] = korak[3];
+  else if (korak[0] === '__odpriTv') { okno.__tv(); okno.__takoj = true; okno.__odpri(korak[1], true); okno.__takoj = false; }
+  else if (korak[0] === '__stanje') okno.__stanje(korak[1]);
+  else if (korak[0] === '__odpri') okno.__odpri(korak[1], true);
+  else if (korak[0] === '__vzdevek') { /* spodaj: slika.imena */ }
+  else if (korak[0] === '__klik') okno.__gumb[korak[1]]();
   else okno.safeerLinkOdziv(korak[0], korak[1]);
   const slika = {};
   for (const id of BERI) {
     slika[id] = { besedilo: String(el(id).textContent), skrit: !!el(id).hidden, vrednost: String(el(id).value),
                   otrok: el(id).children.length, vsebina: zberi(el(id)) };
   }
+  slika.fokus = fokus; slika.klici = klici.slice(); slika.vzdevki = Object.assign({}, shranjeniVzdevki);
+  slika.imena = korak[0] === 'naprave' ? korak[1].map(okno.__ime) :
+    korak[0] === '__vzdevek' ? [okno.__vzdevek(korak[1], korak[2])] : [];
   slike.push(slika);
 }
 console.log(JSON.stringify({ napake: okno.__napake, slike: slike }));
@@ -145,6 +169,35 @@ class DogodkiNaStrani(unittest.TestCase):
         self.assertEqual(len(set(besedila)), 3, "vsaka napaka ima svoj napis: %r" % besedila)
         self.assertIn("Na disku ni prostora.", besedila[2])
         self.assertFalse(any("Pošiljam" in b or "Poslano" in b for b in besedila), besedila)
+
+    def test_prijava_po_manjkajocem_poroku_sama_zahteva_novo_kodo(self):
+        """Kodo z zaslona racunalnika dobi naprava v novem poskusu: ta se zacne sam, razlaga ostane na zaslonu."""
+        s = _stran([["__most", {}], ["__stanje", {"znan": True, "control": True}], ["kodaNiSprejeta", {"razlog": "id_zaseden"}], ["kodaNiSprejeta", {"razlog": "rabi_poroka"}],
+                    ["nacin", {"nacin": "koda_na_gostitelju"}], ["kodaNiSprejeta", {"razlog": "napacna_koda"}],
+                    ["nacin", {"nacin": "koda_na_gostitelju"}]])
+        s = s[1:]                                     # brez koraka __stanje
+        prej, po = s[0]["klici"], s[1]["klici"]
+        self.assertEqual(po[len(prej):], [["nova koda"]])
+        besedila = [k["opombaPrijavaKoda"]["besedilo"] for k in s]
+        self.assertIn("polnim dostopom", besedila[1])
+        self.assertEqual(besedila[2], besedila[1])
+        self.assertNotIn("polnim dostopom", besedila[3] + besedila[4])
+
+    def test_po_neuspeli_prijavi_polje_zahteva_novo_kodo(self):
+        for koda in ("seznanitev_zaprta", "seznanitev_ni_stekla", "hub_star", "id_zaseden"):
+            with self.subTest(koda=koda):
+                s = _stran([["__most", {}], ["__stanje", {"znan": True, "control": True}], ["__klik", "poljeZaKodo"],
+                            ["napaka", {"koda": koda}], ["__klik", "poljeZaKodo"]])
+                self.assertEqual(s[-1]["klici"], [["nova koda"], ["nova koda"]])
+
+    def test_po_napaki_nove_prijave_stara_razlaga_ne_ostane(self):
+        """Samodejna nova prijava spodleti: naslednja koda ima svoje navodilo, klik na polje pa jo lahko zacne."""
+        s = _stran([["__most", {}], ["__stanje", {"znan": True, "control": True}], ["kodaNiSprejeta", {"razlog": "rabi_poroka"}],
+                    ["napaka", {"koda": "seznanitev_zaprta"}], ["nacin", {"nacin": "koda_na_gostitelju"}],
+                    ["__klik", "poljeZaKodo"], ["kodaNiSprejeta", {"razlog": "rabi_poroka"}]])
+        self.assertNotIn("polnim dostopom", s[3]["opombaPrijavaKoda"]["besedilo"])
+        self.assertEqual(s[4]["klici"], s[3]["klici"], "koda ze caka: klik na polje je ne zamenja z novo")
+        self.assertEqual(s[5]["klici"][len(s[4]["klici"]):], [["nova koda"]])
 
     def test_besedilo_poslano_izprazni_vnos(self):
         s = _stran([["naprave", NAPRAVE],
@@ -224,6 +277,109 @@ class DogodkiNaStrani(unittest.TestCase):
                     ["napaka", {"koda": "preimenovanje_ni_uspelo", "sporocilo": "Naprava ni v krogu zaupanja."}]])
         self.assertEqual(s[1]["opombaDeljenje"]["besedilo"], "Imena ni bilo mogoče shraniti.")
         self.assertEqual(s[1]["opombaNaprave"]["besedilo"], "Imena ni bilo mogoče shraniti.")
+
+    def test_ime_druge_naprave_velja_za_vse(self):
+        """Lastnik, 26. 12. 2026: Toshiba je bila preimenovana samo na prenosniku, okno pa je napisalo »Ime je shranjeno«."""
+        tv = dict(NAPRAVE[1], id="n-tv-os")
+        s = _stran([["__most", {"n-tv": "Staro", "n-tel": "Moj"}], ["naprave", NAPRAVE], ["__odpri", tv],
+                    ["__klik", "gumbPreimenuj"], ["__nastavi", "vnosImena", "value", " Dnevna soba "],
+                    ["__klik", "gumbShraniIme"],
+                    ["preimenovano", {"id": "n-tv-os", "ime": "Dnevna soba"}]])
+        self.assertEqual(s[4]["klici"], [["n-tv-os", "Dnevna soba"]])
+        self.assertEqual(s[4]["opombaDeljenje"]["besedilo"], "Pošiljam …", "shranjeno sele, ko sredisce potrdi")
+        self.assertFalse(s[4]["preimenujBlok"]["skrit"])
+        self.assertEqual(s[5]["opombaDeljenje"]["besedilo"], "Ime je shranjeno.")
+        self.assertTrue(s[5]["preimenujBlok"]["skrit"])
+        self.assertNotIn("n-tv", s[5]["vzdevki"], "krajevno ime bi zakrilo novo")
+        self.assertEqual(s[5]["vzdevki"]["n-tel"], "Moj")
+
+    def test_staro_krajevno_ime_ne_zakrije_novejsega(self):
+        def naprave(ime):
+            return ["naprave", [dict(NAPRAVE[0], ime=ime)]]
+        s = _stran([["__most", {"n-tel": "Moj"}], naprave("Telefon"), naprave("Telefon"), naprave("Mamin")])
+        self.assertEqual([k["imena"] for k in s], [["Moj"], ["Moj"], ["Mamin"]])
+        self.assertEqual(s[2]["vzdevki"]["n-tel"], "Moj", "skrito, ne izbrisano: seznam drugega sredisca ima lahko staro ime")
+        s = _stran([["__most", {"n-tel": "Telefon"}], naprave("Telefon")])
+        self.assertEqual(s[0]["vzdevki"], {}, "enako ime ni vec krajevno")
+
+    def test_neuspelo_preimenovanje_pove_razlog_in_pusti_polje(self):
+        s = _stran([["__nastavi", "preimenujBlok", "hidden", False]] + [
+            ["napaka", {"koda": "preimenovanje_ni_uspelo", "razlog": r, "sporocilo": "x"}]
+            for r in ("sredisce_ne_zna", "naprava_ni_v_krogu", "hub_ni_znan", "", "tuja_naprava", "naprava_ni_povezana",
+                      "ime_ni_shranjeno", "neznano")])
+        besedila = [k["opombaDeljenje"]["besedilo"] for k in s[1:]]
+        self.assertTrue(all(b.startswith("Imena ni bilo mogoče shraniti.") for b in besedila), besedila)
+        self.assertEqual(len(set(besedila)), 8, besedila)
+        self.assertEqual(besedila[6], "Imena ni bilo mogoče shraniti. Poskusi znova.")
+        self.assertEqual(besedila[7], "Imena ni bilo mogoče shraniti.")
+        self.assertFalse(s[-1]["preimenujBlok"]["skrit"], "vpisano ime ostane za nov poskus")
+
+    def _shranjeno_nato(self, *koraki):
+        tel, tv = NAPRAVE
+        return _stran([["__most", {}], ["naprave", NAPRAVE], ["__odpri", tel], ["__klik", "gumbPreimenuj"],
+                       ["__nastavi", "vnosImena", "value", "Moj telefon"], ["__klik", "gumbShraniIme"], *koraki])[-1]
+
+    def test_pozen_odgovor_ne_poseze_v_drugo_napravo(self):
+        """Odgovor za telefon pride, ko uporabnik ze pise ime televizorja: njegovo polje in sporocilo ostaneta."""
+        druga = [["__odpri", NAPRAVE[1]], ["__klik", "gumbPreimenuj"], ["__nastavi", "vnosImena", "value", "Dnevna"]]
+        for odgovor in (["preimenovano", {"id": "n-tel", "ime": "Moj telefon"}],
+                        ["napaka", {"koda": "preimenovanje_ni_uspelo", "razlog": "", "id": "n-tel", "sporocilo": "x"}]):
+            s = self._shranjeno_nato(*druga, odgovor)
+            self.assertEqual((s["preimenujBlok"]["skrit"], s["vnosImena"]["vrednost"], s["opombaDeljenje"]["besedilo"]),
+                             (False, "Dnevna", ""), odgovor[0])
+
+    def test_dve_shranjevanji_zapored(self):
+        """Odgovor za prvo ime ne razglasi za shranjeno drugega, ki se caka; drugo gre na pot sele po prvem."""
+        drugo = [["__nastavi", "vnosImena", "value", "Moj telefon 2"], ["__klik", "gumbShraniIme"]]
+        for prvi in (["preimenovano", {"id": "n-tel", "ime": "Moj telefon"}],
+                     ["napaka", {"koda": "preimenovanje_ni_uspelo", "razlog": "", "id": "n-tel"}]):
+            s = self._shranjeno_nato(*drugo)
+            self.assertEqual(s["klici"], [["n-tel", "Moj telefon"]])
+            s = self._shranjeno_nato(*drugo, prvi)
+            self.assertEqual(s["klici"], [["n-tel", "Moj telefon"], ["n-tel", "Moj telefon 2"]])
+            self.assertEqual((s["preimenujBlok"]["skrit"], s["opombaDeljenje"]["besedilo"]), (False, "Pošiljam …"), prvi[0])
+            s = self._shranjeno_nato(*drugo, prvi, ["preimenovano", {"id": "n-tel", "ime": "Moj telefon 2"}])
+            self.assertEqual((s["preimenujBlok"]["skrit"], s["opombaDeljenje"]["besedilo"]), (True, "Ime je shranjeno."))
+
+    def test_nadaljnje_pisanje_iste_naprave_ostane(self):
+        ok = ["preimenovano", {"id": "n-tel", "ime": "Moj telefon"}]
+        self.assertTrue(self._shranjeno_nato(ok)["preimenujBlok"]["skrit"])
+        s = self._shranjeno_nato(["__nastavi", "vnosImena", "value", "Moj telefon 2"], ok)
+        self.assertEqual((s["preimenujBlok"]["skrit"], s["vnosImena"]["vrednost"]), (False, "Moj telefon 2"))
+        s = self._shranjeno_nato(["napaka", {"koda": "preimenovanje_ni_uspelo", "razlog": "", "id": "n-tel"}])
+        self.assertEqual((s["preimenujBlok"]["skrit"], s["vnosImena"]["vrednost"]), (False, "Moj telefon"))
+        self.assertTrue(s["opombaDeljenje"]["besedilo"].startswith("Imena ni bilo"))
+
+    def test_polje_ne_ponudi_krajevnega_ali_nadomestnega_imena(self):
+        """En klik na »Shrani ime« ne sme vsem objaviti zasebnega vzdevka ali besede »Televizor«."""
+        s = _stran([["__most", {"n-tel": "Zasebno"}], ["__odpri", NAPRAVE[0]], ["__klik", "gumbPreimenuj"],
+                    ["__odpri", dict(NAPRAVE[1], ime="n-0123456789abcdef")], ["__klik", "gumbPreimenuj"]])
+        self.assertEqual((s[1]["vnosImena"]["vrednost"], s[3]["vnosImena"]["vrednost"]), ("Telefon", ""))
+
+    def test_krajevno_ime_tehnicni_id_in_global_link(self):
+        def naprave(ime):
+            return ["naprave", [dict(NAPRAVE[0], ime=ime)]]
+        s = _stran([["__most", {"n-tel": "Moj"}], naprave("n-0123456789abcdef"), naprave("Telefon")])
+        self.assertEqual(s[1]["imena"], ["Moj"], "zacasni tehnicni id ni novo ime")
+        s = _stran([["__most", {"n-tel": "Moj", "ime:n-tel": "Telefon"}], ["__vzdevek", "n-tel", "Telefon"],
+                    ["__vzdevek", "n-tel", "Mamin"]])
+        self.assertEqual([k["imena"] for k in s], [["Moj"], ["Mamin"]], "seznam Global Link in sredisca")
+        self.assertEqual(s[1]["vzdevki"]["n-tel"], "Moj")
+        self.assertEqual(_vir_strani().count(" uskladiVzdevke("), 2, "izhodisce zapise samo glavni seznam naprav")
+
+    def test_enter_shrani_in_brez_mostu_ni_gumba(self):
+        self.assertRegex(_vir_strani(), r'vnosImena\.addEventListener\("keydown", function \(e\) \{ if \(e\.key === "Enter"\) \{[^}]*shraniIme\(\)')
+        s = _stran([["__most", {}, True], ["__odpri", NAPRAVE[0]]])
+        self.assertTrue(s[0]["gumbPreimenuj"]["skrit"], "gumb, ki ne bi naredil nicesar")
+
+    def test_televizor_dobi_fokus_na_vidnem_gumbu(self):
+        for brez, gumb in ((False, "gumbPreimenuj"), (True, "gumbDeljenjeZapri")):
+            s = _stran([["__most", {}, brez], ["__odpriTv", NAPRAVE[0]]])
+            self.assertEqual(s[0]["fokus"], gumb)
+
+    def test_gumb_za_shranjevanje_je_poudarjen(self):
+        with open(os.path.join(KOREN, "assets", "link", "index.html"), encoding="utf-8") as f:
+            self.assertIn('<button class="glavni" id="gumbShraniIme"', f.read())
 
     def test_neuspelo_preimenovanje_ni_tezava_povezave(self):
         vir = _vir_strani()

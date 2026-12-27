@@ -871,6 +871,27 @@ def je_ta_naprava(device_id: str) -> bool:
         return False
 
 
+_napaka_poroka = [-60.0]     # kdaj je bila napaka nazadnje v dnevniku (monotonic)
+
+
+def je_porok(device_id: str) -> bool:
+    """Ali sme naprava v imenu tega racunalnika porociti novo (sredisce vnos podpise): ta racunalnik sam ali veljaven clan
+    kroga z ZAPISANIM polnim dostopom tukaj. Poroceni (_poroceno) in samo podpisani clani ne: pravica se ne prenasa naprej."""
+    try:
+        if je_ta_naprava(device_id):
+            return True
+        if not device_id or _krog().clan_za_id(device_id) is None:
+            return False
+        j = jedro(device_id)
+        return bool(j) and set(VSE_ZMOZNOSTI) <= set(_nalozen().get(j) or ())
+    except Exception as e:  # noqa: BLE001 - dvom ni »da«
+        # Sredisce vprasa za vsako povezano napravo posebej: ena vrstica na minuto je dovolj.
+        if time.monotonic() - _napaka_poroka[0] >= 60:
+            _napaka_poroka[0] = time.monotonic()
+            print("[SafeerDostop] pravice za dodajanje naprav ni bilo mogoce preveriti: %s" % type(e).__name__, flush=True)
+        return False
+
+
 def poroceno(jedro_naprave: str, porocevalec: Optional[str], podpisan: bool, umaknjena: bool,
              polna_jedra: Iterable[str]) -> bool:
     """»Porocitev« polnega dostopa (isto kot DostopPravila.poroceno na TV; lastnik 21. 11. 2026): naprava, ki jo je v ozji krog

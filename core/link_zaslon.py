@@ -3068,7 +3068,7 @@ class Zaslon:
                 kodek_seje, raven_ime = kodek_poti, raven_poti
             # Profil po IZMERJENIH razmerah (pot, vmesnik in hitrost tega racunalnika, omrezje gledalca, zamik TCP):
             # na zicnem LAN izvorna locljivost in brezizgubno/4:4:4, ce gledalec to zna (core/link_zaslon_profil.py).
-            profil = self._profil_seje(odjemalec, prek)
+            profil = self._profil_seje(odjemalec, prek, ukaz)
             barve = "420"
             profil_spremenil = False
             po_profilu = getattr(self, "_po_profilu", None)
@@ -3786,7 +3786,7 @@ class Zaslon:
         return {"vrsta": "tocka", "x": min(iw - 1, int(min(max(x, 0), kx) * iw / sw)),
                 "y": min(iv - 1, int(min(max(y, 0), ky) * iv / sv))}
 
-    def _profil_seje(self, odjemalec, prek: bool) -> dict:
+    def _profil_seje(self, odjemalec, prek: bool, ukaz=()) -> dict:
         """Izmerjene razmere ob povezavi -> profil (link_zaslon_profil.izberi). Napaka meritve = previdnejsi profil."""
         rtt = None
         try:
@@ -3804,7 +3804,10 @@ class Zaslon:
         hevc444 = (link_zaslon_profil.HEVC444 in self._zmoznosti and self._kodek == "hevc"
                    and hevc444_mozen(self.ffmpeg, vaapi_naprava(self.ffmpeg)))
         profil = link_zaslon_profil.izberi(prek, self._omrezje, lokalno, rtt, self._zmoznosti, hevc444=hevc444,
-                                           telefon=self._telefon)
+                                           telefon=self._telefon,
+                                           graficna=vrsta_kodirnika(kodirnik_ukaza(ukaz)) != "x264")
+        if getattr(self, "_po_profilu", None) is None:
+            profil["kodek"] = ""             # ukaz po profilu ne bo zamenjan (portal Wayland)
         print("[zaslon] profil: %s" % json.dumps(profil, ensure_ascii=False), flush=True)
         return profil
 

@@ -115,8 +115,8 @@ class OdpriControlPrevzeto(unittest.TestCase):
         se vseeno odpre (zastavica prevzeta), peskovnika Control ne preverja drugic."""
         koda = (
             "import os, sys; sys.path.insert(0, %r)\n"
-            "from core import okolje_procesa, en_proces, peskovnik_userns\n"
-            "okolje_procesa.pred_nitmi(); en_proces.vgradi_control()\n"
+            "from core import okolje_procesa, en_proces, peskovnik_userns, video_dekoderji\n"
+            "okolje_procesa.pred_nitmi(); video_dekoderji.programsko(); en_proces.vgradi_control()\n"
             "klici = []\n"
             "peskovnik_userns.pripravi = lambda *a, **k: klici.append(1) or {}\n"
             "import gi; gi.require_version('Gtk', '4.0'); from gi.repository import Gtk\n"
@@ -124,6 +124,7 @@ class OdpriControlPrevzeto(unittest.TestCase):
             "import safeer_control\n"
             "print(set(os.environ) == kljuci, safeer_control._ODPRI_OB_ZAGONU, len(klici))\n" % str(KOREN))
         okolje = dict(os.environ, SAFEER_CONTROL_ODPRI="1")
+        okolje.pop("GST_PLUGIN_FEATURE_RANK", None)     # nastavi ga ze uvoz safeer_os v drugem preizkusu
         izid = subprocess.run([sys.executable, "-c", koda], capture_output=True, text=True, timeout=120, env=okolje)
         self.assertEqual(izid.stdout.strip().splitlines()[-1:], ["True True 0"], izid.stderr[-800:])
 

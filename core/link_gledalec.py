@@ -13,6 +13,7 @@ import socket
 import ssl
 import struct
 import threading
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable, Iterator, Optional, Tuple
 
@@ -362,6 +363,36 @@ class Obnova:
         return ZAMIKI_OBNOVE_S[self.poskusov - 1]
 
 
+class Zaostanek:
+    """Starost najstarejse slike, ki se caka dekoder. Vrsta pred njim (appsrc) nima meje: naprava, ki dekodiranja ne
+    dohaja, bi kazala vse starejso sliko, omrezje pa tega ne pokaze, ker so podatki ze prevzeti."""
+
+    #: Slika je prestara, ko caka toliko casa; ukrepamo, ko to traja in se vrsta ne krajsa (po premoru omrezja pridejo
+    #: slike naenkrat in jih dekoder dohiti sam).
+    NAJVEC_S, TRAJA_S = 0.5, 1.5
+
+    def __init__(self) -> None:
+        self._vstavljeno = 0
+        self._cakajo: deque = deque()     # (cas, koliko bajtov je bilo vstavljenih s to sliko vred)
+        self._od: Optional[float] = None
+        self._ob_zacetku = 0
+
+    def vstavljeno(self, bajtov: int, v_vrsti: int, zdaj: float) -> bool:
+        """Po vsaki vstavljeni sliki; `v_vrsti` = bajti, ki jih dekoder se ni vzel. True: trajno ne dohaja."""
+        self._vstavljeno += bajtov
+        self._cakajo.append((zdaj, self._vstavljeno))
+        while self._cakajo and self._cakajo[0][1] <= self._vstavljeno - v_vrsti:
+            self._cakajo.popleft()
+        if not self._cakajo or zdaj - self._cakajo[0][0] < self.NAJVEC_S:
+            self._od = None
+            return False
+        if self._od is not None and zdaj - self._od < self.TRAJA_S:
+            return False
+        ne_dohaja = self._od is not None and v_vrsti > 0.95 * self._ob_zacetku
+        self._od, self._ob_zacetku = zdaj, v_vrsti
+        return ne_dohaja
+
+
 @dataclass
 class Glava:
     sirina: int
@@ -565,5 +596,5 @@ class Gledalec:
 
 
 __all__ = ["Gledalec", "Glava", "NapakaGledalca", "RazclenjevalnikOkvirjev", "razcleni_odgovor",
-           "izberi_ponor", "niz_cevovoda", "niz_zvoka", "bliznjicna_tipka", "Obnova", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
+           "izberi_ponor", "niz_cevovoda", "niz_zvoka", "bliznjicna_tipka", "Obnova", "Zaostanek", "preslikaj_tocko", "preslikaj_tipko", "normalen_odtis",
            "OKVIR_SLIKA", "OKVIR_ZVOK", "OKVIR_OBVESTILO"]

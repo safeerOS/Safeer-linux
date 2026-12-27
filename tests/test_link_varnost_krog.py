@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from core import link_kripto, link_krog
+from core import link_dostop, link_kripto, link_krog
 
 
 def _kljuc(mapa, ime):
@@ -38,7 +38,12 @@ class KrogOdSredisca(unittest.TestCase):
         # Krog: hub (sam sebe) in TV, ki jo je dodal hub; TV je nato umaknjena.
         self.k.zdruzi({"clani": {"hub": _vnos(self.hub_pot, "hub", self.hub, 100.0, "hub"),
                                  "tv": _vnos(self.hub_pot, "tv", self.tv, 101.0, "hub")}})
-        self.k.zdruzi({"umiki": {"tv": {"umaknjeno": 102.0, "umaknil": "hub"}}})
+        # Sredisce ima tu poln dostop; brez njega druge naprave ne odstrani in ne vrne (test_link_podpis_sredisca).
+        podpis = base64.b64encode(link_kripto.podpisi(self.hub_pot, link_krog.podatki_umika("tv", 102.0, "hub"))).decode("ascii")
+        porok = mock.patch.object(link_dostop, "je_porok", side_effect=lambda i: i == "hub")
+        porok.start()
+        self.addCleanup(porok.stop)
+        self.k.zdruzi({"umiki": {"tv": {"umaknjeno": 102.0, "umaknil": "hub", "podpis": podpis}}})
         self.assertFalse(self.k.je_clan("tv"))
 
     def tearDown(self):

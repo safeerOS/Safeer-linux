@@ -102,8 +102,7 @@ class Koda(unittest.TestCase):
     def test_safeer_control(self):
         s = self._beri("safeer_control.py")
         self.assertIn('en_proces.os_app().activate_action("ponudba"', s)
-        telo = s.split("def _znova_zazeni", 1)[1].split("\n    def ", 1)[0]
-        self.assertLess(telo.index("if VGRAJEN"), telo.index("os.execv"))   # nikoli exec procesa Safeer OS
+        self.assertNotIn("os.exec", s)     # nikoli exec procesa Safeer OS: zagon nove kode samo iz main() (nova_razlicica.znova)
 
 
 if __name__ == "__main__":

@@ -163,6 +163,53 @@ class TestDelovnaStran(unittest.TestCase):
         self.assertNotIn("Enter = splet", js + html)
 
     @unittest.skipUnless(shutil.which("node"), "node ni namescen")
+    def test_neodziven_disk_ni_izginula_mapa(self):
+        """Viseci disk: »Mapa se ne odziva.« s ponovnim poskusom, ne »Mape ni vec.«"""
+        with open(os.path.join(KOREN, "assets", "os", "delovna.js"), encoding="utf-8") as f:
+            js = f.read()
+        def funkcija(ime):
+            zacetek = js.index("  function " + ime + "(")
+            return js[zacetek:js.index("\n  }\n", zacetek) + 5]
+        koda = """
+const assert = require("assert");
+let D = { zahteva: 0 }, odgovor, izid, klicev = 0, prazenOpis = "", pocisceno = 0;
+const t = k => k, $ = () => ({}), nic = () => {}, most = true, VL = { poti: [] };
+const pogledVira = () => "x";
+const pocistiIzbiro = () => { pocisceno++; }, oznaciVir = nic, spremljajVir = nic, datSporocilo = nic, drobtineLokalno = nic, izrisiDatoteke = nic, odtisVnosov = v => v.join(), document = {};
+const klic = () => { klicev++; return Promise.resolve(odgovor); };
+const nastaviVnose = (v, opis, napaka, znova) => { izid = [opis, !!napaka, typeof znova]; D.napaka = !!napaka; prazenOpis = opis; };
+""" + "".join(map(funkcija, ("mapaNeOdziva", "osveziVirTiho", "odpriVir"))) + """
+(async () => {
+  for (const [napaka, pricakovano] of [["ne_odziva", ["mapaNeOdziva", true, "function"]], ["ni_mape", ["niMape", true, "undefined"]],
+                                       ["ni_dovoljenja", ["niDovoljenja", true, "undefined"]], ["", ["praznaMapa", false, "undefined"]]]) {
+    odgovor = { napaka, elementi: [], pot: "/m" };
+    odpriVir({ vrsta: "lokalno", pot: "/m" });
+    await new Promise(r => setTimeout(r, 5));
+    assert.deepStrictEqual(izid, pricakovano);
+  }
+  // Tiha osvezitev na visecem disku: sporocilo takoj, brez se enega cakanja; ze prikazano (z gumbom) ostane pri miru.
+  odgovor = { napaka: "ne_odziva", elementi: [] }; klicev = 0; izid = null; pocisceno = 0;
+  osveziVirTiho(); await new Promise(r => setTimeout(r, 5));
+  assert.deepStrictEqual([klicev, izid], [1, ["mapaNeOdziva", true, "function"]]);
+  izid = null;
+  osveziVirTiho(); await new Promise(r => setTimeout(r, 5));
+  assert.deepStrictEqual([klicev, izid, pocisceno], [2, null, 1]);
+  // Prej »Mape ni vec«, zdaj viseci disk: sporocilo se zamenja in dobi gumb.
+  nastaviVnose([], "niMape", true);
+  osveziVirTiho(); await new Promise(r => setTimeout(r, 5));
+  assert.deepStrictEqual(izid, ["mapaNeOdziva", true, "function"]);
+  // Disk okreva s prazno mapo: opis je spet »Mapa je prazna«; ce nato spet obvisi, se sporocilo vrne.
+  odgovor = { napaka: "", elementi: [] };
+  osveziVirTiho(); await new Promise(r => setTimeout(r, 5));
+  assert.deepStrictEqual([D.napaka, prazenOpis], [false, "praznaMapa"]);
+  odgovor = { napaka: "ne_odziva", elementi: [] }; izid = null;
+  osveziVirTiho(); await new Promise(r => setTimeout(r, 5));
+  assert.deepStrictEqual(izid, ["mapaNeOdziva", true, "function"]);
+})().catch(e => { console.error(e.message); process.exit(1); });
+"""
+        subprocess.run(["node", "-e", koda], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "node ni namescen")
     def test_izbira_vec_datotek(self):
         """Datoteke: klik izbere eno, Ctrl+klik doda ali odvzame, Shift+klik izbere obseg od zadnje izbrane, Ctrl+A vse;
         dejanje na izbrani vrstici velja za vse izbrane, na neizbrani samo zanjo. Logiko pozenemo v node."""

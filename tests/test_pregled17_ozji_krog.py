@@ -80,9 +80,21 @@ class M2Vrnitev(_Krog):
         self.assertEqual(link_dostop.zmoznosti(self.jedro), set(), "vrnitev ne vrne starega")
         self.assertTrue(link_dostop.nastavi_ozji_krog(self.jedro, "pv"))       # nova privolitev po vrnitvi
         # Naprava, ki vrnitve se ni videla, poslje star zapis umika - vsaka taka zdruzitev je prej vzela vse.
-        self.k.zdruzi({"umiki": {self.jedro: {"umaknjeno": ob, "umaknil": "n-0000000000000001"}}})
+        self.k.zdruzi({"umiki": {self.jedro: {"umaknjeno": ob, "umaknil": "n-0000000000000001"}}}, lokalno=True)
         self.assertNotIn(self.jedro, self.k.umiki)
         self.assertEqual(link_dostop.zmoznosti(self.jedro), set("dpvz"))
+        # Isto po omrezju, s podpisom naprave s polnim dostopom (brez nje bi ga ustavilo ze pravilo umika).
+        ob = round(ob, 3)
+        umik = {"umaknjeno": ob, "umaknil": o.id, "podpis": o.podpisi(link_krog.podatki_umika(self.jedro, ob, o.id))}
+        with mock.patch.object(link_dostop, "je_porok", return_value=True):
+            for sosed in (True, False):
+                self.k.zdruzi({"umiki": {self.jedro: umik}}, preveri_podpise=sosed)
+                self.assertNotIn(self.jedro, self.k.umiki)
+                self.assertEqual(link_dostop.zmoznosti(self.jedro), set("dpvz"))
+            ob += 2                             # isti podpisnik, umik po vrnitvi: velja (prej ga torej ni ustavil podpis)
+            umik = {"umaknjeno": ob, "umaknil": o.id, "podpis": o.podpisi(link_krog.podatki_umika(self.jedro, ob, o.id))}
+            self.k.zdruzi({"umiki": {self.jedro: umik}}, preveri_podpise=True)
+            self.assertFalse(self.k.je_clan(self.jedro))
 
     def test_zastarel_umik_po_vrnitvi_prek_seznanitve(self):
         """Prava pot: sredisce (ta naprava, clan kroga) napravo znova vpise z dodaj in vnos samo podpise."""
@@ -96,7 +108,7 @@ class M2Vrnitev(_Krog):
             self.assertTrue(self.k.dodaj(self.jedro, self.kljuc, "Telefon", "android", jaz, dodano=ob + 1))
             self.assertTrue(self.k._potrjen(self.k.clani[self.jedro]))
             self.assertTrue(link_dostop.nastavi_ozji_krog(self.jedro, "pv"))
-            self.k.zdruzi({"umiki": {self.jedro: {"umaknjeno": ob, "umaknil": jaz}}})
+            self.k.zdruzi({"umiki": {self.jedro: {"umaknjeno": ob, "umaknil": jaz}}}, lokalno=True)
             self.assertNotIn(self.jedro, self.k.umiki)
             self.assertTrue(self.k.je_clan(self.jedro))
             self.assertEqual(link_dostop.zmoznosti(self.jedro), set("dpvz"))   # kot M2 zgoraj

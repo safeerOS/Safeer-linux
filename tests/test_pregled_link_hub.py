@@ -178,7 +178,7 @@ class UmikVeljaTakoj(_SKrogom):
         p = LaznaPovezava()
         p.podatki.update({"id": TAB, "izdano": time.time() - 5.0, "stars": ""})
         self.assertEqual(json.loads(self.hub.obdelaj(p, _prijava(TAB)))["status"], "accepted")
-        seja = self.hub._nova_seja(TAB)
+        seja = self.hub._nova_seja(TAB, self.hub._kljuc_naprave(TAB))
         self._umakni()
         self.hub._po_spremembi_kroga()          # kot ob mesh.trust ali pospravi_krog
         self.assertEqual((p.zaprta_z or (None,))[0], 1008, "povezava umaknjene naprave se zapre")
@@ -336,7 +336,7 @@ class SeznanitevNePrevzameId(_SKrogom):
         self.assertEqual(self.hub.spake_korak2(pair_id, tab + "-x", odjemalec.zakljuci(pa)[1]), (None, "id_zaseden"))
 
     def test_qr_ne_da_identitete_clana(self):
-        qr_id, skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         self.assertEqual(self.hub.pridruzi(qr_id, skrivnost, self.pc + "-x", "Nova"), (None, "id_zaseden"))
         self.assertEqual(self.hub.zacni_qr(self.pc + "-x", "Nova", "android", "ab" * 32, "p" * 20),
                          (None, "id_zaseden"))
@@ -360,7 +360,7 @@ class SeznanitevNePrevzameId(_SKrogom):
         self.assertTrue(self.krog.umakni("tv-1", self.pc, time.time()))
         time.sleep(0.01)
         self.assertIsNone(self._koda("tv-1")[1])
-        qr_id, skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         self.assertIsNone(self.hub.pridruzi(qr_id, skrivnost, "telefon-2", "Telefon")[1])
 
     def test_http_vrne_409(self):

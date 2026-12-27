@@ -324,9 +324,11 @@ class Mesh(Sredisca):
         self.a.obdelaj(ab, json.dumps({"type": "mesh.route", "payload": {
             "to": "tv", "msg": json.dumps({"type": "control.command"})}}))
         self.assertIsNone(tv.zadnje("control.command"))
-        self.a.obdelaj(ab, json.dumps({"type": "mesh.route", "payload": {
-            "to": "tv", "msg": json.dumps({"type": "pair.code", "payload": {"code": "123456"}})}}))
-        self.assertIsNotNone(tv.zadnje("pair.code"))
+        for porok in (False, True):             # kodo dobi samo naprava, ki sme porociti novo
+            with mock.patch.object(lhs.link_dostop, "je_porok", return_value=porok):
+                self.a.obdelaj(ab, json.dumps({"type": "mesh.route", "payload": {
+                    "to": "tv", "msg": json.dumps({"type": "pair.code", "payload": {"code": "123456"}})}}))
+            self.assertEqual(tv.zadnje("pair.code") is not None, porok)
 
     # -- dostava prek vmesnega vozlisca (relay, en skok)
 
@@ -419,6 +421,18 @@ class Mesh(Sredisca):
             self.assertTrue(link_mesh.pomaga_pri_povezavi(pot))
             self.assertEqual(link_mesh.shrani_pomoc(False, pot), {"vklopljeno": False})
             self.assertFalse(link_mesh.pomaga_pri_povezavi(pot))
+            cas = os.stat(pot).st_mtime_ns
+            with open(pot, "w") as d:
+                d.write('{"vklopljeno": true}')
+            os.utime(pot, ns=(cas, cas))
+            self.assertTrue(link_mesh.pomaga_pri_povezavi(pot), "zapis v istem hipu")
+            druga = pot + ".nova"                        # atomski zapis: ista velikost in cas, druga datoteka
+            with open(druga, "w") as d:
+                d.write('{"vklopljeno":false}')
+            self.assertEqual(os.path.getsize(druga), os.path.getsize(pot))
+            os.utime(druga, ns=(cas, cas))
+            os.replace(druga, pot)
+            self.assertFalse(link_mesh.pomaga_pri_povezavi(pot), "atomski zapis v istem hipu")
             with open(pot, "w") as d:                    # stara datoteka (do 5. 11. 2026) z oznako vprasanja
                 d.write('{"vklopljeno": true, "vprasano": false}')
             self.assertEqual(link_mesh.nastavitve_pomoci(pot), {"vklopljeno": True})
@@ -626,6 +640,22 @@ class Klicanje(unittest.TestCase):
         m._zavrnjeni["n-z"] = (1000.0, 30.0)
         self.assertEqual(m.kandidati([self.oglas("n-z")], zdaj=999.0), [])
         self.assertEqual([h["id"] for h in m.kandidati([self.oglas("n-z")], zdaj=1001.0)], ["n-z"])
+
+    def test_odhodna_povezava_nosi_preverjeni_kljuc(self):
+        """Kljuc iz potrdila soseda gre na povezavo: ob zamenjavi kljuca v krogu se zapre (Hub._drug_kljuc)."""
+        lm = self.link_mesh
+        m = lm.MeshPovezovalec(self.hub, "n-m")
+        krog = mock.MagicMock()
+        krog.clan_za_id.return_value = {"kljuc": "KLJUC"}
+        videno = []
+        self.hub.dodaj_soseda = lambda hid, p, _nas: videno.append((hid, dict(p.podatki))) or False
+        with mock.patch.object(lm.link_krog, "krog", return_value=krog), \
+                mock.patch.object(lm.link_tls, "potrdilo_huba", return_value=("aa" * 32, "KLJUC")), \
+                mock.patch.object(lm.link_tls, "isti", return_value=True), \
+                mock.patch.object(lm.link_hub, "vzemi_vstopnico_s_podpisom", return_value=("v", "")), \
+                mock.patch.object(lm.link_hub, "WsOdjemalec"):
+            m._odpri(self.oglas("n-z"))
+        self.assertEqual([(h, p.get("kljuc")) for h, p in videno], [("n-z", "KLJUC")])
 
     def test_premor_se_podvoji_in_izbrise_sele_ob_sprejemu(self):
         import json as _json
@@ -922,6 +952,19 @@ class MeritevPotiSosedov(unittest.TestCase):
         poti = self.hub.poti_sosedov()
         self.assertEqual(poti["n-dohodna"]["pot"], "rele")
         self.assertEqual(poti["n-dohodna"]["zacel"], "n-dohodna")
+
+    def test_ustavljen_povezovalec_sosedov_ne_zapise(self):
+        """Nit, ki se ob odjavi se izteka, prejsnjih naprav ne sme zapisati nazaj."""
+        import os
+        import tempfile
+        mapa = tempfile.mkdtemp()
+        m = self.link_mesh.MeshPovezovalec(self.hub, "n-m", pot_znanih=os.path.join(mapa, "mesh-sosedje.json"), poisci=lambda: [])
+        for ustavljen, datoteke in ((True, []), (False, ["mesh-poti.json", "mesh-sosedje.json"])):
+            m._ustavljen.set() if ustavljen else m._ustavljen.clear()
+            m.zapomni("n-a", "192.168.0.%d" % (50 + ustavljen))
+            with mock.patch("builtins.print"):
+                m._porocaj_poti()
+            self.assertEqual(sorted(os.listdir(mapa)), datoteke)
 
     def test_en_krog_izmeri_dohodne_najvec_vsakih_30_s(self):
         import os

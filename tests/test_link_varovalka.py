@@ -284,7 +284,7 @@ class SredisceInKoda(unittest.TestCase):
         for _ in range(link_varovalka.POSKUSOV):
             self.hub.varovalka.poskus(A)
         self.assertEqual(self.hub.zacni_seznanitev("telefon", "Telefon", B), {"napaka": "seznanitev_zaprta"})
-        qr_id, _skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, _skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         koda = self.hub.pin_pridruzitve(qr_id)
         zacetek = self.hub.zacni_seznanitev("telefon", "Telefon", B)
         self.assertEqual(self.hub._prijave[zacetek["pair_id"]]["pin"], koda)
@@ -297,7 +297,7 @@ class SredisceInKoda(unittest.TestCase):
     def test_med_zaporo_tudi_z_vabilom_najvec_deset_poskusov(self):
         for _ in range(link_varovalka.POSKUSOV):
             self.hub.varovalka.poskus(A)
-        self.hub.ustvari_pridruzitev()
+        self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         izvedenih = 0
         for i in range(4):
             zacetek = self.hub.zacni_seznanitev("vsiljivec-%d" % i, "Telefon", A)
@@ -312,7 +312,7 @@ class SredisceInKoda(unittest.TestCase):
 
     def test_zapora_pusti_prijavo_z_odprtim_vabilom(self):
         """Uporabnik ravno povezuje napravo z vabilom; napadalec vmes sprozi zaporo - uporabnikova prijava ostane."""
-        qr_id, _skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, _skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         koda = self.hub.pin_pridruzitve(qr_id)
         moja = self.hub.zacni_seznanitev("telefon", "Telefon", B)
         for _ in range(link_varovalka.POSKUSOV):

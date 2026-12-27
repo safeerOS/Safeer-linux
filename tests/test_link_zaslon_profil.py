@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 import zlib
+from unittest import mock
 
 from core import link_kazalec as lk
 from core import link_zaslon as lz
@@ -38,6 +39,28 @@ class Profil(unittest.TestCase):
             self.assertEqual(p["ime"], "lan", (gledalec, lokalno, rtt))
             self.assertEqual(p["kodek"], "hevc444")
         self.assertEqual(lp.izberi(False, "wifi", ZICNO, 0.4, VSE, hevc444=False)["kodek"], "")
+
+    def test_graficna_ima_prednost_pred_brezizgubnim(self):
+        """27. 12. 2026: brezizgubno na procesorju (120-147 %) je kljub gigabitni povezavi zaostajalo vec sekund."""
+        p = lp.izberi(False, "ethernet", ZICNO, 0.4, VSE, graficna=True)
+        self.assertEqual((p["ime"], p["kodek"], p["izvorna"]), ("lan_zicno", "", True))
+        self.assertNotIn("brezizgubno", lp.opis(p, 1920, 1080, 60))
+        self.assertEqual(lp.izberi(False, "ethernet", ZICNO, 0.4, VSE, hevc444=True, graficna=True)["kodek"], "hevc444")
+        self.assertEqual(lp.izberi(False, "ethernet", ZICNO, 0.4, VSE)["kodek"], "h264rgb", "brez graficne kot prej")
+
+    def test_seja_pove_profilu_za_graficno(self):
+        z = lz.Zaslon(vklopljeno=True)
+        z._zmoznosti, z._omrezje, z._kodek, z._telefon = set(VSE), "ethernet", "h264", False
+        z._po_profilu = object()
+        odjemalec = mock.Mock(**{"getpeername.return_value": ("192.0.2.1", 1)})
+        ukaz = lambda vaapi, **k: lz.ukaz_ffmpeg(":0", 1920, 1080, 1920, 1080, 60, "24M", vaapi, **k)
+        with mock.patch.object(lz.link_vticnik, "tcp_info", return_value={"rtt_us": 400}), \
+                mock.patch.object(lp, "lokalno_omrezje", return_value=ZICNO):
+            for u, kodek in ((ukaz("/dev/dri/renderD128"), ""), (ukaz(None, nvenc=True), ""), (ukaz(None), "h264rgb"),
+                             (["wf-recorder", "-c", "h264_vaapi", "-f", "-"], "")):
+                self.assertEqual(z._profil_seje(odjemalec, False, u)["kodek"], kodek, u)
+            z._po_profilu = None                # portal Wayland: ukaz ostane, zato profil ne sme obljubiti brezizgubne slike
+            self.assertEqual(z._profil_seje(odjemalec, False, ukaz(None))["kodek"], "")
 
     def test_zdoma(self):
         p = lp.izberi(True, "4g", ZICNO, 40.0, VSE, hevc444=True)

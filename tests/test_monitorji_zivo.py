@@ -46,7 +46,17 @@ def pocakaj(pricakovano, rok=20):
             return g
         time.sleep(0.5)
     return geo()
-os_ = subprocess.Popen(["dbus-run-session", "--", sys.executable, "safeer_os.py", "--delovna"], cwd=sys.argv[1],
+# 1,5 s po spremembi monitorja lupina poklice /usr/bin/safeer-cinnamon --dock (os_lupina._postavi_dock). Na obremenjenem
+# racunalniku je preizkus to docakal in zagnal namesceni program (varovalo programov, testni PC 26. 12. 2026).
+ZAGON = """import runpy, sys
+sys.path.insert(0, ".")
+from core import root_ukaz
+pravi = root_ukaz.sistemski_program
+root_ukaz.sistemski_program = lambda ime, *a, **k: None if ime == "safeer-cinnamon" else pravi(ime, *a, **k)
+sys.argv = ["safeer_os.py", "--delovna"]
+runpy.run_path("safeer_os.py", run_name="__main__")
+"""
+os_ = subprocess.Popen(["dbus-run-session", "--", sys.executable, "-c", ZAGON], cwd=sys.argv[1],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:
     print("ZACETEK", pocakaj((0, 0, 2560, 1024), 60), flush=True)

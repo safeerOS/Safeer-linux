@@ -382,7 +382,9 @@ def test_deveti_tok_ne_ustavi_storitve(tmp_path):
     izid = {}
 
     def zacni():
-        with mock.patch.object(link_sprotno, "dovoljeni_naslovi", return_value=["127.0.0.1"]):
+        # Prostor na disku ni predmet preizkusa: na polnem racunalniku bi zacni() pravilno javil »ni_prostora«.
+        with mock.patch.object(link_sprotno, "dovoljeni_naslovi", return_value=["127.0.0.1"]), \
+                mock.patch.object(link_sprotno, "prosto", return_value=1 << 50):
             izid["o"] = s.zacni({"url": "http://127.0.0.1:9/film.mkv", "name": "film.mkv", "duration_ms": 1000}, "tv-1",
                                 streznik)
 

@@ -490,6 +490,11 @@
     });
   }
 
+  function mapaNeOdziva(vir) {
+    pocistiIzbiro();
+    nastaviVnose([], t("mapaNeOdziva"), true, function () { odpriVir(vir); });
+  }
+
   // Safeer OS spremlja pogled, ki ga plosca kaze: ko se v mapi (med nedavnimi, v Smeteh) kaj spremeni - tudi zaradi
   // drugega programa (prenos, Nemo, datoteka z druge naprave) -, pride dogodek »datoteke« in seznam preberemo znova.
   function pogledVira(vir) {
@@ -520,6 +525,8 @@
       if (st !== D.zahteva || D.vir !== vir) return;                 // uporabnik je medtem odprl kaj drugega
       var vnosi;
       if (vir.vrsta === "lokalno") {
+        // Viseci disk: sporocilo takoj, brez se enega cakanja; ze prikazano (z gumbom) ostane pri miru.
+        if (r && r.napaka === "ne_odziva") { if (prazenOpis !== t("mapaNeOdziva")) mapaNeOdziva(vir); return; }
         if (!r || r.napaka) { odpriVir(vir); return; }                 // mape ni vec: obicajno odprtje pokaze stanje
         vnosi = r.elementi || [];
       } else if (vir.vrsta === "nedavno") vnosi = r || [];
@@ -532,6 +539,8 @@
       vnosi.forEach(function (e) { var k = kljucVnosa(e); if (D.izbrani[k]) izbrani[k] = e; });
       D.izbrani = izbrani;
       if (D.sidro && !izbrani[D.sidro]) D.sidro = "";
+      // Po napaki velja spet opis prazne mape, ne sporocilo o napaki.
+      if (D.napaka) prazenOpis = t(vir.vrsta === "lokalno" ? "praznaMapa" : vir.vrsta === "nedavno" ? "niNedavnih" : "praznoSmeti");
       D.vse = vnosi; D.napaka = false;
       izrisiDatoteke();
       if (mesto >= 0) {
@@ -570,7 +579,8 @@
     } else if (vir.vrsta === "lokalno") {
       klic("mapa", [vir.pot]).then(prispelo(function (r) {
         r = r || {};
-        if (r.napaka) { nastaviVnose([], r.napaka === "ni_dovoljenja" ? t("niDovoljenja") : t("niMape"), true); }
+        if (r.napaka === "ne_odziva") mapaNeOdziva(vir);
+        else if (r.napaka) { nastaviVnose([], r.napaka === "ni_dovoljenja" ? t("niDovoljenja") : t("niMape"), true); }
         else {
           // Safeer OS vrne pravo pot mape (npr. brez koncne posevnice): spremljamo to.
           if (r.pot && r.pot !== vir.pot) { vir.pot = r.pot; spremljajVir(vir); }

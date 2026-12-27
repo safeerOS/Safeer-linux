@@ -3050,6 +3050,7 @@
 
   // Naprave v Linku s preimenovanjem: ime hrani sredisce, zato ga vidijo vse naprave (telefon, TV, tablica).
   var preimenujem = null;
+  var osnutekImena = null;
   // Ena naprava ima lahko v Linku vec vnosov (TV: sprejemnik zaslona "n-x" in Safeer OS "n-x-os";
   // racunalnik: "pc-y" in "pc-y-control"). Uporabnik vidi eno napravo: zdruzimo jih po osnovnem id-ju,
   // obdrzimo osnovni vnos (ta zna daljinec in zaslon) in zdruzimo zmoznosti. Ta racunalnik je prvi.
@@ -3077,7 +3078,18 @@
     blok.hidden = !pokaziSeznam;
     if (!pokaziSeznam) { preimenujem = null; return; }
     klic("vseNaprave").then(function (naprave) {
-      var ul = $("seznamNaprav"); ul.innerHTML = "";
+      var ul = $("seznamNaprav");
+      // Seznam se osvezi tudi sam: vpisano ime, kazalec in fokus polja ostanejo.
+      var staro = ul.querySelector("input.vnosImena");
+      if (staro && staro.dataset.id === preimenujem) {
+        osnutekImena = { id: preimenujem, ime: staro.value, od: staro.selectionStart, do: staro.selectionEnd,
+          fokus: staro.parentNode.contains(document.activeElement),
+          preklici: document.activeElement === staro.parentNode.querySelectorAll("button")[1] };
+      } else if (osnutekImena) {      // vrstico je skrilo iskanje: osnutek pocaka brez fokusa
+        osnutekImena = osnutekImena.id === preimenujem ? Object.assign(osnutekImena, { fokus: false }) : null;
+      }
+      var osnutek = osnutekImena;
+      ul.innerHTML = "";
       S.vseNaprave = zdruziSorodnike(naprave);
       var iskano = String(S.napraveIskanje || "").trim();
       S.vseNaprave.filter(function (n) {
@@ -3089,7 +3101,8 @@
         var opis = n.ta ? t("taRacunalnik") : (n.platforma ? t("plat_" + n.platforma) : (n.vrsta || ""));
         if (preimenujem === n.id) {
           li.innerHTML = svg(ikonaNaprave(n)) + '<input class="vnosImena" maxlength="64"><button class="gumb glavni majhen"></button><button class="gumb majhen"></button>';
-          var vnos = li.querySelector("input"); vnos.value = n.ime; vnos.placeholder = t("vnesiIme");
+          var vnos = li.querySelector("input"); vnos.value = osnutek ? osnutek.ime : n.ime; vnos.placeholder = t("vnesiIme");
+          vnos.dataset.id = n.id;
           var gumbi = li.querySelectorAll("button");
           gumbi[0].textContent = t("shraniIme"); gumbi[1].textContent = t("preklici");
           gumbi[0].addEventListener("click", function () { shraniIme(n.id, vnos.value); });
@@ -3098,7 +3111,11 @@
             if (e.key === "Enter") shraniIme(n.id, vnos.value);
             if (e.key === "Escape") { preimenujem = null; narisiSeznamNaprav(true); }
           });
-          setTimeout(function () { vnos.focus(); vnos.select(); }, 0);
+          setTimeout(function () {
+            if (!osnutek) { vnos.focus(); vnos.select(); return; }
+            if (osnutek.fokus && osnutek.preklici) gumbi[1].focus();
+            else if (osnutek.fokus) { vnos.focus(); vnos.setSelectionRange(osnutek.od, osnutek.do); }
+          }, 0);
         } else {
           // Upravljanje zaslona samo za naprave v ozjem krogu zaupanja (lastnik, 17. 10. 2026).
           var jeRacunalnik = !n.ta && n.ozji && (n.vrsta === "computer" || n.vrsta === "control" ||
@@ -3136,7 +3153,9 @@
   }
   function shraniIme(id, ime) {
     klic("preimenujNapravo", [id, ime]).then(function (r) {
-      preimenujem = null;
+      // Polje zapre samo uspeh za to napravo in to besedilo: ob napaki, pri drugi napravi ali novem vnosu ostane.
+      var polje = $("seznamNaprav").querySelector("input.vnosImena");
+      if (r && r.ok && preimenujem === id && (!polje || polje.value === ime)) preimenujem = null;
       obvesti(r && r.ok ? t("preimenovano") : t("napPreimenovanje") + razlogImena(r));
       narisiSeznamNaprav(true);
       nalozNaprave();

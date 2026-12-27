@@ -15,7 +15,7 @@ import os
 import threading
 from typing import Callable, Optional
 
-from core import predogled_datotek
+from core import link_urejanje, predogled_datotek
 
 #: Zaprt posrednik: povezava se takoj zavrne (vrata 9 = discard; na 127.0.0.1 nihce ne poslusa).
 ZAPRT_POSREDNIK = "http://127.0.0.1:9"
@@ -171,6 +171,7 @@ class OknoPredogleda:
                                                            predogled_datotek.varno_ime(predlog or "dokument.pdf")))
             return True
         prenos.connect("decide-destination", cilj)
+        prenos.connect("finished", link_urejanje._javi_spremembo(lambda *_: None))
 
     # ------------------------------------------------------------------ prikaz
     def odpri(self, naslov: str, stars=None, podnaslov: str = "", prenesi: Optional[Callable[[], str]] = None,

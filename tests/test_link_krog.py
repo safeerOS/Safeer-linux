@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from core import link_hub, link_krog
+from core import link_dostop, link_hub, link_kripto, link_krog
 
 
 def _nov_kljuc(mapa: str, ime: str) -> str:
@@ -179,16 +179,21 @@ class Zdruzevanje(unittest.TestCase):
                        "pc-1": {"kljuc": self.k2, "ime": "PC", "platforma": "linux", "dodano": 101.0, "dodal": "tv-1"}},
              "umiki": {}}
         b = {"clani": {"tv-1": {"kljuc": self.k1, "ime": "TV", "platforma": "tv", "dodano": 100.0, "dodal": "tv-1"}},
-             "umiki": {"pc-1": {"umaknjeno": 102.0, "umaknil": "tv-1"}}}
+             "umiki": {"pc-1": {"umaknjeno": 102.0, "umaknil": "tv-1", "podpis": base64.b64encode(link_kripto.podpisi(
+                 os.path.join(self.mapa, "a.pem"), link_krog.podatki_umika("pc-1", 102.0, "tv-1"))).decode("ascii")}}}
         x, y = link_krog.Krog(), link_krog.Krog()
-        x.zdruzi(a); x.zdruzi(b)
-        y.zdruzi(b); y.zdruzi(a)
+        # Napravo s polnim dostopom poznata oba ze prej: pravica velja po stanju pred zdruzevanjem.
+        for k in (x, y):
+            k.dodaj("tv-1", self.k1, "TV", "tv", "tv-1", dodano=100.0)
+        with mock.patch.object(link_dostop, "je_porok", side_effect=lambda i: i == "tv-1"):
+            x.zdruzi(a); x.zdruzi(b)
+            y.zdruzi(b); y.zdruzi(a)
         self.assertEqual(x.json(), y.json())
         self.assertFalse(x.je_clan("pc-1"))
         self.assertTrue(x.je_clan("tv-1"))
         # Krog, ki ga izpljune json(), je enak, ce ga preberemo nazaj.
         z = link_krog.Krog()
-        z.zdruzi(json.dumps(x.json()))
+        z.zdruzi(json.dumps(x.json()), shrani=False)     # lastna datoteka, ne prejet krog
         self.assertEqual(z.json(), x.json())
 
     def test_zapis_na_disk(self):
@@ -219,12 +224,14 @@ class OdjavaPozabiKrog(unittest.TestCase):
         self.addCleanup(shutil.rmtree, mapa, True)
         with mock.patch.object(link_hub, "NASTAVITVE_MAPA", mapa), mock.patch.object(link_krog, "_krog", None):
             pot = os.path.join(mapa, "krog.json")
-            for dat in (pot, pot + "-stiki.json", os.path.join(mapa, "mesh-sosedje.json")):
+            for dat in (pot, pot + "-krajevno.json", pot + "-stiki.json",
+                        *(os.path.join(mapa, i) for i in ("mesh-sosedje.json", "mesh-poti.json", "hub-zetoni.json", "global-link-poti.json"))):
                 with open(dat, "w") as d:
                     d.write("{}")
             link_krog.krog()                      # nalozen v pomnilnik
             link_krog.pozabi_krog()
-            self.assertEqual(sorted(os.listdir(mapa)), [])
+            self.assertEqual(sorted(os.listdir(mapa)), ["krog.json-odjava", "krog.json.lock"])      # o napravah ne povesta nic
+            self.assertEqual(os.path.getsize(pot + ".lock"), 0)
             self.assertIsNone(link_krog._krog)
             link_krog.pozabi_krog()               # drugic (ni vec datotek) brez napake
             self.assertEqual(link_krog.krog().stevilo(), 0)

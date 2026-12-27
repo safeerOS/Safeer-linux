@@ -129,34 +129,65 @@ def _element(pot: str, ime: str) -> Optional[dict]:
 #: Omrezni nosilec ali izpuljen disk lahko visi brez roka.
 ROK_OMREZNE_MAPE_S = 15.0
 #: Branja map cez rok: nov poskus pocaka na isto, da ponavljanje na mrtvem disku ne dodaja niti in pocasen disk kdaj odgovori.
-#: Tudi sprememba (_rod) tekocega branja ne zavrze: nova nit stece sele, ko prejsnja konca.
+#: Tudi sprememba (_rod) tekocega branja ne zavrze: nova nit stece sele, ko prejsnja konca ali ko visi cez _NOVO_BRANJE_PO_S.
 #: Koncano branje velja samo kratko: kdor mapo odpre pozneje, mora videti, kar je v njej zdaj.
 _zastala_branja: dict = {}
-_zadnji_odgovori: dict = {}                         # kljuc -> (zaporedje, odgovor | None): osvezitev cez rok ne sme skriti zadnjega seznama
 _ZAPOZNELO_VELJA_S = 5.0                            # med branjem se nov poskus prikljuci, to velja sele po koncu
+#: Branje na odklopljenem disku se lahko ne vrne nikoli, tudi ko je disk spet priklopljen: takrat nov poskus zacne novo. Vsako
+#: naslednje na isti poti caka dvakrat dlje, a najvec 10 minut; dogodek nosilcev (priklop) ga dovoli takoj.
+_NOVO_BRANJE_PO_S = 60.0
+_NOVO_BRANJE_NAJVEC_S = 600.0
+#: kljuc -> (zaporedje, cas, odgovor): osvezitev cez rok ne sme skriti zadnjega seznama. Seznam ima do 5000 vnosov, zato jih je malo.
+_zadnji_odgovori: dict = {}
+_NAJVEC_ZADNJIH = 4
+_ZADNJI_VELJA_S = 300.0                             # starejsega ne pokazemo, kot da je sedanji
+_tekoca_branja: set = set()                         # tudi opuscena: ko koncajo, ne smejo povoziti novejsega
 _branja_zaklep = threading.RLock()
-#: Stevec sprememb, ki jih naredi Safeer sam: branje, zaceto pred zadnjo, kaze stanje izpred nje in ne velja vec.
+#: Stevec sprememb: branje, zaceto pred zadnjo, kaze stanje izpred nje in ne velja vec.
 _rod = 0
-#: Vrstni red zacetih branj: starejsi odgovor nikoli ne povozi novejsega (tudi po neprebranem ni_mape).
-_zaporedje = 0
+_zaporedje = 0                                      # vrstni red zacetih branj
+#: Zadnje branje, zaceto pred zadnjo spremembo, ki jo je naredil Safeer sam: takega seznama ne pokazemo niti ob visecem disku.
+_pred_lastno = 0
 
 
-def _zabelezi_odgovor(kljuc: tuple, zaporedje: int, odgovor) -> None:
-    """Shrani ali zbrise zadnji seznam mape: starejsi odgovor nikoli ne povozi novejsega."""
+def _zabelezi_odgovor(izid: Future, odgovor) -> None:
+    """Shrani zadnji seznam mape ali ga ob napaki pobrise: starejsi odgovor nikoli ne povozi novejsega."""
     with _branja_zaklep:
-        prej = _zadnji_odgovori.get(kljuc)
-        if prej is not None and prej[0] > zaporedje:
+        _tekoca_branja.discard(izid)
+        if izid.prehiteno:
             return
-        if isinstance(odgovor, dict) and not odgovor.get("napaka"):
-            _zadnji_odgovori[kljuc] = (zaporedje, odgovor)
-        else:
-            _zadnji_odgovori[kljuc] = (zaporedje, None)     # ni_mape / ni_dovoljenja: pobrise predpomnilnik in ohrani zaporedje
+        ni_seznama = not isinstance(odgovor, dict) or bool(odgovor.get("napaka"))
+        kljuci = [(izid.kljuc[0], s) for s in (True, False)] if ni_seznama else [izid.kljuc]    # ni_mape velja za oba pogleda
+        for f in _tekoca_branja:
+            if f.kljuc in kljuci and f.zaporedje < izid.zaporedje:
+                f.prehiteno = True
+        if ni_seznama:
+            for k in kljuci:
+                if k in _zadnji_odgovori and _zadnji_odgovori[k][0] < izid.zaporedje:
+                    del _zadnji_odgovori[k]
+        elif izid.zaporedje > _pred_lastno:
+            _zadnji_odgovori.pop(izid.kljuc, None)  # na konec: izrine se mapa, ki najdlje ni bila prebrana
+            _zadnji_odgovori[izid.kljuc] = (izid.zaporedje, time.monotonic(), odgovor)
+            if len(_zadnji_odgovori) > _NAJVEC_ZADNJIH:
+                del _zadnji_odgovori[next(iter(_zadnji_odgovori))]
 
 
-def _spremenjeno() -> None:
-    global _rod
+def _spremenjeno(lastna: bool = True) -> None:
+    """[lastna]: spremembo je naredil Safeer, zato noben prejsnji seznam ne velja vec, tudi ce osvezitev visi."""
+    global _rod, _pred_lastno
     with _branja_zaklep:
         _rod += 1
+        if lastna:
+            _pred_lastno = _zaporedje
+            _zadnji_odgovori.clear()
+
+
+def _nosilci_spremenjeni() -> None:
+    """Disk je priklopljen ali odklopljen: viseca branja so morda na starem priklopu. Novo sme steci takoj, ko
+    katero zamudi rok (tudi ce se je zacelo tik pred priklopom); branje znotraj roka se ne podvoji."""
+    with _branja_zaklep:
+        for f in _zastala_branja.values():
+            f.potrpi = min(f.potrpi, ROK_OMREZNE_MAPE_S)
 
 
 def _spreminja(f):
@@ -175,51 +206,52 @@ def preglej(pot: str, skrite: bool = False) -> dict:
     povezavo) vodi na omrezje, se brez dotika diska ne da zanesljivo vedeti."""
     pot = os.path.abspath(os.path.expanduser(str(pot or "~")))
     kljuc = (pot, skrite)
-    zacetek = time.monotonic()
-    rok_do = zacetek + ROK_OMREZNE_MAPE_S
-    rok_skupaj = zacetek + 2 * ROK_OMREZNE_MAPE_S   # prvo branje in osvezitev; pogoste spremembe klica ne drzijo v nedogled
 
     def vzemi(star=None):
         # Tekoce branje ostane tudi po spremembi (_rod): mrtva mapa ob pogostih dogodkih sicer kopici niti.
         with _branja_zaklep:
+            zdaj = time.monotonic()
             for k, f in list(_zastala_branja.items()):
-                if f.done() and (f.rod != _rod or time.monotonic() - f.koncano > _ZAPOZNELO_VELJA_S):
+                if f.done() and (f.rod != _rod or zdaj - f.koncano > _ZAPOZNELO_VELJA_S):
                     _zastala_branja.pop(k, None)
             izid = _zastala_branja.get(kljuc)       # isto mapo hkrati bere ena sama nit
-            if izid is None or izid is star:
-                izid = _zastala_branja[kljuc] = _beri_v_niti(pot, skrite)
+            visi = izid is not None and not izid.done() and zdaj - izid.zaceto > izid.potrpi
+            if izid is None or izid is star or visi:
+                novo = _zastala_branja[kljuc] = _beri_v_niti(pot, skrite)
+                if visi:
+                    novo.potrpi = min(max(2 * izid.potrpi, _NOVO_BRANJE_PO_S), _NOVO_BRANJE_NAJVEC_S)
+                izid = novo
             return izid
 
-    def rok_osvezitve():
-        return min(time.monotonic() + ROK_OMREZNE_MAPE_S, rok_skupaj)
-
     izid = vzemi()
-    zadnji = None                                   # zadnji koncan seznam: ob izteku skupnega roka ga vrnemo, ce disk odgovarja
-    cas = _cas_mape(pot) if izid.done() else _CAS_MAPE_NI_ODGOVORIL
-    if izid.done() and cas is not _CAS_MAPE_NI_ODGOVORIL and cas != izid.cas_mape:  # prebrano prej, mapa se je spremenila
-        zadnji = izid
-        izid = vzemi(izid)
-        rok_do = rok_osvezitve()
-    while True:
-        if not izid.done():                         # ze koncano branje vrnemo tudi, ce je rok medtem potekel
-            ostanek = rok_do - time.monotonic()
-            if ostanek <= 0 or not wait([izid], ostanek).done:
-                if zadnji is not None:
-                    izid = zadnji                   # osvezitev ni uspela v roku, prejsnje branje pa je disk ze prebralo
-                    break
-                with _branja_zaklep:
-                    prej = _zadnji_odgovori.get(kljuc)
-                if prej is not None and prej[1] is not None:
-                    return prej[1]                  # naslednji klic: osvezitev se visi, zadnji seznam mape ostane
-                return {"pot": pot, "napaka": "ne_odziva", "elementi": []}
-        if izid.rod != _rod:                        # med cakanjem se je mapa spremenila: star seznam ne velja
+    zacetek = time.monotonic()
+    rok = zacetek + ROK_OMREZNE_MAPE_S
+    zadnji = None                                   # koncan seznam, ki ga osvezujemo: velja, ce osvezitev visi
+    if izid.done():
+        cas = _cas_mape(pot)
+        if cas is not _CAS_MAPE_NI_ODGOVORIL and cas != izid.cas_mape:      # prebrano prej, mapa se je spremenila
             zadnji = izid
-            if time.monotonic() >= rok_skupaj:
-                break                               # disk je odgovoril: zadnji seznam, nadzor mape osvezi; ne_odziva bi lagalo
-            izid = vzemi(izid)
-            rok_do = rok_osvezitve()                # osvezitev dobi svoj rok, a ne cez skupni rok klica
-            continue
-        break
+    if zadnji is None and wait([izid], max(0.0, rok - time.monotonic())).done and izid.rod != _rod:
+        zadnji = izid                               # med cakanjem se je mapa spremenila: star seznam ne velja
+    if zadnji is not None:
+        # Ena sama osvezitev: zacela se je po tem klicu, zato ne kaze stanja izpred njega. Dogodki drugje ga ne podaljsujejo.
+        izid = vzemi(zadnji)
+        wait([izid], ROK_OMREZNE_MAPE_S)
+        # Le lastna sprememba med osvezitvijo zahteva novo, a najvec dvakrat (skupinsko brisanje javi vsako datoteko; stran po
+        # koncu bere znova) in ne po izteku prvega roka: klic zato traja najvec dva roka.
+        for _ in range(2):
+            if not izid.done() or izid.zaporedje > _pred_lastno or time.monotonic() >= rok:
+                break
+            zadnji, izid = izid, vzemi(izid)
+            wait([izid], ROK_OMREZNE_MAPE_S)
+    if not izid.done():
+        with _branja_zaklep:
+            if zadnji is not None and zadnji.zaporedje > _pred_lastno:
+                izid = zadnji                       # disk je ta seznam ze dal; ne_odziva bi ga skril
+            elif kljuc in _zadnji_odgovori and time.monotonic() - _zadnji_odgovori[kljuc][1] < _ZADNJI_VELJA_S:
+                return _zadnji_odgovori[kljuc][2]   # osvezitev se visi, zadnji seznam mape ostane
+            else:
+                return {"pot": pot, "napaka": "ne_odziva", "elementi": []}
     with _branja_zaklep:
         if _zastala_branja.get(kljuc) is izid:      # prebrano: naslednji bere znova
             del _zastala_branja[kljuc]
@@ -244,12 +276,16 @@ def _cas_mape(pot: str, rok: float = 1.0):
 
 def _beri_v_niti(pot: str, skrite: bool) -> Future:
     global _zaporedje
-    kljuc = (os.path.abspath(os.path.expanduser(str(pot or "~"))), skrite)
     izid: Future = Future()
+    izid.kljuc = (os.path.abspath(os.path.expanduser(str(pot or "~"))), skrite)
+    izid.prehiteno = False                          # isto mapo je medtem ze prebralo pozneje zaceto branje
     with _branja_zaklep:
         _zaporedje += 1
         izid.zaporedje = _zaporedje
         izid.rod = _rod
+        _tekoca_branja.add(izid)
+    izid.zaceto = time.monotonic()
+    izid.potrpi = _NOVO_BRANJE_PO_S
     izid.cas_mape = None                            # mape ni: tudi _cas_mape vrne None
 
     def beri() -> None:
@@ -257,10 +293,12 @@ def _beri_v_niti(pot: str, skrite: bool) -> Future:
             with contextlib.suppress(OSError):      # pred branjem: sprememba med branjem pomeni novo branje, ne starega
                 izid.cas_mape = os.stat(pot).st_mtime_ns
             vnosi = _preglej(pot, skrite)
-            _zabelezi_odgovor(kljuc, izid.zaporedje, vnosi)
+            _zabelezi_odgovor(izid, vnosi)
             izid.koncano = time.monotonic()         # pred izidom: kdor vidi done(), vidi tudi cas in predpomnilnik
             izid.set_result(vnosi)
         except BaseException as e:  # noqa: BLE001 - napako dobi klicatelj
+            with _branja_zaklep:
+                _tekoca_branja.discard(izid)
             izid.koncano = time.monotonic()
             izid.set_exception(e)
     threading.Thread(target=beri, name="safeer-mapa", daemon=True).start()
@@ -2200,6 +2238,7 @@ class NadzorMap:
             pass
         try:
             if pogled == self._NOSILCI:
+                _nosilci_spremenjeni()
                 if self._ob_nosilcih is not None:
                     self._ob_nosilcih()
             elif pogled in self._pogledi.values():
@@ -2207,7 +2246,7 @@ class NadzorMap:
                     # Mapa Smeti je morda pravkar nastala: nadzor postavimo znova (zdaj neposredno nanjo).
                     self._ustavi(self._nadzori.get(pogled))
                     self._nadzori[pogled] = self._postavi(pogled)
-                _spremenjeno()                      # tudi sprememba drugega programa: prej zaceto branje ne velja vec
+                _spremenjeno(lastna=False)          # tudi sprememba drugega programa: prej zaceto branje ne velja vec
                 self._ob_spremembi(pogled)
         except Exception:  # noqa: BLE001
             pass

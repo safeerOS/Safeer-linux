@@ -47,7 +47,7 @@ class Predaja(unittest.TestCase):
         self.assertEqual(o["item"]["id"], "share:0:Serije/e01 - Pilot.mkv")
         self.assertEqual(o["item"]["naslov"], "Pilot")
         self.assertTrue(o["item"]["video"])
-        self.assertEqual(o["item"]["mime"], "video/x-matroska")
+        self.assertIn(o["item"]["mime"], ("video/x-matroska", "video/matroska"))      # drugo ime pozna Debian 13
         s = o["server"]
         self.assertTrue(s["base_url"].startswith("https://") and s["fp"] and s["token"])
         self.assertEqual(o["item"]["zvok"], s["base_url"] + "/d/share%3A0%3ASerije%2Fe01%20-%20Pilot.mkv")

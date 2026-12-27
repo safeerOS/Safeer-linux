@@ -8,8 +8,8 @@ Kakovost in kodek izbere RACUNALNIK, ko se gledalec poveze (sele takrat je pot z
   * zamik TCP takoj po povezavi (TCP_INFO rtt).
 
 Profili:
-  * ``lan_zicno``  - neposredno, oba konca zicno, povezava >= 1 Gb/s, zamik < 3 ms: IZVORNA locljivost in, ce
-    gledalec to zna (`brezizgubno`), brezizgubno H.264 RGB (libx264rgb qp 0): mirna slika in drsenje sta pikselsko
+  * ``lan_zicno``  - neposredno, oba konca zicno, povezava >= 1 Gb/s, zamik < 3 ms: IZVORNA locljivost; kodira
+    graficna, brez nje pa, ce gledalec to zna (`brezizgubno`), brezizgubno H.264 RGB (libx264rgb qp 0): mirna slika in drsenje sta pikselsko
     enaka izvoru (izmerjeno 25. 10. 2026: SSIM 1,0, 0 razlicnih pikslov, 11,5 Mb/s mirno, 18,8 Mb/s drsenje 2560x1440).
   * ``lan``        - neposredno, kaj drugega (Wi-Fi): izvorna locljivost, HEVC 4:4:4 na graficni, ce ga gledalec zna
     (`444` + kodek hevc; izmerjeno SSIM 0,997), sicer H.264 kot doslej.
@@ -72,8 +72,11 @@ def lokalno_omrezje(naslov: str, zazeni=subprocess.run, koren: str = "/sys/class
 
 
 def izberi(prek_huba: bool, omrezje_gledalca: str, lokalno: dict, rtt_ms: Optional[float],
-           zmoznosti: Iterable[str], hevc444: bool = False, telefon: bool = True) -> dict:
-    """Profil seje: ime, pot, omrezje, hitrost, zamik, kodek ("h264rgb", "hevc444" ali "" = kot doslej), izvorna."""
+           zmoznosti: Iterable[str], hevc444: bool = False, telefon: bool = True, graficna: bool = False) -> dict:
+    """Profil seje: ime, pot, omrezje, hitrost, zamik, kodek ("h264rgb", "hevc444" ali "" = kot doslej), izvorna.
+
+    graficna: zajem kodira graficna kartica. Ima prednost pred brezizgubnim, ki tece na procesorju obeh naprav
+    (izmerjeno 27. 12. 2026: kodiranje 120-147 % enega jedra; zaostanek na obremenjenem gledalcu 1,7-5 s proti 0,03 s)."""
     zm = {str(z) for z in (zmoznosti or [])}
     gledalec = str(omrezje_gledalca or "").strip().lower()
     vrsta = str((lokalno or {}).get("vrsta") or "")
@@ -87,7 +90,7 @@ def izberi(prek_huba: bool, omrezje_gledalca: str, lokalno: dict, rtt_ms: Option
     else:
         ime = LAN
     kodek = ""
-    if ime == LAN_ZICNO and BREZIZGUBNO in zm:
+    if ime == LAN_ZICNO and BREZIZGUBNO in zm and not graficna:
         kodek = "h264rgb"
     elif ime in (LAN_ZICNO, LAN) and HEVC444 in zm and hevc444:
         kodek = "hevc444"

@@ -141,13 +141,44 @@ Seznam naprav (`cast.devices`, `mesh.devices`) gre od 1.0.127 (Android 0.5.90) k
 - `mesh.route`: prejemnik preveri, da je `to` njegova **lokalna** naprava, in ji pošlje `msg`
   nespremenjen (pošiljatelja je vpisal hub, ki ga je sprejel od svoje naprave). Največ 1 MiB.
 - Hub sprejme `mesh.*` samo od povezave, prijavljene z `role: "hub"` in podpisom člana kroga.
+- Odstranitev (od 1.0.150): prejet umik velja samo s podpisom te naprave, naprave s polnim dostopom na njej ali naprave same;
+  enako od soseda in od središča. Podpisane umike ob odhodu prinese `/cast/devices/leave` (`umiki`).
+- Vrnitev (od 1.0.150, skupno z Androidom 2.1.250): ODSTRANJENO napravo (umik je podpisal kdo drug) vrne samo vnos s podpisom naprave s
+  polnim dostopom ali te naprave, ODJAVLJENO (umik je podpisala sama) vsak član. Vrstni red prejema ne odloča. Umik id-ja iz ključa velja za
+  vse id-je naprave, umik starega id-ja samo zanj. Stanje (`odstranjeno`, `vrnjeno`, `umik_kljuca`, `odjave`) je krajevno, v datoteki kroga
+  pod `krajevno` in v `krog.json-krajevno.json` (te 1.0.149, ki med posodobitvijo še teče, ne prepiše); drugim ne gre. Ob nadgradnji člani
+  ostanejo. Umik ali odstranitev, za katero ve samo en program, velja tudi za vnose drugega.
+- Umik starega id-ja velja samo za ime. Kdor umakne zadnji star id naprave, zato podpiše še umik id-ja iz njenega ključa (isti čas in
+  podpisnik); prejemnik odstranitve ne prepiše na ključ. Ob vrnitvi pa šteje tudi odprta odstranitev drugega imena istega ključa v krogu, če je novejša od
+  zadnje vrnitve naprave: starejše različice podpišejo samo ime.
+- Na novo nastal podpisan čas (`dodano`, `umaknjeno`) je cel v milisekundah: na pol milisekunde ga Python in Java zaokrožita različno in
+  podpis ne velja. Naknadni podpis starega vnosa (`podpisi_lastne`) shranjenega časa ne spremeni.
+- Odjava te naprave zapiše naključno oznako `krog.json-odjava`. Krog, povezava, žeton, vabilo ali prijava s kodo izpred nje ne velja več,
+  tudi v drugem programu; po odjavi se naprava poveže samo z novo kodo. Neuspelo branje oznake ni odjava.
+- `vrnitve` {id: {podpisnik: {kljuc, platforma, dodano, podpis}}} je dokaz, da je odstranjeno napravo vrnila naprava s polnim dostopom. Podpis je
+  enak kot pri vnosu člana. Dokaz konča samo starejšo odstranitev, člana ne naredi, in velja le, če ima podpisnik poln dostop tudi pri prejemniku.
+  Pošlje se, ko ga v `clani` ni več. Starejše različice polje prezrejo.
+- Polje `odstranitve` (od 1.0.150): `{id: {podpisnik: {umaknjeno, podpis}}}`, najnovejša odstranitev vsakega podpisnika, ki je v
+  `umiki` in `umikiPrej` ni. Naprava z drugačnim seznamom polnega dostopa tako dobi tudi odstranitev, ki jo sama prizna. Starejša
+  različica polje prezre in ga ne posreduje.
+- Čas v prihodnosti (od 1.0.150): podpisan vpis navadnega člana in lastna odjava veljata največ 299 s vnaprej (enako Android). Če ura
+  tega računalnika zaostaja za več, take vpise zavrne, dokler čas ne mine.
 - `mesh.trust`: vsak hub krog po spremembi pošlje sosedom; sosed združi (`zdruzi(preveriPodpise)`)
   in ga razpošlje svojim napravam samo, če se je spremenil.
 
 ## Kaj se ne spremeni
 
-- Seznanitev (SPAKE2, QR, 6-mestna koda) pri kateremkoli hubu; `pair.code` doseže vse zaslone prek
-  oddaljenih zapisov.
+- Seznanitev (SPAKE2, QR, 6-mestna koda) pri kateremkoli hubu; `pair.code` dobijo ta
+  računalnik in naprave, ki imajo na njem poln dostop (tudi prek oddaljenih zapisov). Vnos v krogu središče podpiše
+  samo napravi, ki jo je povabila ali odobrila taka naprava; druga povabljena naprava je v krogu brez podpisa in mora ob seznanitvi dokazati svoj ključ
+  (`pubkey` + `proof`: podpis nad `safeer-link-pair\n<odtis potrdila>\n<vezava>\n<device_id>`, vezava je `pair_id`, `qr_id`,
+  `secret_sha256` ali žeton). Brez dokaza ali s starim id-jem jo doda samo ta računalnik ali naprava s polnim dostopom.
+  Zavrnitev je 409 `id_zaseden` s poljem `reason`: `id_zaseden` (id je že v krogu) ali `rabi_poroka`; naprava dobi v novem
+  poskusu s kodo kodo z zaslona središča. Vnosa brez podpisa druga središča ne sprejmejo: ko središče prevzame druga
+  naprava, je treba tako napravo dodati znova.
+- Žeton, seja, vstopnica, povezava in žeton strežnika datotek veljajo, dokler je v krogu pod id-jem naprave isti ključ kot ob
+  izdaji. Žeton, izdan pred vpisom starega id-ja, se na ključ veže ob `/cast/trust/enroll`; `proof` je obvezen, kadar naprave ni
+  povabila naprava s polnim dostopom ali je vnos pod tem id-jem naredil kdo drug. Koda vabila velja le, dokler je vabilo odprto.
 - Neposredne seje (zaslon, programi, datoteke računalnika, Data Transport) — že tečejo mimo huba.
 - Rele link.safeer.si za internet (samo šifrirano).
 

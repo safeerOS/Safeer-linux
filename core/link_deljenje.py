@@ -32,6 +32,7 @@ from urllib.parse import quote, urlparse
 from core import gneca
 from core import os_deskriptorji
 from core import link_tls
+from core import link_urejanje
 
 KAKOVOST_JPEG = 60
 NAJVEC_PX = 1280
@@ -333,6 +334,7 @@ def prevzemi_pri_srediscih(sredisca, pot_huba: str, ime: str, pricakovan_odtis: 
     return None, razlog
 
 
+@link_urejanje._javi_spremembo
 def _prevzemi(ws_naslov: str, odtis: str, pot_huba: str, ime: str, pricakovan_odtis: str,
               mapa: Optional[str] = None, podmapa: str = "",
               spi: Callable[[float], None] = time.sleep, velikost: int = -1) -> Tuple[Optional[str], str, int]:

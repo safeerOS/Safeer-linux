@@ -486,6 +486,7 @@ class SafeerLink:
         self._seznanjanje = False
         # Odprta prijava na Hubu (pair_id, hub_id, odtis); caka na vnos kode.
         self._prijava: Optional[dict] = None
+        self._odjav = 0                 # prijava, ki je tekla ob odjavi, svojega izida ne sme shraniti
         # Prijava s QR kodo (prijavno okno Safeer Control / Safeer OS): odprta koda in rod - nova koda
         # ali zaprto okno povecata rod, da nit, ki caka na potrditev, sama odneha.
         self._qr: Optional[dict] = None
@@ -1097,6 +1098,7 @@ class SafeerLink:
         Namenoma ne posegamo v druge naprave -- to je uporabnikova odlocitev za
         napravo, ki jo drzi v roki. Ostale se odstrani v Safeer Controlu.
         """
+        self._preklici_prijave()        # pred omrezjem: izid, ki pride med cakanjem, ne velja vec
         # Najprej sredisce: pozabi zeton te naprave in jo umakne iz kroga zaupanja (starejse sredisce
         # tega ne zna - potem ostane samo krajevno pozabljanje, kot doslej).
         naslov, odtis = self._hub(), self._odtis() or ""
@@ -1122,6 +1124,7 @@ class SafeerLink:
                     k.umakni(i, self._id(), time.time() + 0.001)
         except Exception:
             pass
+        self._preklici_prijave()        # tudi zacete med cakanjem; pred brisanjem naslova (preklic QR ga potrebuje)
         for kljuc in ("control_token", "hub_url", "hub_fp", "seznanitve", "sync_bookmarks",
                       "sync_bookmarks_version", "zaupana", "seja_prijave"):
             try:
@@ -1144,6 +1147,12 @@ class SafeerLink:
         self.naprave = []
         self._odziv("naprave", [])
         self._odziv("pozabljeno", True)
+
+    def _preklici_prijave(self) -> None:
+        """Prijava v teku bi napravo po odjavi povezala nazaj."""
+        self._odjav += 1
+        self._prijava = None
+        self._prekini_qr()
 
     def _seznanitve(self) -> dict:
         """Seznanitve po Hubih: odtis potrdila -> {token, hub_url}. V hisi je lahko vec sredisc
@@ -1357,12 +1366,13 @@ class SafeerLink:
         podpisom - nova seznanitev ni potrebna. Sredisca, ki ga krog ne pozna, ne vprasamo: njegov krog (`ring`) bi
         zdruzili brez preverbe. Vrne True, ce se povezujemo; sicer uporabnik dobi pojasnilo (brez ponavljanja)."""
         try:
+            oznaka = link_krog.oznaka_odjave()
             if not naslov or not self._clan_kroga():
                 return False
             videni, kljuc = link_tls.potrdilo_huba(naslov)
             if not videni or not kljuc or not _kljuc_clana_kroga(kljuc):
                 return False
-            vstopnica, _koda = link_hub.vzemi_vstopnico_s_podpisom(naslov, self._id(), videni, self._ime())
+            vstopnica, _koda = link_hub.vzemi_vstopnico_s_podpisom(naslov, self._id(), videni, self._ime(), oznaka)
         except Exception as e:  # noqa: BLE001
             print(f"[SafeerLink] prijava s podpisom ni uspela: {e}")
             return False
@@ -1390,7 +1400,7 @@ class SafeerLink:
         if self._prijava is not prijava:
             return                           # preklic ali »brez povezave« med cakanjem: zetona ne shranimo
         if not zeton:
-            if razlog in ("prevec_poskusov", "prijava_ne_obstaja", link_hub.ID_ZASEDEN):
+            if razlog in ("prevec_poskusov", "prijava_ne_obstaja", link_hub.ID_ZASEDEN, link_hub.RABI_POROKA):
                 self._prijava = None
             if razlog == link_hub.ID_ZASEDEN and self._prijava_ob_zasedenem(naslov):
                 return
@@ -1554,11 +1564,20 @@ class SafeerLink:
             return link_hub.seja_s_podpisom(self._hub(), self._id(), self._odtis() or "", self._ime())
         return None
 
+    def _zeton_vabitelja(self) -> Optional[str]:
+        """Za vabilo in odobritev najprej prijava s kljucem: podpis v krogu da sredisce le vabitelju z dokazanim kljucem,
+        zeton seznanitve iz starejse razlicice ali od clana brez polnega dostopa pa tega ne dokazuje."""
+        if self._v_krogu():
+            seja = link_hub.seja_s_podpisom(self._hub(), self._id(), self._odtis() or "", self._ime())
+            if seja:
+                return seja
+        return self._zeton_http()
+
     def _odobri_kodo(self, koda: str) -> None:
         """»Vpiši kodo z druge naprave«: ta naprava je v Linku in dovoli napravo, ki kaze svojo 6-mestno kodo
         (prijavno okno Safeer Controla, Safeer OS na telefonu ali TV). Izid gre na stran kot »kodaOdobrena«."""
         naslov, odtis = self._hub(), self._odtis() or ""
-        zeton = self._zeton_http() if naslov else None
+        zeton = self._zeton_vabitelja() if naslov else None
         if not naslov or not zeton:
             self._odziv("kodaOdobrena", {"ok": False, "razlog": "ni_seznanjena"})
             return
@@ -1578,6 +1597,7 @@ class SafeerLink:
         sredisca ni (koda potem ni veljavna nikjer)."""
         from urllib.parse import urlparse
         lastni = urlparse(self._hub() or "")
+        odjav = self._odjav
         for h in link_hub.poisci_hube_mdns(1.5):
             n = str(h.get("naslov") or "")
             u = urlparse(n)
@@ -1592,8 +1612,10 @@ class SafeerLink:
                 continue
             zeton, razlog = link_hub.potrdi_kodo(n, prijava, self._id(), koda)
             if not zeton:
-                return {"ok": False, "razlog": razlog if razlog in ("prevec_poskusov", link_hub.ID_ZASEDEN)
+                return {"ok": False, "razlog": razlog if razlog in ("prevec_poskusov", link_hub.ID_ZASEDEN, link_hub.RABI_POROKA)
                         else "qr_ne_obstaja"}
+            if self._odjav != odjav:
+                return {"ok": False, "razlog": "ni_seznanjena"}      # naprava je medtem odjavljena
             self.nastavitve.podatki["hub_url"] = n
             self.nastavitve.podatki["control_token"] = zeton
             self.nastavitve.podatki["hub_fp"] = str(prijava.get("odtis", ""))
@@ -1610,7 +1632,7 @@ class SafeerLink:
         self._vabilo_rod += 1
         rod = self._vabilo_rod
         naslov, odtis = self._hub(), self._odtis() or ""
-        zeton = self._zeton_http() if naslov else None
+        zeton = self._zeton_vabitelja() if naslov else None
         if not naslov or not zeton:
             self._odziv("vabilo", {"napaka": "ni_seznanjena"})
             return
@@ -1734,6 +1756,13 @@ class SafeerLink:
             self.nastavitve.shrani()
 
     def _povezi_zaklenjeno(self) -> bool:
+        oznaka = link_krog.oznaka_odjave()          # pred zetonom
+        if oznaka == link_krog.NEZNANA_OZNAKA:
+            # Ob poznejsem branju bi bila povezava videti odjavljena in bi se ustavila za vedno.
+            znova = threading.Timer(5.0, lambda: self.povezava is None and self._povezi())
+            znova.daemon = True
+            znova.start()
+            return True
         naslov = self._hub()
         zeton = self._zeton() or ""
         # Brez zetona gre samo, ce je ta naprava v krogu zaupanja (prijava s podpisom, izvoljeni hub).
@@ -1773,6 +1802,7 @@ class SafeerLink:
             katalog=None,
             # Nezaupan racunalnik (link_seja): samo zeton te prijave, brez kroga zaupanja.
             v_krog=self._zaupana(),
+            oznaka=oznaka,
         )
         povezava.ob_sporocilu = self._na_sporocilo_huba
         povezava.ob_stanju = self._na_stanje_povezave
@@ -2670,13 +2700,19 @@ class SafeerLink:
     def _preimenuj_napravo(self, id_naprave: str = "", ime: str = "") -> None:
         zeton = self._zeton_http() if (self._hub() and self._odtis()) else None
         if not zeton:
-            self._odziv("napaka", {"koda": "hub_ni_znan", "sporocilo": "Hub ni znan."})
+            self._odziv("napaka", {"koda": "preimenovanje_ni_uspelo", "razlog": "hub_ni_znan", "id": id_naprave,
+                                   "sporocilo": "Hub ni znan."})
             return
-        ok, novo, n = link_deljenje.preimenuj_napravo(self._hub(), zeton, self._odtis() or "", id_naprave, ime)
+        try:
+            ok, novo, n = link_deljenje.preimenuj_napravo(self._hub(), zeton, self._odtis() or "", id_naprave, ime)
+        except Exception as e:  # noqa: BLE001 - stran na odgovor caka, zato mora priti vedno
+            logging.getLogger(__name__).warning("preimenovanje naprave: %s", type(e).__name__)
+            ok, novo, n = False, "", {"koda": "ime_ni_shranjeno", "sporocilo": "Imena ni bilo mogoče shraniti."}
         if ok:
             self._odziv("preimenovano", {"id": id_naprave, "ime": novo})
         else:
-            self._odziv("napaka", {"koda": "preimenovanje_ni_uspelo", "sporocilo": n["sporocilo"]})
+            self._odziv("napaka", {"koda": "preimenovanje_ni_uspelo", "razlog": str(n.get("koda") or ""), "id": id_naprave,
+                                   "sporocilo": n["sporocilo"]})
 
     def _ukaz(self, id_naprave: str = "", dejanje: str = "", parametri_json: str = "{}", ref: str = "") -> None:
         """Ukaz daljinca drugi napravi (control.command); odgovor pride kot odziv "ukaz" z istim ref."""

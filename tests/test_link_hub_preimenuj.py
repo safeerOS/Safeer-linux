@@ -91,6 +91,17 @@ class Preimenovanje(unittest.TestCase):
 
     def test_zavrnitve(self):
         self.assertEqual(self.hub.preimenuj_napravo("napacen", self.tv, "x")[0], 401)
+        # Nic se ni spremenilo: »shranjeno« bi bilo neresnicno.
+        with mock.patch.object(self.hub, "najdi", return_value=None):
+            koda, odgovor = self.hub.preimenuj_napravo("zeton", self.tv, "")
+        self.assertEqual((koda, odgovor["koda"]), (409, "naprava_ni_povezana"))
+        with mock.patch.object(link_krog.Krog, "preimenuj", return_value=False):
+            koda, odgovor = self.hub.preimenuj_napravo("zeton", self.tv, "Cisto novo")
+        self.assertEqual((koda, odgovor["koda"]), (409, "ime_ni_shranjeno"))
+        for _ in range(2):      # rezanje na 64 znakov pusti presledek na koncu
+            self.assertEqual(self.hub.preimenuj_napravo("zeton", self.pc, "a" * 63 + " b")[0], 200)
+        for _ in range(2):      # drugic se nic ne spremeni, ime pa velja
+            self.assertEqual(self.hub.preimenuj_napravo("zeton", self.pc, self.pc)[0], 200, "ime, enako id-ju")
         self.assertEqual(self.hub.preimenuj_napravo("zeton", "", "x")[1]["koda"], "manjka_device_id")
         koda, odgovor = self.hub.preimenuj_napravo("zeton", "n-0000000000000000", "x")
         self.assertEqual((koda, odgovor["koda"]), (404, "naprava_ni_v_krogu"))

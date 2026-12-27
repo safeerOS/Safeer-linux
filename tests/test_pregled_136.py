@@ -26,7 +26,7 @@ class TestPregled136(unittest.TestCase):
     def test_qr_vabilo_s_presledkom_se_porabi_enkrat(self):
         # PREGLED-136 #5: qr_id z vodilnim/koncnim presledkom ne sme izdati drugega zetona.
         hub = link_hub_streznik.Hub()
-        qr_id, skrivnost = hub.ustvari_pridruzitev()
+        qr_id, skrivnost = hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         z1, n1 = hub.pridruzi(" " + qr_id + " ", skrivnost, "naprava-1", "Prva")
         self.assertIsNotNone(z1)
         self.assertIsNone(n1)
@@ -54,7 +54,7 @@ class TestPregled136(unittest.TestCase):
                                     "payload": {"device_id": "dev-b", "name": "B", "role": "receiver",
                                                 "capabilities": ["url"], "platform": "tv", "protocol": "1"}}))
         p2.poslano.clear()
-        for tip in ("cast.devices", "cast.devices.delta", "trust.update", "pair.code", "pair.done"):
+        for tip in ("cast.devices", "cast.devices.delta", "trust.update", "trust.proposal", "pair.code", "pair.done"):
             odg = json.loads(hub.obdelaj(p1, json.dumps({"id": "x", "type": tip, "target": "dev-b", "payload": {}})))
             self.assertEqual(odg["status"], "rejected", tip)
             self.assertEqual(odg["error_code"], "sistemsko", tip)

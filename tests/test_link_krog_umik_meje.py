@@ -59,8 +59,8 @@ class UmikNeGlede(unittest.TestCase):
         self.assertEqual(ok, not self.k.je_clan(self.b))
 
     def test_neskoncen_umik_ne_obvelja(self):
-        self.k.zdruzi({"umiki": {self.b: {"umaknjeno": "NaN", "umaknil": "x"}}})
-        self.k.zdruzi({"umiki": {self.b: {"umaknjeno": float("inf"), "umaknil": "x"}}})
+        self.k.zdruzi({"umiki": {self.b: {"umaknjeno": "NaN", "umaknil": "x"}}}, lokalno=True)
+        self.k.zdruzi({"umiki": {self.b: {"umaknjeno": float("inf"), "umaknil": "x"}}}, lokalno=True)
         self.assertNotIn(self.b, self.k.umiki)
 
 

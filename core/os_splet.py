@@ -28,6 +28,7 @@ from core import (adblock, dovoljenja_strani, drm, odlozisce_varuh, os_lupina, o
                   zasebni_webkit)
 from core.config import ConfigManager, SEARCH_ENGINES, naslov_ali_iskanje, normalize_web_url, prikazni_naslov
 from core import external_apps
+from core import link_urejanje
 from core.doh_proxy import (DOH_PROVIDERS, IZBIRE_DNS, IZBIRE_NAPREJ, PRIVZETI_DNS, PRIVZETI_NAPREJ, doh_iz_nastavitev,
                              naprej_iz, nastavitve_posrednika, preizkusi_dns, razcleni_po_meri, shrani_naprej,
                              ustavi_doh_proxy)
@@ -4436,6 +4437,7 @@ class VdelaniSplet:
             zapis["napredek"] = prenos.get_estimated_progress()
             self._osvezi_prenose()
 
+        @link_urejanje._javi_spremembo
         def konec(*_):
             if zapis["stanje"] == "tece":
                 zapis["stanje"], zapis["napredek"] = "koncan", 1.0

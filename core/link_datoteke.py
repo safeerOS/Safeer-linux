@@ -1757,7 +1757,9 @@ class StreznikDatotek:
         #: Teamwork (core/link_teamwork) za POST /popravek/<id>; brez njega pot vrne 404.
         self.teamwork = None
         self.vrata = 0
-        self._zetoni: Dict[str, Tuple[str, float, float]] = {}   # zeton -> (id naprave, izdan, zadnja raba)
+        # zeton -> (id naprave, izdan, zadnja raba, jedro ob izdaji). Jedro doloca kljuc v krogu: ce je pod id-jem pozneje
+        # drug kljuc, zeton ne velja (sicer bi dobil dostop naprave, katere javni kljuc je clan vpisal pod svoj id).
+        self._zetoni: Dict[str, Tuple[str, float, float, str]] = {}
         #: Ali je naprava umaknjena iz kroga zaupanja: njeni zetoni takoj prenehajo veljati (ne sele po 12 h).
         self.umaknjena = _umaknjena_iz_kroga
         #: Ali je napravi odprta zmoznost na tem racunalniku (core/link_dostop); preizkusi ga zamenjajo.
@@ -1830,14 +1832,15 @@ class StreznikDatotek:
         dolga pavza ne padeta), a najvec NAJDLJE_S od izdaje. Naprava, ki znova vpraša za seznam, po polovici
         roka dobi novega; prejsnji velja naprej do svojega roka."""
         zdaj = time.monotonic() if zdaj is None else zdaj
+        jedro = _jedro_naprave(id_naprave)
         with self._kljucavnica:
-            for z, (n, izdan, rabljen) in list(self._zetoni.items()):
+            for z, (n, izdan, rabljen, j) in list(self._zetoni.items()):
                 if not _zeton_zivi(izdan, rabljen, zdaj):
                     self._zetoni.pop(z, None)
-                elif n == id_naprave and zdaj - izdan < ZETON_VELJA_S / 2:
+                elif n == id_naprave and j == jedro and zdaj - izdan < ZETON_VELJA_S / 2:
                     return z
             z = secrets.token_urlsafe(24)
-            self._zetoni[z] = (id_naprave, zdaj, zdaj)
+            self._zetoni[z] = (id_naprave, zdaj, zdaj, jedro)
             njeni = [k for k, v in self._zetoni.items() if v[0] == id_naprave]
             while len(njeni) > NAJVEC_ZETONOV_NA_NAPRAVO:
                 star = min(njeni, key=lambda k: self._zetoni[k][2])
@@ -1855,16 +1858,16 @@ class StreznikDatotek:
             return False
         zdaj = time.monotonic() if zdaj is None else zdaj
         naprava: Optional[str] = None
-        najden = ""
+        najden = jedro = ""
         with self._kljucavnica:
-            for z, (n, izdan, rabljen) in list(self._zetoni.items()):
+            for z, (n, izdan, rabljen, j) in list(self._zetoni.items()):
                 if hmac.compare_digest(zeton.encode(), z.encode()) and _zeton_zivi(izdan, rabljen, zdaj):
                     if self.umaknjena(n):
                         self._zetoni.pop(z, None)
                         return False
-                    naprava, najden = n, z
+                    naprava, najden, jedro = n, z, j
                     break
-        if naprava is None:
+        if naprava is None or _jedro_naprave(naprava) != jedro:
             return False
         izrecno = self.izrecno_dovoljena(naprava, oznaka, zdaj)
         if zmoznost is not None and not self.sme(naprava, zmoznost) and not izrecno:
@@ -1874,7 +1877,7 @@ class StreznikDatotek:
         with self._kljucavnica:
             v = self._zetoni.get(najden)
             if v is not None:
-                self._zetoni[najden] = (v[0], v[1], zdaj)
+                self._zetoni[najden] = (v[0], v[1], zdaj, v[3])
         return True
 
     def naprava_zetona(self, zeton: Optional[str], zdaj: Optional[float] = None) -> str:
@@ -1884,10 +1887,9 @@ class StreznikDatotek:
             return ""
         zdaj = time.monotonic() if zdaj is None else zdaj
         with self._kljucavnica:
-            for z, (n, izdan, rabljen) in self._zetoni.items():
-                if hmac.compare_digest(zeton.encode(), z.encode()) and _zeton_zivi(izdan, rabljen, zdaj):
-                    return n
-        return ""
+            naprava = next(((n, j) for z, (n, izdan, rabljen, j) in self._zetoni.items()
+                            if hmac.compare_digest(zeton.encode(), z.encode()) and _zeton_zivi(izdan, rabljen, zdaj)), None)
+        return naprava[0] if naprava and _jedro_naprave(naprava[0]) == naprava[1] else ""
 
     def dovoli_izrecno(self, id_naprave: str, oznaka: str, zdaj: Optional[float] = None) -> None:
         """Ta datoteka je napravi dosegljiva tudi brez odprtih datotek: uporabnik tega racunalnika ji jo je sam

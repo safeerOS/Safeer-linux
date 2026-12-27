@@ -42,7 +42,7 @@ import time
 import uuid
 from typing import Optional
 
-#: Ponovni zagon nove razlicice (_znova_zazeni) naroci, naj se okno odpre takoj. Spremenljivka je v
+#: Control do 1.0.149 ob ponovnem zagonu naroci novi razlicici, naj okno odpre takoj (zdaj: shranjeno stanje). Je v
 #: okolje_procesa.PREVZETE: sam Control jo tu prevzame, ko tece ena nit; v procesu Safeer OS (vgrajen Control, niti ze
 #: tecejo) jo je prevzel ze Safeer OS pred nitmi, zato uvoz okolja ne spremeni (prej os.environ.pop ob uvozu).
 from core import okolje_procesa  # noqa: E402
@@ -205,7 +205,7 @@ def _v_ozjem_krogu(id_naprave: str) -> bool:
         return bool(link_dostop.zmoznosti(str(id_naprave or "")))
     except Exception:  # noqa: BLE001
         return False
-from core.link_gledalec import (Gledalec, NapakaGledalca, Obnova, OKVIR_OBVESTILO, OKVIR_SLIKA, OKVIR_ZVOK,  # noqa: E402
+from core.link_gledalec import (Gledalec, NapakaGledalca, Obnova, Zaostanek, OKVIR_OBVESTILO, OKVIR_SLIKA, OKVIR_ZVOK,  # noqa: E402
                                 izberi_ponor, niz_cevovoda, niz_zvoka, bliznjicna_tipka, preslikaj_tipko,
                                 preslikaj_tocko, sporocilo_konca)
 from core.safeer_link import SafeerLink, _js_vrednost, _obmocje_zaslona, _vprasaj  # noqa: E402
@@ -312,6 +312,9 @@ def prevzemi_seznanitev_brskalnika(nastavitve: link_hub.Nastavitve, id_naprave: 
     """
     if nastavitve.get("control_token") and nastavitve.get("hub_fp"):
         return False  # Control je ze seznanjen sam
+    from core import link_krog
+    if link_krog.oznaka_odjave():
+        return False  # uporabnik je napravo odjavil: znova jo poveze samo s kodo
     pot = os.path.join(link_hub.NASTAVITVE_MAPA, "link.json")
     try:
         with open(pot, "r", encoding="utf-8") as d:
@@ -775,7 +778,7 @@ class _VrsticaGledalca:
         self._napis_cas = GLib.timeout_add(4000, nazaj)
         return False
 
-    def dodaj_izbiro(self, opis: str, imena: list, izbran: int, ob_izbiri) -> None:
+    def dodaj_izbiro(self, opis: str, imena: list, izbran: int, ob_izbiri) -> Gtk.DropDown:
         """Spustni seznam v vrstici (kakovost, monitor): dosegljiv s tipkovnico (Tab, presledek, puscice)."""
         seznam = Gtk.DropDown.new_from_strings(imena)
         seznam.set_selected(izbran)
@@ -783,6 +786,7 @@ class _VrsticaGledalca:
         seznam.update_property([Gtk.AccessibleProperty.LABEL], [opis])
         seznam.connect("notify::selected", lambda s, _p: ob_izbiri(s.get_selected()))
         self.skatla.insert_child_after(seznam, self.gumb_prilepi)
+        return seznam
 
     def preklici_lepljenje(self) -> None:
         if self._lepi_cas:
@@ -968,7 +972,7 @@ class OddaljeniGledalec(Gtk.Window):
         self._obnova_cas = 0
         self._ima_monitorje = False
         izbrana = _IZBIRA_ZASLONA.get(id_naprave, {}).get("quality", "najvisja")
-        self.vrstica.dodaj_izbiro(
+        self.izbira_kakovosti = self.vrstica.dodaj_izbiro(
             self.vrstica.t("kakovost"), [self.vrstica.t("k_" + k) for k in KAKOVOSTI_GLEDALCA],
             KAKOVOSTI_GLEDALCA.index(izbrana), lambda i: self._izberi("quality", KAKOVOSTI_GLEDALCA[i]))
         self.gumb_zvok = Gtk.ToggleButton(label=self.vrstica.t("zvok"))
@@ -1031,6 +1035,16 @@ class OddaljeniGledalec(Gtk.Window):
             self.vrstica.gumb_prilepi.set_sensitive(True)
         self.obnova.ponastavi()
         self._ponovi()
+
+    def _znizaj_kakovost(self, gledalec) -> bool:
+        """Ta naprava slike ne dohaja (link_gledalec.Zaostanek): ena stopnja nize; seznam odpre novo sejo."""
+        izbrana = _IZBIRA_ZASLONA.get(self.id_naprave, {}).get("quality", "najvisja")
+        nizja = KAKOVOSTI_GLEDALCA.index(izbrana) + 1
+        if not self.zaprto and self.gledalec is gledalec and nizja < len(KAKOVOSTI_GLEDALCA):
+            print("[SafeerControl] oddaljeni zaslon zaostaja, kakovost: %s" % KAKOVOSTI_GLEDALCA[nizja], flush=True)
+            self.izbira_kakovosti.set_selected(nizja)
+            self.vrstica.sporoci(self.vrstica.t("kakovost_nizja"))
+        return False
 
     def _preklopi_lino(self, vklopljeno: bool) -> None:
         if vklopljeno == bool(_IZBIRA_ZASLONA.get(self.id_naprave, {}).get("lina")):
@@ -1212,6 +1226,7 @@ class OddaljeniGledalec(Gtk.Window):
                 self._glava = dict(glava.podatki or {})
                 GLib.idle_add(self._povezano, gledalec)
                 zvok = self._pripravi_zvok(self._glava.get("zvok"), gledalec)
+                zaostanek: Optional[Zaostanek] = Zaostanek()
                 for vrsta, telo in gledalec.okvirji():
                     if self.zaprto or self.gledalec is not gledalec:
                         break
@@ -1227,6 +1242,10 @@ class OddaljeniGledalec(Gtk.Window):
                         appsrc = self.appsrc
                         if appsrc is None or appsrc.emit("push-buffer", medpomnilnik) == self.Gst.FlowReturn.ERROR:
                             raise RuntimeError("Dekoder slike se je ustavil.")
+                        if zaostanek is not None and zaostanek.vstavljeno(
+                                len(telo), appsrc.get_property("current-level-bytes"), time.monotonic()):
+                            zaostanek = None             # enkrat na sejo; nova seja ima svojo meritev
+                            GLib.idle_add(self._znizaj_kakovost, gledalec)
                     elif vrsta == OKVIR_OBVESTILO:
                         obvestilo = json.loads(telo.decode("utf-8"))
                         if "kazalec" in obvestilo and ("oblika" in obvestilo or "viden" in obvestilo):
@@ -1271,7 +1290,8 @@ class OddaljeniGledalec(Gtk.Window):
         if isinstance(profil, dict) and profil.get("opis"):
             ime = str(self.vrstica.ime or "").split(" · ")[0]
             self.vrstica.ime = (ime + " · " if ime else "") + str(profil["opis"])[:160]
-            self.vrstica.napis.set_text(self.vrstica.ime)
+            if not self.vrstica._napis_cas:          # kratko sporocilo (npr. o nizji kakovosti) se iztece samo
+                self.vrstica.napis.set_text(self.vrstica.ime)
         return False
 
     #: Oblike kazalca Safeer -> imena CSS za Gdk.Cursor (vir: core/link_kazalec.py).
@@ -1528,6 +1548,10 @@ class SafeerControl(_OSNOVA):
         self._nova_cakanje = None
         self._nova_razlicica = ""
         self._ponovni_zagon = False
+        self._okno_zahtevano = None      # kdaj je uporabnik odprl okno, ki ga pokaze sele nova razlicica (monotonic)
+        self._okno_vprasanje = False
+        self._okno_razdelek = ""
+        self._koda_ob_zagonu = self._stanje_kode()
         # Deljene mape za televizor; seznam poti je v control.json ("deljene_mape").
         mape = self.nastavitve.get("deljene_mape")
         # Ena privolitev v Linku (lastnik 25. 10. 2026 10:49): naprava v ozjem krogu vidi tudi domaco mapo (brez skritih
@@ -1786,7 +1810,10 @@ class SafeerControl(_OSNOVA):
 
     def dostop_odpri_naprave(self) -> None:
         """Klik na obvestilo: okno Safeer Control na seznamu naprav (nic ne odobri)."""
+        self._okno_razdelek = "naprave"          # ce okno odpre sele nova razlicica
         self.pokazi_okno()
+        if self._okno_zahtevano is None:
+            self._okno_razdelek = ""
         if self.link is not None:
             self.link._odziv("razdelek", "naprave")
 
@@ -2325,6 +2352,8 @@ class SafeerControl(_OSNOVA):
         ali »brez povezave« se zapre in uporabnik je spet v Safeer OS."""
         if self.link is None:
             self._pripravi_link()
+        if self.link.okno is None and self._raje_nova_razlicica("prijava"):
+            return
         self._iz_os = True
         if self.link.nastavitve.get("brez_povezave"):
             self.link._povezi_naprave()        # prej izbral »brez povezave«: spet prijavno okno
@@ -2333,11 +2362,15 @@ class SafeerControl(_OSNOVA):
             X11.nad_vsemi(self.link.okno, True)
             self.link.okno.present()
 
+    _JS_NOVA_NAPRAVA = "window.safeerLinkOdpri && safeerLinkOdpri('novaNaprava')"
+
     def nova_naprava(self) -> None:
         """»Poveži novo napravo« iz Safeer OS: okno Control z QR kodo za nov telefon ali tablico."""
         if self.link is None:
             self._pripravi_link()
-        koda = "window.safeerLinkOdpri && safeerLinkOdpri('novaNaprava')"
+        if self.link.okno is None and self._raje_nova_razlicica("nova"):
+            return
+        koda = self._JS_NOVA_NAPRAVA
         nalozena = self.link.pogled is not None
         self.link.ob_nalozitvi_js = "" if nalozena else koda
         self.pokazi_okno()
@@ -3044,9 +3077,13 @@ class SafeerControl(_OSNOVA):
         if self.link.okno is not None:
             self.link.okno.present()
             return
+        if self._raje_nova_razlicica():
+            return
         self.link.pokazi()
         if self.link.okno is not None:
             self._dodaj_okno(self.link.okno)
+            os_stabilnost.obnovi_ob_padcu(WebKit2, GLib, self.link.pogled, "safeer-control", "link")
+            self.link.pogled.connect("web-process-terminated", lambda *_a: self._raje_nova_razlicica())
 
     # ------------------------------------------------------------------ posodobitve s safeer.si (pladenj)
     def _posodobitve_razlicice(self) -> dict:
@@ -3160,6 +3197,10 @@ class SafeerControl(_OSNOVA):
                 from core import varuh_procesov
                 varuh_procesov.obvesti("READY=1")
             return
+        if self._prva_aktivacija and not VGRAJEN:      # zagon iz menija: razdelek in staro obvestilo prejsnje razlicice
+            if self.link is None:
+                self._pripravi_link()
+            self._okno_po_novi_razlicici()
         self._prva_aktivacija = False
         if VGRAJEN and time.time() - self._ZAGNAN_OB < self.ZAGON_BREZ_OKNA_S:
             # Ob prijavi samozagon locenega Controla (`safeer-control --ozadje`, tudi starejsi paket .deb) najde ime na
@@ -3168,11 +3209,6 @@ class SafeerControl(_OSNOVA):
             # Velja samo za golo aktivacijo (samozagon): meni (_pokazi_tekocega) poslje dejanje »okno«, Safeer OS klice
             # pokazi_okno neposredno, pladenj tudi - ti okno odprejo takoj.
             print("[SafeerControl] aktivacija ob zagonu seje prezrta (namizje najprej)", flush=True)
-            return
-        # Program je tekel v ozadju, medtem pa je bil posodobljen: namesto starega okna odpremo novo
-        # razlicico (uporabniku ni treba vedeti, da je bilo treba kaj znova zagnati).
-        if self._koda_posodobljena() and (self.link is None or self.link.okno is None):
-            self._znova_zazeni()
             return
         self.pokazi_okno()
 
@@ -3195,7 +3231,7 @@ class SafeerControl(_OSNOVA):
             except Exception as e:  # noqa: BLE001
                 print("[SafeerControl] nova gradnja WebKita, spremljanje:", e, flush=True)
 
-    def _ob_novi_razlicici(self, nova: str) -> None:
+    def _ob_novi_razlicici(self, nova: str, tiho: bool = False) -> None:
         print("[SafeerControl] namescena je nova razlicica %s (tece %s)" % (nova, APP_VERSION), flush=True)
         self._nova_razlicica = nova
         if self._nova_cakanje is not None:
@@ -3206,8 +3242,16 @@ class SafeerControl(_OSNOVA):
         # Odprto okno Controla = uporabnik ga uporablja: kot pri Safeer OS pocakamo, da ni dejaven.
         self._nova_cakanje = nova_razlicica.Cakanje(
             GLib, self.zaposlenost, lambda: nova_razlicica.nedejavnost_s(Gio, GLib),
-            lambda: nova_razlicica.zaslon_zaklenjen(Gio, GLib) or not okno_odprto(), self._znova_v_novo)
-        self._nova_cakanje.zacni()
+            lambda: nova_razlicica.zaslon_zaklenjen(Gio, GLib) or not okno_odprto(), self._znova_v_novo,
+            ob_cakanju=self._obvesti_novo_razlicico)
+        self._nova_cakanje.zacni(tiho)
+
+    def _obvesti_novo_razlicico(self, _razlog: str = "") -> None:
+        """Nova razlicica mora pocakati (prenos, zaslon, dejaven uporabnik): kaj se bo zgodilo in gumb za takojsen zagon."""
+        from core import obvestila
+        naslov, besedilo, gumbi = nova_razlicica.sporocilo(self._nova_cakanje, _jezik_controla(self), "Safeer Control",
+                                                           self._nova_razlicica)
+        obvestila.poslji(naslov, besedilo, "safeer-control-nova-razlicica", gumbi=gumbi, app=self, dbus=True)
 
     def zaposlenost(self) -> str:
         """Kaj Control ta trenutek dela, da ga ponovni zagon ne sme prekiniti ("" = nic). Klice tudi Safeer OS, ko
@@ -3235,8 +3279,13 @@ class SafeerControl(_OSNOVA):
     def _znova_v_novo(self) -> None:
         if self._ponovni_zagon:
             return
+        from core import obvestila
         odprto = bool(self.link is not None and self.link.okno is not None and self.link.okno.get_visible())
-        nova_razlicica.shrani_stanje("safeer-control", {"iz": APP_VERSION, "v": self._nova_razlicica, "okno": odprto})
+        self._nova_razlicica = self._razlicica_na_disku()      # klik med namestitvijo je lahko prebral se staro
+        nova_razlicica.shrani_stanje("safeer-control", {
+            "iz": APP_VERSION, "v": self._nova_razlicica, "okno": odprto or (
+                self._okno_zahtevano is not None and time.monotonic() - self._okno_zahtevano < self.OKNO_VELJA_S),
+            "razdelek": self._okno_razdelek, "obvestilo": obvestila.stevilka("safeer-control-nova-razlicica")})
         print("[SafeerControl] zaganjam novo razlicico %s" % self._nova_razlicica, flush=True)
         self._ponovni_zagon = True
         self.koncaj()
@@ -3244,47 +3293,97 @@ class SafeerControl(_OSNOVA):
     def _okno_po_novi_razlicici(self) -> bool:
         """Ali je bilo okno odprto, ko se je zamenjala razlicica (shranjeno stanje, core/nova_razlicica.py)."""
         try:
-            return bool(nova_razlicica.preberi_stanje("safeer-control", APP_VERSION).get("okno"))
+            stanje = nova_razlicica.preberi_stanje("safeer-control", APP_VERSION)
+            if stanje.get("obvestilo"):
+                from core import obvestila
+                obvestila.zapri_stevilko(stanje["obvestilo"])
+            if stanje.get("razdelek") == "naprave":
+                self.link.ob_nalozitvi_js = "window.safeerLinkOdziv && window.safeerLinkOdziv('razdelek', 'naprave');"
+            elif stanje.get("razdelek") == "nova":
+                self.link.ob_nalozitvi_js = SafeerControl._JS_NOVA_NAPRAVA
+            elif stanje.get("razdelek") == "prijava" and stanje.get("okno"):
+                GLib.idle_add(lambda: (self.prijava_iz_os(), False)[1])     # po odprtju okna: nad vsemi, po prijavi se zapre
+            return bool(stanje.get("okno"))
         except Exception:  # noqa: BLE001
             return False
 
     def _okno_iz_menija(self) -> None:
         """Dejanje »okno« (zagon iz menija, ko Control ze tece): kot do_activate, brez cakanja ob zagonu seje."""
-        if self._koda_posodobljena() and (self.link is None or self.link.okno is None):
-            self._znova_zazeni()
-            return
         self.pokazi_okno()
 
     _ZAGNAN_OB = time.time()
     #: Toliko sekund po zagonu vgrajenega Controla zunanja aktivacija ne odpre okna (samozagon ob prijavi).
     ZAGON_BREZ_OKNA_S = 60
+    #: Klik, na katerega je nova razlicica cakala dlje (dolg prenos), je pozabljen: okno se ne odpre samo.
+    OKNO_VELJA_S = 600
     _DATOTEKE_KODE = ("safeer_control.py", "core/safeer_link.py", "core/link_hub.py",
                       "assets/link/link.js", "assets/link/index.html", "assets/link/daljinec.js")
 
-    def _koda_posodobljena(self) -> bool:
+    def _stanje_kode(self) -> list:
+        """Inode in ctime datotek kode (dpkg pusti mtime iz paketa, ctime se ob menjavi spremeni), zadnji je odtis gradnje WebKita
+        (vsebina: postinst datoteke iste gradnje samo poveze, kar ctime tudi spremeni)."""
+        stanje = []
         for ime in self._DATOTEKE_KODE:
             try:
-                if os.path.getmtime(os.path.join(KOREN, ime)) > self._ZAGNAN_OB + 1:
-                    return True
+                st = os.stat(os.path.join(KOREN, ime))
+                stanje.append((st.st_ino, st.st_ctime_ns))
             except OSError:
-                continue
-        return False
+                stanje.append(0)
+        return [*stanje, nova_razlicica.beri(zasebni_webkit.pot_odtisa() or "")]
 
-    def _znova_zazeni(self) -> None:
-        if VGRAJEN:
-            # V procesu Safeer OS: nova razlicica pride z naslednjim zagonom Safeer OS; okno pokazemo takoj.
-            self.pokazi_okno()
+    def _koda_posodobljena(self) -> bool:
+        # Primerjava s stanjem ob zagonu, ne z uro: ob napacni uri racunalnika bi se Control zaganjal v krogu.
+        return self._stanje_kode() != self._koda_ob_zagonu
+
+    def _webkit_zamenjan(self) -> bool:
+        return self._stanje_kode()[-1] != self._koda_ob_zagonu[-1]
+
+    def _raje_nova_razlicica(self, razdelek: str = "") -> bool:
+        """True: tekli smo med posodobitvijo in novo okno WebKita bi bilo belo - namesto njega zahtevamo novo razlicico.
+        Zazene jo Cakanje (en casovnik, nikoli sredi namestitve), okno odpre ona (_okno_po_novi_razlicici)."""
+        if VGRAJEN:      # znova se zazene Safeer OS; njegovega okna Controla zamenjana koda brez WebKita ne pobeli
+            if not self._webkit_zamenjan():
+                return False
+            from core import en_proces
+            os_app = en_proces.os_app()
+            cakanje = os_app.zahtevaj_novo_razlicico()
+            self._povej_novo_razlicico("Safeer OS", os_app._nova_razlicica, cakanje, os_app._obvesti_novo_razlicico)
+            return True
+        if not nova_razlicica.velja(KOREN) or not self._koda_posodobljena():
+            return False
+        if self._koncano or self._ponovni_zagon:
+            return True
+        self._okno_zahtevano = time.monotonic()
+        self._okno_razdelek = razdelek or self._okno_razdelek
+        if self._nova_cakanje is None:
+            self._ob_novi_razlicici(self._razlicica_na_disku(), tiho=True)
+        self._nova_cakanje.zahtevaj()
+        self._povej_novo_razlicico("Safeer Control", self._nova_razlicica, self._nova_cakanje, self._obvesti_novo_razlicico)
+        return True
+
+    def _povej_novo_razlicico(self, program: str, razlicica: str, cakanje, obvesti) -> None:
+        """Uporabnik je kliknil, okna pa se ni (prenos, namestitev): zakaj in gumb. Pogovorno okno GTK, ker obvestilo brez
+        streznika obvestil ne bi bilo vidno; eno, ne glede na stevilo klikov."""
+        if cakanje is None or cakanje.koncano or self._okno_vprasanje:
             return
-        print("[SafeerControl] Koda je posodobljena; zaganjam novo razlicico.")
+        jezik = _jezik_controla(self)
+        naslov, besedilo, gumbi = nova_razlicica.sporocilo(cakanje, jezik, program, razlicica)
+
+        def odgovor(i: int) -> None:
+            self._okno_vprasanje = False
+            if gumbi and i == 0:
+                cakanje.zdaj()
         try:
-            self.koncaj_brez_izhoda()
-        except Exception:
-            pass
-        # Pladenj ostane (--ozadje), okno pa se odpre takoj, ker ga je uporabnik pravkar zahteval.
-        argv = [a for a in sys.argv if a != "--ozadje"] + ["--ozadje"]
-        # Okolje novemu procesu damo sami (execve): okolja tega procesa ne spreminjamo, ker v njem tecejo niti.
-        py = okolje_procesa.python_ukaz()
-        os.execve(py[0], py + argv, dict(os.environ, SAFEER_CONTROL_ODPRI="1"))
+            self._okno_vprasanje = True
+            _vprasaj(None, naslov, besedilo, [g[1] for g in gumbi] + [nova_razlicica.besedila(jezik, "", "")["vredu"]], odgovor)
+        except Exception as e:  # noqa: BLE001 - GTK < 4.10 nima AlertDialog
+            self._okno_vprasanje = False
+            print("[SafeerControl] nova razlicica, pogovorno okno:", e, flush=True)
+            obvesti("")
+
+    @staticmethod
+    def _razlicica_na_disku() -> str:
+        return nova_razlicica.beri(os.path.join(KOREN, "packaging", "VERSION_CONTROL")) or APP_VERSION
 
     # ------------------------------------------------------------------
     # Odpiranje naslovov: gledalec zaslona s Huba v svojem oknu, vse drugo v sistemskem brskalniku
@@ -3492,6 +3591,8 @@ class SafeerControl(_OSNOVA):
         """Deljen zaslon druge naprave: stran gledalca s Huba v svojem oknu Controla. Ce naprava to
         zna (Safeer Vnos na tablici), jo iz tega okna upravljas z misko in tipkovnico."""
         if self.gledalec is None:
+            if self._raje_nova_razlicica():
+                return
             upravitelj = self.upravitelj_gledalca(WebKit2, self._vnos_iz_gledalca)
             odlozisce_varuh.dodaj(WebKit2, upravitelj)
             pogled = WebKit2.WebView(web_context=self.web_context, user_content_manager=upravitelj)

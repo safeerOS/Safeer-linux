@@ -36,7 +36,7 @@ import urllib.parse
 import urllib.request
 from typing import Iterable, Callable, Dict, List, Optional, Tuple
 
-from core import https_prenos, os_deskriptorji, storitve_na_zahtevo
+from core import https_prenos, link_urejanje, os_deskriptorji, storitve_na_zahtevo
 
 RQBIT_RAZLICICA = "9.0.1"
 #: Uradne izdaje (github.com/ikatson/rqbit/releases/tag/v9.0.1) in njihov SHA-256 iz GitHubovega "digest".
@@ -827,6 +827,7 @@ class Torrenti:
         pot = os.path.realpath(os.path.join(koren, mapa)) if mapa else ""
         return bool(pot) and (pot == koren or pot.startswith(koren + os.sep))
 
+    @link_urejanje._javi_spremembo
     def odstrani(self, tid: int, z_datotekami: bool = False) -> bool:
         if not self.tece():
             return False

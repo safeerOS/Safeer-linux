@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest import mock
 
-from core import link_krog
+from core import link_dostop, link_krog
 from tests import test_link_mesh as tm
 from tests.test_link_krog_umik_meje import _tuj_kljuc
 from tests.test_link_mesh import povezi, prijava
@@ -33,7 +33,7 @@ class HubPosiljatelj(tm.Sredisca):
         tv = prijava(self.a, "tv")
         prijava(self.b, "pc")
         ab, _ = povezi(self.a, self.b)
-        for tip in ("trust.update", "cast.devices", "pair.invite.ok"):
+        for tip in ("trust.update", "trust.proposal", "cast.devices", "pair.invite.ok"):
             self._route(ab, json.dumps({"type": tip, "sender": "pc", "payload": {}}))
             self.assertFalse([m for m in tv.vrste(tip) if m.get("sender") == "pc"], tip)
 
@@ -44,8 +44,10 @@ class HubPosiljatelj(tm.Sredisca):
         for tip in ("pair.invite.ok", "pair.ack"):
             self._route(ab, json.dumps({"type": tip, "payload": {"secret": "x", "fp": "ab" * 32}}))
             self.assertFalse([m for m in tv.vrste(tip) if (m.get("payload") or {}).get("secret") == "x"], tip)
-        self._route(ab, json.dumps({"type": "pair.code", "payload": {"code": "123456"}}))
-        self.assertIsNotNone(tv.zadnje("pair.code"))
+        for porok in (False, True):             # kodo dobi samo naprava, ki sme porociti novo
+            with mock.patch.object(link_dostop, "je_porok", return_value=porok):
+                self._route(ab, json.dumps({"type": "pair.code", "payload": {"code": "123456"}}))
+            self.assertEqual(tv.zadnje("pair.code") is not None, porok)
 
     def test_relay_ne_govori_za_tujca_ali_za_nas(self):
         tv = prijava(self.a, "tv")

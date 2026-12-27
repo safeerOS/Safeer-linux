@@ -196,7 +196,9 @@ class NovaRazlicicaObvestilo(unittest.TestCase):
             s = f.read()
         self.assertIn('stanje["obvestilo"] = obvestila.stevilka("safeer-nova-razlicica")', s)
         self.assertIn("obvestila.zapri_stevilko", s)
-        self.assertRegex(s, r'"safeer-nova-razlicica", gumbi=\[\("zdaj"[^\n]*\n[^\n]*dbus=True\)')
+        # Naslov, besedilo in gumb »zdaj« (med namestitvijo brez njega) da nova_razlicica.sporocilo.
+        self.assertRegex(s, r'naslov, besedilo, gumbi = nova_razlicica\.sporocilo\(self\._nova_cakanje, ')
+        self.assertIn('obvestila.poslji(naslov, besedilo, "safeer-nova-razlicica", gumbi=gumbi, app=self, dbus=True)', s)
 
 
 if __name__ == "__main__":

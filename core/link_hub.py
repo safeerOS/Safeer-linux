@@ -425,11 +425,17 @@ NACIN_SPAKE2 = "spake2"
 IDENTITETA_HUBA = "safeer-link-hub"
 #: Sredisce seznanitve (koda, QR) ne izda zetona za id, ki je ze v krogu (link_hub_streznik.Hub._id_ze_v_krogu, 409).
 ID_ZASEDEN = "id_zaseden"
+#: Isti odgovor 409 s poljem `reason`: naprave brez dokaza kljuca clan brez polnega dostopa ne more dodati.
+RABI_POROKA = "rabi_poroka"
 
 
 def _id_zaseden(koda: int, odgovor) -> bool:
     return koda == 409 and isinstance(odgovor, dict) and \
         ID_ZASEDEN in (str(odgovor.get("code") or ""), str(odgovor.get("error_code") or ""))
+
+
+def _razlog(odgovor: dict) -> str:
+    return RABI_POROKA if odgovor.get("reason") == RABI_POROKA else str(odgovor.get("code") or "")
 
 
 def zacni_seznanitev(ws_naslov: str, device_id: str, ime: str) -> Optional[dict]:
@@ -469,7 +475,7 @@ def zacni_seznanitev(ws_naslov: str, device_id: str, ime: str) -> Optional[dict]
 def potrdi_kodo(ws_naslov: str, prijava: dict, device_id: str, koda: str) -> Tuple[Optional[str], str]:
     """Dokaze Hubu, da poznamo kodo z njegovega zaslona (SPAKE2, RFC 9382), ne da bi
     jo poslali. Vrne (zeton, "") ob uspehu, sicer (None, razlog): napacna_koda,
-    prevec_poskusov, prijava_ne_obstaja, povezava_ni_uspela, id_zaseden (naprava je ze v krogu).
+    prevec_poskusov, prijava_ne_obstaja, povezava_ni_uspela, id_zaseden (naprava je ze v krogu), rabi_poroka.
     """
     osnova = _osnova(ws_naslov)
     odtis = str(prijava.get("odtis", "") or "")
@@ -496,11 +502,12 @@ def potrdi_kodo(ws_naslov: str, prijava: dict, device_id: str, koda: str) -> Tup
         # mu ne posljemo; poskus pri njem vseeno steje.
         return None, "napacna_koda"
     k2, o2 = _zahteva(osnova + "/cast/pair/finish",
-                      {"pair_id": pair_id, "device_id": device_id, "cb": cb.hex()},
+                      {"pair_id": pair_id, "device_id": device_id, "cb": cb.hex(),
+                       **link_krog.dokaz_kljuca(odtis, pair_id, device_id)},
                       odtis=odtis)
     zeton = o2.get("token")
     if k2 != 200 or not isinstance(zeton, str) or not zeton:
-        return None, str(o2.get("code", "") or "") or "napacna_koda"
+        return None, _razlog(o2) or "napacna_koda"
     return zeton, ""
 
 
@@ -581,10 +588,11 @@ def zacni_qr(ws_naslov: str, device_id: str, ime: str, platforma: str = PLATFORM
         return {"napaka": "hub_star"} if st in (404, 405) else None
     odtis = videni.lower()
     izziv = IzzivKode(koda_naprave, device_id, odtis)
+    zgoscena = hashlib.sha256(skrivnost.encode("utf-8")).hexdigest()
     koda, odgovor, videni = link_tls.zahteva(osnova + "/cast/pair/qr/start", {
         "device_id": device_id, "name": ime, "platform": platforma,
-        "secret_sha256": hashlib.sha256(skrivnost.encode("utf-8")).hexdigest(), "poll_secret": prevzem,
-        "pake_pb": izziv.pb.hex()}, pripeti=odtis)
+        "secret_sha256": zgoscena, "poll_secret": prevzem,
+        "pake_pb": izziv.pb.hex(), **link_krog.dokaz_kljuca(odtis, zgoscena, device_id)}, pripeti=odtis)
     if koda == 404 or koda == 405:
         return {"napaka": "hub_star"}
     if _id_zaseden(koda, odgovor):
@@ -675,7 +683,7 @@ def odobri_kodo(ws_naslov: str, zeton: str, odtis: str, koda: str) -> dict:
                            zeton=zeton, odtis=odtis, timeout=12.0)
     if st == 200 and odgovor.get("approved"):
         return {"ok": True, "ime": str(odgovor.get("name") or "")}
-    razlog = str(odgovor.get("code") or odgovor.get("koda") or "") if isinstance(odgovor, dict) else ""
+    razlog = _razlog(odgovor) or str(odgovor.get("koda") or "") if isinstance(odgovor, dict) else ""
     if st in (401, 403):
         razlog = "ni_seznanjena"
     elif st == 429:
@@ -739,13 +747,16 @@ def _odtis_za_podpis(osnova: str, odtis: str) -> str:
     return str(odtis or "").lower() if osnova.startswith("https://") and odtis else ""
 
 
-def vzemi_vstopnico_s_podpisom(ws_naslov: str, device_id: str, odtis: str, ime: str = "") -> Tuple[Optional[str], int]:
+def vzemi_vstopnico_s_podpisom(ws_naslov: str, device_id: str, odtis: str, ime: str = "",
+                               oznaka: Optional[str] = None) -> Tuple[Optional[str], int]:
     """(vstopnica, koda HTTP) s podpisom kljuca naprave (core/link_krog.py).
 
     Hub poslje enkratni izziv, naprava podpise izziv + odtis huba + svoj id; hub preveri podpis
     s kljucem iz kroga zaupanja. Zeton pri tem ni potreben - tako prezivimo zamenjavo huba.
     Koda 401 pomeni, da hub te naprave (s tem kljucem) v krogu nima.
+    `oznaka`: oznaka odjave, prebrana pred odlocitvijo za prijavo (link_krog.sprejmi).
     """
+    oznaka = link_krog.oznaka_odjave() if oznaka is None else oznaka
     osnova = _osnova(ws_naslov)
     # Samo prek TLS s pripetim odtisom in podpis samo tega odtisa: po http (star ws:// v nastavitvah) bi napadalec v LAN
     # posredoval izziv pravega sredisca in z nasim podpisom dobil sejo (neodvisni pregled, 19. 10. 2026).
@@ -774,7 +785,7 @@ def vzemi_vstopnico_s_podpisom(ws_naslov: str, device_id: str, odtis: str, ime: 
         return None, koda
     krog = odgovor.get("ring")
     if isinstance(krog, dict):
-        link_krog.sprejmi(krog)
+        link_krog.sprejmi(krog, oznaka)
     vstopnica = odgovor.get("ticket")
     return (vstopnica if isinstance(vstopnica, str) and vstopnica else None), koda
 
@@ -870,25 +881,31 @@ def preklici_vabilo(ws_naslov: str, zeton: str, odtis: str, qr_id: str) -> None:
 def odidi(ws_naslov: str, zeton: str, odtis: str) -> bool:
     """Ta naprava zapusti Safeer Link: sredisce pozabi njen zeton in jo umakne iz kroga zaupanja."""
     try:
-        koda, _ = _zahteva(_osnova(ws_naslov) + "/cast/devices/leave", {}, zeton=zeton, odtis=odtis, timeout=4.0)
+        umiki = link_krog.krog().umiki_odhoda()
+    except Exception:  # noqa: BLE001 - brez kljuca umik podpise sredisce
+        umiki = {}
+    try:
+        koda, _ = _zahteva(_osnova(ws_naslov) + "/cast/devices/leave", {"umiki": umiki} if umiki else {}, zeton=zeton, odtis=odtis, timeout=4.0)
     except Exception:
         return False
     return koda == 200
 
 
-def vpisi_v_krog(ws_naslov: str, zeton: str, odtis: str, ime: str) -> bool:
+def vpisi_v_krog(ws_naslov: str, zeton: str, odtis: str, ime: str, device_id: str = "", oznaka: Optional[str] = None) -> bool:
     """Z veljavnim zetonom vpise kljuc te naprave v krog zaupanja huba (enkrat; potem gre s podpisom)."""
+    oznaka = link_krog.oznaka_odjave() if oznaka is None else oznaka
     try:
         kljuc = link_krog.javni_kljuc_b64()
     except Exception:
         return False
     koda, odgovor = _zahteva(_osnova(ws_naslov) + "/cast/trust/enroll",
-                             {"pubkey": kljuc, "name": ime, "platform": PLATFORMA}, zeton=zeton, odtis=odtis)
+                             {**(link_krog.dokaz_kljuca(odtis, zeton, device_id) if device_id else {}),
+                              "device_id": device_id, "pubkey": kljuc, "name": ime, "platform": PLATFORMA}, zeton=zeton, odtis=odtis)
     if koda != 200:
         return False
     krog = odgovor.get("ring")
     if isinstance(krog, dict):
-        link_krog.sprejmi(krog)
+        link_krog.sprejmi(krog, oznaka)
     return True
 
 
@@ -1284,7 +1301,8 @@ class Povezava:
     def __init__(self, ws_naslov: str, zeton: str, device_id: str, ime: str,
                  sinhronizira: bool = False, odtis: Optional[str] = None,
                  dodatne_zmoznosti: Optional[List[str]] = None,
-                 katalog: Optional[Callable[[], dict]] = None, v_krog: bool = True) -> None:
+                 katalog: Optional[Callable[[], dict]] = None, v_krog: bool = True, oznaka: Optional[str] = None) -> None:
+        """[oznaka]: oznaka odjave (link_krog.oznaka_odjave), prebrana PRED zetonom; po poznejsi odjavi se povezava ne odpre."""
         self.ws_naslov = ws_naslov
         # False za racunalnik, ki mu uporabnik ni zaupal (core/link_seja.py): brez prijave s podpisom
         # in brez vpisa v krog zaupanja - povezava velja samo z zetonom te prijave.
@@ -1330,6 +1348,7 @@ class Povezava:
         self._prebuditev = threading.Event()
         # Seznam naprav iz posnetka in sprememb (core/link_spremembe.py); nov ob vsaki povezavi - prvo je vedno posnetek.
         self._seznam = link_spremembe.Prejemnik()
+        self._oznaka_odjave = link_krog.oznaka_odjave() if oznaka is None else oznaka
 
     def _odpri(self) -> bool:
         """Ena vzpostavitev: vstopnica, rokovanje, prijava. Brez cakanja."""
@@ -1337,6 +1356,9 @@ class Povezava:
         # cistem besedilu. Hub brez TLS naj se posodobi; naprava brez odtisa naj se
         # znova seznani.
         if not self.ws_naslov.startswith("wss://") or not self.odtis:
+            return False
+        if link_krog.oznaka_odjave() != self._oznaka_odjave:
+            self.zapri()                    # naprava je medtem odjavljena: z zetonom izpred odjave se ne prijavi znova
             return False
         vstopnica: Optional[str] = None
         # Najprej s podpisom kljuca naprave (krog zaupanja): zeton ni potreben, zato ta pot
@@ -1354,7 +1376,8 @@ class Povezava:
         koda_podpisa: Optional[int] = None
         if s_podpisom:
             try:
-                vstopnica, koda = vzemi_vstopnico_s_podpisom(self.ws_naslov, self.device_id, self.odtis, self.ime)
+                vstopnica, koda = vzemi_vstopnico_s_podpisom(self.ws_naslov, self.device_id, self.odtis, self.ime,
+                                                             self._oznaka_odjave)
             except Exception:
                 # Izjema (npr. odgovor huba, ki ni slovar) ne sme koncati niti _zanka: gremo naprej z zetonom.
                 vstopnica, koda = None, 0
@@ -1385,13 +1408,13 @@ class Povezava:
                 # Zeton je veljaven: vpisemo kljuc naprave v krog, da gre naslednjic s podpisom.
                 # Starejsi hub brez kroga vrne 404 - nic hudega, ostanemo pri zetonu.
                 try:
-                    if vpisi_v_krog(self.ws_naslov, self.zeton, self.odtis, self.ime):
+                    if vpisi_v_krog(self.ws_naslov, self.zeton, self.odtis, self.ime, self.device_id, self._oznaka_odjave):
                         self.vpisana_v_krog = True
                         if popravi:
                             # Vstopnica z zetonom je vezana na napravo zetona; s podpisom na nas id
                             # (tudi alias), zato jo po popravljenem vpisu vzamemo znova s podpisom.
                             nova, self.koda_podpisa = vzemi_vstopnico_s_podpisom(
-                                self.ws_naslov, self.device_id, self.odtis, self.ime)
+                                self.ws_naslov, self.device_id, self.odtis, self.ime, self._oznaka_odjave)
                             if nova:
                                 vstopnica = nova
                                 self.prijava_s_podpisom = True
@@ -1675,8 +1698,11 @@ class Povezava:
                 if isinstance(sporocilo, dict) and sporocilo.get("type") == "trust.update":
                     # Hub razposlje krog zaupanja ob prijavi in ob vsaki spremembi; shranimo ga,
                     # da nas pozna tudi naslednji hub. Naprej ga ne dajemo.
+                    if link_krog.oznaka_odjave() != self._oznaka_odjave:
+                        self.zapri()        # naprava je medtem odjavljena: krog s te povezave bi vrnil prejsnje naprave
+                        break
                     try:
-                        link_krog.sprejmi(sporocilo.get("payload"))
+                        link_krog.sprejmi(sporocilo.get("payload"), self._oznaka_odjave)
                     except Exception:
                         pass
                     continue

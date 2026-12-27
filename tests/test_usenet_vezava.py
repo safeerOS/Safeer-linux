@@ -16,6 +16,7 @@ import shutil
 import socket
 import tempfile
 import threading
+import traceback
 import types
 from pathlib import Path
 from unittest import mock
@@ -71,9 +72,12 @@ def iz(monkeypatch, tmp_path):
     prava_povezi = socket.socket.connect
 
     def varna_povezi(self, naslov):
-        poskusi.append(naslov)
         if not (isinstance(naslov, tuple) and ipaddress.ip_address(naslov[0]).is_loopback):
+            # Niti prejsnjega preizkusa v istem procesu (prenos seznamov) niso nase: nase imajo v klicu kodo Useneta.
+            if any("usenet" in os.path.basename(o.filename) for o in traceback.extract_stack()[:-1]):
+                poskusi.append(naslov)
             raise AssertionError("preizkus: povezava izven 127.0.0.1 ni dovoljena")
+        poskusi.append(naslov)
         return prava_povezi(self, naslov)
 
     monkeypatch.setattr(socket.socket, "connect", varna_povezi)
@@ -184,6 +188,24 @@ def test_brez_gesla_samo_ime_in_povezave(iz):
     assert up.preberi_ponudnika(iz.pot).gostitelj == "127.0.0.1"
 
 
+TUJA = """import socket
+try:
+    socket.socket().connect(("192.0.2.2", 443))
+except AssertionError:
+    pass
+"""
+
+
+def test_lovilec_zabelezi_povezavo_ven(iz):
+    with socket.socket() as s, pytest.raises(AssertionError):
+        s.connect(("192.0.2.1", 443))
+    assert iz.poskusi == [("192.0.2.1", 443)]
+    tuja = threading.Thread(target=exec, args=(compile(TUJA, "drug_modul.py", "exec"), {}))
+    tuja.start()
+    tuja.join()
+    assert len(iz.poskusi) == 1
+
+
 def test_preveri_na_glavni_niti_zavrnjena_brez_omrezja(iz):
     v = uv.Vezava(iz.pot)
     uv.most(v, ["shrani", vnos(), GESLO])
@@ -201,6 +223,7 @@ def test_preveri_prek_tls_velja_zavrnitev_zapah_in_1_na_minuto(iz, potrdila, kon
         assert uv.most(v, ["shrani", vnos(srv.vrata), GESLO])["ok"]
         r = v_niti(uv.most, v, ["preveri"])
         assert (r["ok"], r["koda"], r["stanje"]["kljuc"]) == (True, "velja", "velja")
+        assert iz.poskusi, "lovilec povezavo k ponudniku res vidi"
         r = v_niti(uv.most, v, ["preveri"])
         assert r["koda"] == "prepogosto"                                 # najvec 1/min na racun
         iz.ura[0] += 120

@@ -81,7 +81,7 @@ class HubKodaNaprave(unittest.TestCase):
         self.hub = link_hub_streznik.Hub(odtis="ab" * 32)
         self.ura = [1000.0]
         self.hub.ura = lambda: self.ura[0]
-        self.hub.cakanje_kode_s = 1.0
+        self.hub.cakanje_kode_s = 30.0       # prava koda konca takoj; PBKDF2 na pocasnem racunalniku traja vec sekund
         self.naprava = Naprava(self.hub, "123456")
         self.addCleanup(self.naprava.ustavi)
         self.qr_id = self.naprava.qr_id
@@ -94,37 +94,40 @@ class HubKodaNaprave(unittest.TestCase):
     def test_clan_dovoli_s_kodo_brez_qr_id(self):
         podatki, napaka = self.hub.qr_podatki("", "123456")
         self.assertEqual((podatki or {}).get("name"), "Nov racunalnik", napaka)
-        podatki, napaka = self.hub.odobri_qr("", "123456", "n-telefon")
+        podatki, napaka = self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON)
         self.assertIsNone(napaka)
         stanje, zeton = self.hub.prevzemi_qr(self.qr_id, "n-nov", "p" * 24)
         self.assertEqual(stanje, "odobreno")
         self.assertTrue(zeton)
 
     def test_qr_deluje_kot_prej(self):
-        podatki, napaka = self.hub.odobri_qr(self.qr_id, "dolga-skrivnost-qr", "n-telefon")
+        podatki, napaka = self.hub.odobri_qr(self.qr_id, "dolga-skrivnost-qr", "n-telefon", link_hub_streznik.ZASLON)
         self.assertIsNone(napaka)
         # Koda ni skrivnost QR in obratno: dolga skrivnost brez qr_id ni koda.
-        self.assertEqual(self.hub.odobri_qr("", "dolga-skrivnost-qr", "n-telefon")[1], "qr_ne_obstaja")
+        self.assertEqual(self.hub.odobri_qr("", "dolga-skrivnost-qr", "n-telefon", link_hub_streznik.ZASLON)[1], "qr_ne_obstaja")
 
     def test_napacna_koda_in_ista_naprava(self):
-        self.assertEqual(self.hub.odobri_qr("", "654321", "n-telefon"), (None, "qr_ne_obstaja"))
-        self.assertEqual(self.hub.odobri_qr("", "12345", "n-telefon"), (None, "qr_ne_obstaja"))
+        self.hub.cakanje_kode_s = 0.2
+        self.assertEqual(self.hub.odobri_qr("", "654321", "n-telefon", link_hub_streznik.ZASLON), (None, "qr_ne_obstaja"))
+        self.assertEqual(self.hub.odobri_qr("", "12345", "n-telefon", link_hub_streznik.ZASLON), (None, "qr_ne_obstaja"))
+        self.hub.cakanje_kode_s = 30.0
         self.assertEqual(self.hub.odobri_qr("", "123456", "n-nov")[1], "ista_naprava")
 
     def test_ugibanje_je_omejeno(self):
         self.hub.cakanje_kode_s = 0.05
         for i in range(link_hub_streznik.NAJVEC_KODA_NAPAK):
-            self.assertEqual(self.hub.odobri_qr("", "%06d" % (900000 + i), "n-telefon")[1], "qr_ne_obstaja")
+            self.assertEqual(self.hub.odobri_qr("", "%06d" % (900000 + i), "n-telefon", link_hub_streznik.ZASLON)[1], "qr_ne_obstaja")
         # Tudi prava koda zdaj caka: ugibalec ne ve, ali je zadel.
-        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon")[1], "prevec_poskusov")
+        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON)[1], "prevec_poskusov")
         self.ura[0] += 61
-        self.hub.cakanje_kode_s = 1.0
-        self.assertIsNone(self.hub.odobri_qr("", "123456", "n-telefon")[1])
+        self.hub.cakanje_kode_s = 30.0
+        self.assertIsNone(self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON)[1])
 
     def test_star_odjemalec_brez_kode(self):
+        self.hub.cakanje_kode_s = 0.2
         qr_id, _ = self.hub.zacni_qr("n-star", "Star", "android", _sha("x" * 32), "q" * 24)
-        self.assertEqual(self.hub.odobri_qr("", "000000", "n-telefon")[1], "qr_ne_obstaja")
-        self.assertIsNone(self.hub.odobri_qr(qr_id, "x" * 32, "n-telefon")[1])
+        self.assertEqual(self.hub.odobri_qr("", "000000", "n-telefon", link_hub_streznik.ZASLON)[1], "qr_ne_obstaja")
+        self.assertIsNone(self.hub.odobri_qr(qr_id, "x" * 32, "n-telefon", link_hub_streznik.ZASLON)[1])
 
     def test_izziv_samo_med_vpisom_in_samo_s_skrivnostjo_prevzema(self):
         self.assertIsNone(self.hub.qr_izziv(self.qr_id, "n-nov", "p" * 24, ""))
@@ -135,7 +138,7 @@ class HubKodaNaprave(unittest.TestCase):
 
     def test_potekla_koda(self):
         self.ura[0] += link_hub_streznik.PIN_VELJA_S + 1
-        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon")[1], "qr_ne_obstaja")
+        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON)[1], "qr_ne_obstaja")
 
 
 class OdjemalecKodaNaprave(unittest.TestCase):
@@ -195,6 +198,14 @@ class OdjemalecKodaNaprave(unittest.TestCase):
         self.assertEqual(link_hub.odobri_kodo("wss://h:8990/cast/ws", "z", "f", "12"), {"ok": False, "razlog": "qr_ne_obstaja"})
 
 
+def _zeton_poroka(test, hub, device_id):
+    """Zeton naprave s polnim dostopom: samo ta sme dodati napravo brez dokaza kljuca (star id)."""
+    p = mock.patch.object(link_hub_streznik.link_dostop, "je_porok", side_effect=lambda i: i == link_hub_streznik.link_krog.id_iz_kljuca("AAAA"))
+    p.start()
+    test.addCleanup(p.stop)
+    return hub._nov_zeton(device_id, "Telefon", porok=link_hub_streznik.ZASLON, kljuc="AAAA")
+
+
 class VZivo(unittest.TestCase):
     """Cela pot cez TLS: nova naprava odpre prijavo (QR + koda), clan Linka vpise kodo, nova naprava dobi zeton."""
 
@@ -211,7 +222,7 @@ class VZivo(unittest.TestCase):
         prijava = link_hub.zacni_qr(self.naslov, "n-nov-pc", "Nov racunalnik", "linux")
         self.assertTrue(prijava and not prijava.get("napaka"), prijava)
         self.assertEqual(link_hub.stanje_qr(self.naslov, prijava, "n-nov-pc"), (None, "caka"))
-        zeton_clana = self.streznik.hub._nov_zeton("n-telefon", "Telefon")
+        zeton_clana = _zeton_poroka(self, self.streznik.hub, "n-telefon")
         napacna = "%06d" % ((int(prijava["koda"]) + 1) % 1000000)
         self.assertEqual(link_hub.odobri_kodo(self.naslov, zeton_clana, self.streznik.odtis, napacna),
                          {"ok": False, "razlog": "qr_ne_obstaja"})
@@ -261,7 +272,7 @@ class DokazQr(unittest.TestCase):
     def test_qr_od_zacetka_do_zetona_z_dokazom(self):
         prijava = link_hub.zacni_qr(self.naslov, "n-qr-pc", "PC", "linux")
         hub = self.streznik.hub
-        self.assertIsNone(hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon")[1])
+        self.assertIsNone(hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon", link_hub_streznik.ZASLON)[1])
         odgovori, prava = [], link_hub._zahteva
 
         def zahteva(*a, **k):
@@ -307,7 +318,7 @@ class PrevzemAtomsko(unittest.TestCase):
                 prava.release()
                 if zunanji and not self.odobreno:   # telefon poskenira takoj po prvem zaklepu streznika
                     self.odobreno = True
-                    hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon")
+                    hub.odobri_qr(prijava["qr_id"], prijava["skrivnost"], "n-telefon", link_hub_streznik.ZASLON)
         hub._zaklep = Zaklep()
         izidi = [link_hub.stanje_qr(naslov, prijava, "n-qr-pc") for _ in range(2)]
         self.assertTrue(any(zeton for zeton, _ in izidi), izidi)
@@ -343,7 +354,8 @@ class SondaInOdpetaPrijava(unittest.TestCase):
             return prava(s, pb)
 
         def vprasaj():
-            for _ in range(100):
+            rok = time.monotonic() + 30       # PBKDF2 na pocasnem racunalniku traja dlje od pol sekunde
+            while time.monotonic() < rok:
                 i = self.hub.qr_izziv(qr_id, "n-zlo", "z" * 24, "")
                 if i:
                     videno.append(i)
@@ -352,11 +364,11 @@ class SondaInOdpetaPrijava(unittest.TestCase):
         nit = threading.Thread(target=vprasaj)
         nit.start()
         with mock.patch.object(spake2.Spake2, "zakljuci", zakljuci):
-            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
+            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON), (None, "qr_ne_obstaja"))
         nit.join()
         self.assertTrue(videno, "sonda dobi izziv kot vsaka druga prijava")
         self.assertEqual(prost, [True], "PBKDF2 in tocke se ne racunajo pod kljucavnico")
-        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon")[1], "qr_ne_obstaja", "ne sme obstati zasedeno")
+        self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON)[1], "qr_ne_obstaja", "ne sme obstati zasedeno")
 
     def test_preklicana_med_iskanjem_ne_dobi_zetona(self):
         qr_id = self._sonda()
@@ -364,7 +376,7 @@ class SondaInOdpetaPrijava(unittest.TestCase):
         self.assertTrue(self.hub.preklici_qr(qr_id, "n-zlo", "z" * 24))
         with mock.patch.object(self.hub, "_qr_po_kodi", return_value=(qr_id, p, None)), \
                 mock.patch.object(self.hub, "_nov_zeton") as nov:
-            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon"), (None, "qr_ne_obstaja"))
+            self.assertEqual(self.hub.odobri_qr("", "123456", "n-telefon", link_hub_streznik.ZASLON), (None, "qr_ne_obstaja"))
             self.assertEqual(self.hub.qr_podatki("", "123456"), (None, "qr_ne_obstaja"))
         nov.assert_not_called()
 
@@ -418,7 +430,7 @@ class VecHubov(unittest.TestCase):
                 time.sleep(0.1)
             self.assertEqual([n for n, _ in link._qr_dodatne], [self.nb], "koda je prijavljena tudi pri drugem Hubu")
             dogodek.clear()
-            zeton_clana = self.b.hub._nov_zeton("n-telefon", "Telefon")
+            zeton_clana = _zeton_poroka(self, self.b.hub, "n-telefon")
             self.assertTrue(link_hub.odobri_kodo(self.nb, zeton_clana, self.b.odtis, koda)["ok"])
             self.assertTrue(dogodek.wait(10), "po potrditvi pri drugem Hubu se naprava prijavi")
             link._qr_rod += 1
@@ -449,17 +461,18 @@ class KodaPovabila(unittest.TestCase):
 
     def test_clan_se_pridruzi_s_kodo_povabila(self):
         from core import safeer_link
-        qr_id, _s = self.b.hub.ustvari_pridruzitev()
+        qr_id, _s = self.b.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         pin = self.b.hub.pin_pridruzitve(qr_id)
         self.assertTrue(link_hub.ima_odprto_kodo(self.nb))
         self.assertFalse(link_hub.ima_odprto_kodo(self.na))
         link = safeer_link.SafeerLink.__new__(safeer_link.SafeerLink)
+        link._odjav = 0
         odzivi = []
         link._odziv = lambda v, p: odzivi.append((v, p))
         zeton_a = self.a.hub._nov_zeton("n-racunalnik", "Racunalnik")
         link._hub = lambda: self.na
         link._odtis = lambda: self.a.odtis
-        link._zeton_http = lambda: zeton_a
+        link._zeton_vabitelja = lambda: zeton_a
         link._id = lambda: "n-racunalnik"
         link._ime = lambda: "Racunalnik"
         link.nastavitve = mock.MagicMock()

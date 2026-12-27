@@ -11,7 +11,7 @@ import types
 import unittest
 from unittest import mock
 
-from core import link_kripto, link_krog
+from core import link_dostop, link_kripto, link_krog
 
 OPENSSL = shutil.which("openssl") or ""   # polna pot (Suricode 16. 12. 2026)
 
@@ -44,6 +44,12 @@ class Matrika(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.mapa, ignore_errors=True)
+
+    def setUp(self):
+        # Umik druge naprave velja samo od naprave s polnim dostopom (test_link_podpis_sredisca.UmikSamoSPolnimDostopom).
+        p = mock.patch.object(link_dostop, "je_porok", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
 
     def _krog(self, zdaj):
         k = link_krog.Krog()
@@ -161,10 +167,10 @@ class Matrika(unittest.TestCase):
     def test_umik_ob_nic_ne_pokvari_zapisa(self):
         zdaj = time.time()
         k, _ = self._krog(zdaj)
-        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0, "umaknil": "x"}}})
+        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0, "umaknil": "x"}}}, lokalno=True)
         self.assertIn(self.b.id, self._znova(k).clani)
         # Pod 3-decimalno locljivostjo (Gemini 1.0.144): znizan `dodano` bi bil negativen in zapis bi izginil.
-        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0005, "umaknil": "x"}}})
+        k.zdruzi({"umiki": {self.b.id: {"umaknjeno": 0.0005, "umaknil": "x"}}}, lokalno=True)
         self.assertIn(self.b.id, self._znova(k).clani)
 
     def test_potrjena_vrnitev_ob_casu_umika_odstrani_nadgrobnik(self):

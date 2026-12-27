@@ -315,7 +315,7 @@ class MeshPovezovalec:
             return {}
 
     def _shrani_znane(self) -> None:
-        if not self._pot_znanih:
+        if not self._pot_znanih or self._ustavljen.is_set():      # po odjavi naslovov prejsnjih naprav ne zapisemo nazaj
             return
         try:
             os.makedirs(os.path.dirname(self._pot_znanih), exist_ok=True)
@@ -539,7 +539,7 @@ class MeshPovezovalec:
             print("[SafeerLink] mesh: pot do %s: %s, zamik %s ms (najmanj %s, nihanje %s), izgube %s/%s%s"
                   % (hid, s.get("pot"), s.get("rtt_ms"), s.get("min_ms"), s.get("jitter_ms"), s.get("izgube"),
                      s.get("sond"), "" if s.get("odgovoril") else ", se ni odgovoril"), flush=True)
-        if not self._pot_poti:
+        if not self._pot_poti or self._ustavljen.is_set():
             return
         try:
             os.makedirs(os.path.dirname(self._pot_poti), exist_ok=True)
@@ -581,6 +581,7 @@ class MeshPovezovalec:
         """Poveze se s sosedom in bere do konca povezave. Vrne True, ce je bil sosed na tem naslovu
         dosegljiv (pravi kljuc in vstopnica) - tudi ce nas je nato zavrnil, ker ze ima drugo povezavo."""
         hid, naslov = str(h["id"]), str(h["naslov"])
+        oznaka = link_krog.oznaka_odjave()          # pred krogom: po poznejsi odjavi sosedov krog ne velja
         clan = link_krog.krog().clan_za_id(hid)
         if clan is None:
             return False
@@ -588,7 +589,7 @@ class MeshPovezovalec:
         odtis, kljuc = link_tls.potrdilo_huba(naslov)
         if not odtis or not link_tls.isti(kljuc, clan.get("kljuc")):
             return False
-        vstopnica, _ = link_hub.vzemi_vstopnico_s_podpisom(naslov, self.nas_id, odtis, self.ime)
+        vstopnica, _ = link_hub.vzemi_vstopnico_s_podpisom(naslov, self.nas_id, odtis, self.ime, oznaka)
         if not vstopnica:
             return False
         dosegljiv = True
@@ -601,6 +602,7 @@ class MeshPovezovalec:
                               "payload": {"device_id": self.nas_id, "name": self.ime, "role": "hub",
                                           "capabilities": [link_hub_streznik_mesh(), link_spremembe.ZMOZNOST], "protocol": "1"}}))
         povezava = OdhodnaSosednja(ws, naslov)
+        povezava.podatki["kljuc"] = str(clan["kljuc"])
         if not self.hub.dodaj_soseda(hid, povezava, self.nas_id):
             povezava.zapri()
             return dosegljiv
@@ -761,10 +763,11 @@ def shrani_pomoc(vklopljeno: bool, pot: Optional[str] = None) -> dict:
 
 def pomaga_pri_povezavi(pot: Optional[str] = None) -> bool:
     """Ali Hub te naprave pomaga drugim napravam pri povezavi. Bere se ob vsakem seznamu za sosede, zato si vrednost
-    zapomnimo do spremembe datoteke (cas spremembe)."""
+    zapomnimo do spremembe datoteke (cas, velikost in datoteka: dva zapisa v istem hipu imata isti cas)."""
     pot = pot or _pot_pomoci()
     try:
-        kljuc = (pot, os.stat(pot).st_mtime_ns)
+        st = os.stat(pot)
+        kljuc = (pot, st.st_mtime_ns, st.st_size, st.st_ino)
     except OSError:
         kljuc = (pot, None)
     if _pomoc_predpomnilnik.get("kljuc") != kljuc:

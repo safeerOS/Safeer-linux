@@ -803,7 +803,9 @@ class OdjemalecLinka(unittest.TestCase):
         podobna = jedro + "-x"
         krog = link_krog.Krog()
         self.assertTrue(krog.dodaj(moja.device_id, moja.kljuc, "moja", "linux", "preizkus", 1000.0))
-        self.assertTrue(krog.dodaj(podobna, tuja.kljuc, "podobna", "linux", "preizkus", 1000.0))
+        self.assertFalse(krog.dodaj(podobna, tuja.kljuc, "podobna", "linux", "preizkus", 1000.0))
+        # Tak vnos je lahko le ostanek starejse razlicice, ki lastnika id-ja ni preverila.
+        krog.clani[podobna] = dict(krog.clani[moja.device_id], id=podobna, kljuc=tuja.kljuc)
         self.assertTrue(krog.dodaj("stara", tuja.kljuc, "stara", "android", "preizkus", 1000.0))
         with mock.patch("core.link_krog.krog", lambda: krog):
             self.assertEqual(link_hub.kljuc_naprave_za_zascito(moja.device_id), moja.kljuc)
@@ -817,12 +819,12 @@ class OdjemalecLinka(unittest.TestCase):
             self.assertIsNone(link_hub.kljuc_naprave_za_zascito("n-0000000000000000-x"))   # tega jedra v krogu ni
         # Vnos MOJE oznake s tujim kljucem in brez pravega kljuca v krogu: podtaknjeni kljuc ne velja.
         prepisan = link_krog.Krog()
-        self.assertTrue(prepisan.dodaj(moja.device_id, tuja.kljuc, "prepisana", "linux", "preizkus", 1000.0))
+        prepisan.clani[moja.device_id] = dict(krog.clani[moja.device_id], kljuc=tuja.kljuc)
         with mock.patch("core.link_krog.krog", lambda: prepisan):
             self.assertIsNone(link_hub.kljuc_naprave_za_zascito(moja.device_id))
         # Vnos moje oznake s tujim kljucem pravega (pod oznako sorodnika) ne zasenci.
         zasencen = link_krog.Krog()
-        self.assertTrue(zasencen.dodaj(moja.device_id, tuja.kljuc, "prepisana", "linux", "preizkus", 1000.0))
+        zasencen.clani[moja.device_id] = dict(krog.clani[moja.device_id], kljuc=tuja.kljuc)
         self.assertTrue(zasencen.dodaj(jedro + "-brskalnik", moja.kljuc, "sorodnik", "linux", "preizkus", 1000.0))
         with mock.patch("core.link_krog.krog", lambda: zasencen):
             self.assertEqual(link_hub.kljuc_naprave_za_zascito(moja.device_id), moja.kljuc)

@@ -473,7 +473,7 @@ button:focus, .seznam li:focus {
   border-radius: 12px;
 }
 .preimenuj .vnosImena:focus { outline: 3px solid var(--zelena); outline-offset: 2px; }
-.preimenuj button.drugotni { display: inline-block; width: auto; margin-top: 0; flex: 0 0 auto; padding: 11px 16px; white-space: nowrap; }
+.preimenuj button.glavni { display: inline-block; width: auto; margin-top: 0; flex: 0 0 auto; padding: 11px 16px; white-space: nowrap; }
 .izbire .izbira[disabled] { opacity: .45; }
 .znacka.rumenaZnacka { color: #f59e0b; border-color: rgba(245, 158, 11, .5); }
 

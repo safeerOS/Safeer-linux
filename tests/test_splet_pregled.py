@@ -4,6 +4,7 @@ import os
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 import safeer_brskalnik as b
 from core import os_splet
@@ -322,6 +323,17 @@ for _ime, _f in list(globals().items()):
     if _ime.startswith("preizkus_"):
         setattr(Pregled, "test_" + _ime[len("preizkus_"):], (lambda f: lambda self: f())(_f))
 del _ime, _f
+
+
+class KoncanPrenos(unittest.TestCase):
+    def test_koncan_prenos_zavrze_prej_prebrane_sezname_map(self):
+        """Datoteke po prenosu ne pokazejo seznama brez prenesene datoteke (os_datoteke._spremenjeno)."""
+        from core import os_datoteke
+        prenos = mock.Mock()
+        os_splet.VdelaniSplet._prenos_v(mock.Mock(prenosi=[]), prenos, "/m/x")
+        with mock.patch.object(os_datoteke, "_spremenjeno") as spremenjeno:
+            {k.args[0]: k.args[1] for k in prenos.connect.call_args_list}["finished"]()
+        spremenjeno.assert_called_once_with()
 
 
 if __name__ == "__main__":

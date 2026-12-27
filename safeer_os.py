@@ -4715,7 +4715,7 @@ class SafeerOS(Gtk.Application):
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] nova gradnja WebKita, spremljanje:", e, flush=True)
 
-    def _ob_novi_razlicici(self, nova: str) -> None:
+    def _ob_novi_razlicici(self, nova: str, tiho: bool = False) -> None:
         print("[SafeerOS] namescena je nova razlicica %s (tece %s)" % (nova, RAZLICICA), flush=True)
         self._nova_razlicica = nova
         if self._nova_cakanje is not None or self._koncano:
@@ -4724,20 +4724,25 @@ class SafeerOS(Gtk.Application):
             GLib, self._zaposleno, lambda: nova_razlicica.nedejavnost_s(Gio, GLib),
             lambda: nova_razlicica.zaslon_zaklenjen(Gio, GLib), self._znova_v_novo,
             takoj=lambda: self._posodobil_sam, ob_cakanju=self._obvesti_novo_razlicico)
-        self._nova_cakanje.zacni()
+        self._nova_cakanje.zacni(tiho)
+
+    def zahtevaj_novo_razlicico(self):
+        """Vgrajeni Control: WebKit na disku je zamenjan in okno Controla bi bilo belo. Vrne cakanje na ponovni
+        zagon Safeer OS (Control pokaze gumb zanj) ali None, ce se ze koncuje."""
+        if self._koncano or self._ponovni_zagon:
+            return None
+        if self._nova_cakanje is None:
+            self._ob_novi_razlicici(nova_razlicica.beri(os.path.join(KOREN, "packaging", "VERSION_OS")) or RAZLICICA,
+                                    tiho=True)
+        return self._nova_cakanje
 
     def _obvesti_novo_razlicico(self, _razlog: str) -> None:
         """Enkrat, ko mora nova razlicica pocakati: kaj se bo zgodilo in gumb za takojsen zagon."""
         from core import obvestila
-        b = nova_razlicica.besedila(_jezik(), "Safeer OS", self._nova_razlicica)
-
-        def zdaj() -> None:
-            if self._nova_cakanje is not None and not self._koncano:
-                self._nova_cakanje.zdaj()
+        naslov, besedilo, gumbi = nova_razlicica.sporocilo(self._nova_cakanje, _jezik(), "Safeer OS", self._nova_razlicica)
         # Pot D-Bus: stevilko obvestila shranimo v stanje za novo razlicico, ki ga ob zagonu zapre (prej je obvestilo z
         # gumbom »Znova zazeni zdaj« ostalo tudi po samodejnem zagonu nove razlicice - stresni preizkus 20. 10. 2026).
-        obvestila.poslji(b["naslov"], b["besedilo"], "safeer-nova-razlicica", gumbi=[("zdaj", b["zdaj"], zdaj)], app=self,
-                         dbus=True)
+        obvestila.poslji(naslov, besedilo, "safeer-nova-razlicica", gumbi=gumbi, app=self, dbus=True)
 
     def _zaposleno(self) -> str:
         """Kaj bi ponovni zagon prekinil ("" = nic): predvajanje, klic, prenos, posodobitev, delo Controla."""
@@ -4840,6 +4845,8 @@ class SafeerOS(Gtk.Application):
         """Shrani zavihke Spleta in predvajanje, nato obicajen izhod (Scit, Link, pult); main() zazene novo razlicico."""
         if self._ponovni_zagon or self._koncano:
             return
+        # Klik med namestitvijo je lahko prebral se staro; stanje za drugo razlicico bi nova zavrgla.
+        self._nova_razlicica = nova_razlicica.beri(os.path.join(KOREN, "packaging", "VERSION_OS")) or self._nova_razlicica
         stanje = dict(self._stanje_za_obnovo(napredek=True), v=self._nova_razlicica)
         try:
             from core import obvestila

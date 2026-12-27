@@ -115,15 +115,56 @@ class Spremljanje(unittest.TestCase):
             (Path(d) / "15" / "comm").write_text("python3\n")
             self.assertFalse(nr.namescanje_tece(d))
 
+    def test_stalni_cakalec_na_izklop_ni_namescanje(self):
+        """Debian in Ubuntu: unattended-upgrade-shutdown tece ves cas in ima isto (skrajsano) ime kot prava posodobitev.
+        Control zato nove razlicice ni nikoli javil in je po posodobitvi kazal belo okno (Toshiba, 26. 12. 2026)."""
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "10"))
+            for ukaz, tece in (("/usr/share/unattended-upgrades/unattended-upgrade-shutdown\0--wait-for-signal", False),
+                               ("/usr/bin/unattended-upgrade", True)):
+                for ime, vsebina in (("comm", "unattended-upgr\n"), ("cmdline", "/usr/bin/python3\0" + ukaz + "\0")):
+                    with open(os.path.join(d, "10", ime), "w", encoding="utf-8") as f:
+                        f.write(vsebina)
+                self.assertIs(nr.namescanje_tece(d), tece, ukaz)
+            os.remove(os.path.join(d, "10", "cmdline"))
+            self.assertTrue(nr.namescanje_tece(d), "neznan ukaz: v dvomu se tece")
+            # Cakalec ne sme skriti prave namestitve; njegovo ime v ukazu dpkg ni dovolj.
+            for pid, comm, ukaz in (("10", "unattended-upgr", "/usr/bin/python3\0/x/unattended-upgrade-shutdown\0"),
+                                    ("11", "dpkg", "dpkg\0-i\0unattended-upgrade-shutdown\0")):
+                os.makedirs(os.path.join(d, pid), exist_ok=True)
+                for ime, vsebina in (("comm", comm + "\n"), ("cmdline", ukaz)):
+                    with open(os.path.join(d, pid, ime), "w", encoding="utf-8") as f:
+                        f.write(vsebina)
+            self.assertTrue(nr.namescanje_tece(d))
+
 
 class Cakanje(unittest.TestCase):
+    pravi_paketi = staticmethod(nr.paketi_nedokoncani)
+
+    def setUp(self):
+        p = mock.patch.object(nr, "paketi_nedokoncani", return_value="")     # ne stanje paketov tega racunalnika
+        self.nedokoncani = p.start()
+        self.addCleanup(p.stop)
+
     def _cakanje(self, zaposleno="", nedejaven=None, zaklenjeno=False, takoj=False):
         self.stanje = {"z": zaposleno, "n": nedejaven, "l": zaklenjeno}
         self.izvedeno = []
         self.obvestila = []
         self.glib = LazniGLib()
         return nr.Cakanje(self.glib, lambda: self.stanje["z"], lambda: self.stanje["n"], lambda: self.stanje["l"],
-                          lambda: self.izvedeno.append(1), takoj=takoj, ob_cakanju=self.obvestila.append)
+                          lambda: self.izvedeno.append(1), takoj=takoj, ob_cakanju=self.obvestila.append,
+                          namescanje=lambda: self.stanje.get("i", False))
+
+    def test_med_drugo_namestitvijo_se_ne_zazene_znova(self):
+        """Nova razlicica caka na uporabnika, medtem apt zacne novo namestitev: zaklenjen zaslon ne sme zagnati napol nove."""
+        c = self._cakanje(zaklenjeno=True, takoj=True)
+        self.stanje["i"] = True
+        c.zacni()
+        self.assertEqual((self.izvedeno, c.razlog()), ([], "namestitev"))
+        (_s, tik), = self.glib.casovniki.values()
+        self.stanje["i"] = False
+        tik()
+        self.assertEqual(self.izvedeno, [1])
 
     def test_razlogi(self):
         c = self._cakanje(zaposleno="predvajanje")
@@ -155,6 +196,166 @@ class Cakanje(unittest.TestCase):
         self.assertEqual(self.izvedeno, [1])
         self.assertFalse(tik())
         self.assertEqual(self.izvedeno, [1])
+
+    def test_gumb_med_namestitvijo_pocaka_na_konec(self):
+        """Gumb preskoci zaposlenost, namestitve nikoli; vec klikov ima en sam casovnik. Prenosa po namestitvi ne prekine sam
+        (lahko je ze drug), ampak znova ponudi gumb."""
+        c = self._cakanje(zaposleno="prenos")
+        self.stanje["i"] = True
+        c.zdaj()
+        self.assertEqual(self.obvestila[-1:], ["namestitev"], "klik ima viden odziv")
+        self.stanje["i"] = False
+        self.assertTrue(list(self.glib.casovniki.values())[0][1]())
+        self.assertEqual((self.izvedeno, self.obvestila), ([], ["namestitev", "prenos"]))
+        c.zdaj()
+        self.assertEqual(self.izvedeno, [1])
+        c = self._cakanje()
+        self.stanje["i"] = True
+        c.zacni()
+        for _ in range(40):
+            c.zdaj()
+        self.assertEqual((self.izvedeno, len(self.glib.casovniki)), ([], 1))
+        (_s, tik), = self.glib.casovniki.values()
+        for _ in range(500):
+            self.assertTrue(tik())
+        self.stanje.update(i=False, z="prenos")
+        self.assertTrue(tik())
+        self.stanje.update(z="", n=1.0)
+        self.assertFalse(tik())
+        self.assertEqual(self.izvedeno, [1], "zahteva ne caka na nedejavnost")
+
+    def test_vrzel_med_zagoni_dpkg(self):
+        """Synaptic, aptitude in PackageKit zazenejo dpkg veckrat: en pogled lahko pade v vrzel med njimi."""
+        for zagon, cisti in (("zdaj", 1), ("zacni", 2)):
+            with self.subTest(zagon):
+                c = self._cakanje()
+                pogledi = iter([False] * cisti)
+                c._namescanje = lambda p=pogledi: next(p, True)
+                getattr(c, zagon)()
+                self.assertEqual((self.izvedeno, c.razlog_zadnji), ([], "namestitev"))
+
+    def test_razpakiran_paket_ni_pripravljen(self):
+        """Med zagonoma dpkg (kavlji, debconf) procesa ni, paket Safeer pa je razpakiran in se ne nastavljen."""
+        with tempfile.TemporaryDirectory() as d:
+            pot = os.path.join(d, "status")
+            self.assertEqual(self.pravi_paketi(pot), "")
+            for ime, stanje, nedokoncan in (("safeer-webkit", "unpacked", "unpacked"), ("vim", "unpacked", ""),
+                                            ("safeer-os", "half-installed", "half-installed"),
+                                            ("safeer-os", "installed", ""), ("safeer-os", "half-configured", "")):
+                with open(pot, "w", encoding="utf-8") as f:
+                    f.write("Package: bash\nStatus: install ok installed\n\nPackage: %s\nStatus: install ok %s\n" % (ime, stanje))
+                self.assertEqual(self.pravi_paketi(pot), nedokoncan, (ime, stanje))
+            with mock.patch("builtins.open") as odpri:
+                self.assertEqual(self.pravi_paketi(pot), "")
+            odpri.assert_not_called()               # nespremenjenega seznama (vec MB) ne beremo ob vsakem pogledu
+            # Prekinjen dpkg stanja se ni prepisal v status, ampak ga ima v updates/ (poznejsa datoteka velja).
+            os.mkdir(os.path.join(d, "updates"))
+            for i, (stanje, izid) in enumerate((("half-installed", "half-installed"), ("unpacked", "unpacked"), ("installed", ""))):
+                with open(os.path.join(d, "updates", "%04d" % i), "w", encoding="utf-8") as f:
+                    f.write("Package: safeer-os\nStatus: install ok %s\n" % stanje)
+                self.assertEqual(self.pravi_paketi(pot), izid, stanje)
+            with open(os.path.join(d, "updates", "tmp.i"), "w", encoding="utf-8") as f:
+                f.write("Package: safeer-os\nStatus: install ok half-installed\n")
+            self.assertEqual(self.pravi_paketi(pot), "", "nedopisan zapis, ki ga prezre tudi dpkg")
+        self.nedokoncani.return_value = "unpacked"
+        for zagon in ("zdaj", "zacni"):
+            c = self._cakanje()
+            getattr(c, zagon)()
+            self.assertEqual((self.izvedeno, c.namestitev()), ([], True), zagon)
+
+    def test_obticala_namestitev_ne_ustavi_za_vedno(self):
+        """Prekinjena namestitev pusti paket »unpacked« brez procesa: cakamo omejen cas, glavna zanka vmes ne spi."""
+        self.nedokoncani.return_value = "unpacked"
+        with mock.patch.object(nr.time, "monotonic", side_effect=lambda: self.ura), mock.patch.object(nr.time, "sleep") as spi:
+            self.ura = 100.0
+            c = self._cakanje()
+            c.zdaj()
+            (_s, tik), = self.glib.casovniki.values()
+            self.ura += nr.NEDOKONCANO_S - 1
+            self.assertTrue(tik())
+            self.stanje["i"] = True                 # nova namestitev: rok tece znova od njenega konca
+            self.assertTrue(tik())
+            self.stanje["i"] = False
+            self.ura += 5
+            self.assertTrue(tik())
+            self.assertEqual((self.izvedeno, spi.call_count), ([], 0))
+            self.ura += nr.NEDOKONCANO_S
+            self.assertFalse(tik())
+            self.assertEqual(self.izvedeno, [1])
+
+    def test_rok_stare_vrzeli_ne_velja_za_drugo_namestitev(self):
+        with mock.patch.object(nr.time, "monotonic", side_effect=lambda: self.ura), mock.patch.object(nr.time, "sleep"):
+            self.ura = 100.0
+            c = self._cakanje(zaposleno="prenos")
+            c.zacni()                                       # obvestilo z gumbom je ze prislo
+            (_s, tik), = self.glib.casovniki.values()
+            self.nedokoncani.return_value, self.stanje["z"] = "unpacked", ""
+            tik()
+            self.nedokoncani.return_value, self.stanje["z"] = "", "prenos"      # koncana; program je nato zaposlen
+            tik()
+            self.ura += nr.NEDOKONCANO_S * 5
+            self.nedokoncani.return_value, self.stanje["z"] = "unpacked", ""    # vrzel druge namestitve
+            tik()
+            self.assertEqual(self.izvedeno, [])
+
+    def test_napol_razpakiran_paket_samo_na_zahtevo(self):
+        """half-installed: datoteke so lahko mesane; delujocega programa ne zamenjamo sami, gumb pa deluje."""
+        self.nedokoncani.return_value = "half-installed"
+        with mock.patch.object(nr.time, "monotonic", side_effect=lambda: self.ura), mock.patch.object(nr.time, "sleep") as spi:
+            self.ura = 100.0
+            c = self._cakanje(zaklenjeno=True)
+            c.zacni()
+            (_s, tik), = self.glib.casovniki.values()
+            self.ura += nr.NEDOKONCANO_S + 1
+            for _ in range(20):
+                self.assertTrue(tik())
+            self.assertEqual((self.izvedeno, self.obvestila, c.namestitev()), ([], ["namestitev", "nedokoncano"], False))
+            naslov, besedilo, gumbi = nr.sporocilo(c, "sl", "Safeer OS", "2")
+            self.assertEqual((naslov, len(gumbi)), ("Namestitev programa Safeer OS ni dokončana", 1))
+            self.assertIn("safeer.si", besedilo)       # apt -f install paketa brez vira ne popravi
+            c.zahtevaj()                    # odpiranje okna ni odlocitev za zagon napol razpakirane razlicice
+            self.assertEqual(self.izvedeno, [])
+            self.assertEqual(spi.call_count, 0, "cakanje brez konca ne sme ustavljati glavne zanke")
+            c.zdaj()
+            self.assertEqual(self.izvedeno, [1])
+
+    def test_obvestilo_z_gumbom_pride_enkrat(self):
+        """Ob namestitvi in prenosu hkrati je prvo obvestilo brez gumba; po namestitvi pride se eno, z gumbom."""
+        for tiho, pricakovano in ((False, ["prenos", "prenos"]), (True, ["prenos"])):
+            c = self._cakanje(zaposleno="prenos")
+            self.stanje["i"] = True
+            c.zacni(tiho=tiho)
+            (_s, tik), = self.glib.casovniki.values()
+            for i in (False, True, False, True, False):
+                self.stanje["i"] = i
+                tik()
+            self.assertEqual(self.obvestila, pricakovano, tiho)
+
+    def test_sporocilo_pove_da_namestitev_caka(self):
+        c = self._cakanje(zaposleno="prenos")
+        naslov, besedilo, gumbi = nr.sporocilo(c, "sl", "Safeer OS", "2")
+        self.assertEqual((naslov, len(gumbi)), ("Safeer OS 2 je nameščen", 1))
+        self.stanje["i"] = True
+        naslov, besedilo, gumbi = nr.sporocilo(c, "sl", "Safeer OS", "2")
+        self.assertEqual((naslov, gumbi), ("Safeer OS se posodablja", []))
+        self.assertIn("terminal", besedilo)
+
+    def test_tiho_ob_kliku_nato_obvesti_o_novem_razlogu(self):
+        c = self._cakanje()
+        self.stanje["i"] = True
+        c.zacni(tiho=True)
+        self.assertEqual(self.obvestila, [], "klik ze ima pogovorno okno")
+        self.stanje.update(i=False, z="prenos")
+        list(self.glib.casovniki.values())[0][1]()
+        self.assertEqual(self.obvestila, ["prenos"], "po namestitvi caka na prenos: zdaj je gumb koristen")
+
+    def test_odprt_synaptic_ni_namestitev(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "10"))
+            for ime, tece in (("synaptic", False), ("aptitude", False), ("dpkg", True), ("apt-get", True)):
+                with open(os.path.join(d, "10", "comm"), "w", encoding="utf-8") as f:
+                    f.write(ime + "\n")
+                self.assertIs(nr.namescanje_tece(d), tece, ime)
 
     def test_takoj_brez_cakanja_in_gumb(self):
         c = self._cakanje()
@@ -400,6 +601,9 @@ class ShraniInObnovi(unittest.TestCase):
         self.okolje.start()
         import safeer_os
         self.os_ = safeer_os
+        p = mock.patch.object(nr, "beri", return_value="")      # razlicica iz _app(), ne iz packaging/VERSION_OS tega drevesa
+        p.start()
+        self.addCleanup(p.stop)
         self.film = Path(self._d.name) / "film.mkv"
         self.film.write_bytes(b"x")
 
@@ -945,6 +1149,22 @@ class ShraniInObnovi(unittest.TestCase):
         self.assertNotIn("predvajanje", json.loads(vsebina))
 
 
+class RazlicicaObZagonu(unittest.TestCase):
+    def test_datoteka_zamenjana_po_kliku(self):
+        """Klik pred zamenjavo VERSION_OS: stanje mora nositi razlicico, ki se res zazene, sicer jo ta zavrne."""
+        import safeer_os
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "packaging"))
+            with open(os.path.join(d, "packaging", "VERSION_OS"), "w", encoding="utf-8") as f:
+                f.write("9.9\n")
+            app = mock.Mock(_ponovni_zagon=False, _koncano=False, _nova_razlicica="1")
+            app._stanje_za_obnovo.return_value = {"splet": []}
+            with mock.patch.object(safeer_os, "KOREN", d), \
+                    mock.patch.object(safeer_os.nova_razlicica, "shrani_stanje") as shrani:
+                safeer_os.SafeerOS._znova_v_novo(app)
+            self.assertEqual(shrani.call_args[0][1]["v"], "9.9")
+
+
 class Povezava(unittest.TestCase):
     """Safeer OS in Control: spremljanje ob zagonu, zaposlenost in zagon nove razlicice ob koncu main()."""
 
@@ -973,7 +1193,7 @@ class Povezava(unittest.TestCase):
     def test_besedila_v_vseh_jezikih(self):
         self.assertEqual(set(nr.BESEDILA), {"sl", "en", "de", "es", "fr", "it"})
         for jezik, b in nr.BESEDILA.items():
-            self.assertEqual(set(b), {"naslov", "besedilo", "zdaj"}, jezik)
+            self.assertEqual(set(b), {"naslov", "besedilo", "zdaj", "vredu", "naslov_namesca", "namesca", "naslov_pol", "pol"}, jezik)
         self.assertEqual(nr.besedila("sl", "Safeer OS", "0.4.86")["naslov"], "Safeer OS 0.4.86 je nameščen")
 
     def test_v_tovoru(self):

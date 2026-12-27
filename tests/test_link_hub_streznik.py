@@ -280,15 +280,15 @@ class MejeClanov(unittest.TestCase):
 
     def test_seje_in_vstopnice_samo_na_napravo(self):
         """Prej skupna meja 64 sej: 65. naprava je izrinila sejo druge naprave. Zdaj izrine samo svojo staro."""
-        seje = [self.hub._nova_seja("naprava-%d" % i) for i in range(300)]
+        seje = [self.hub._nova_seja("naprava-%d" % i, "") for i in range(300)]
         self.assertEqual(len(self.hub._seje), 300)
         self.assertTrue(all(z in self.hub._seje for z in seje))
-        svoje = [self.hub._nova_seja("ista") for _ in range(link_hub_streznik.NAJVEC_NA_NAPRAVO + 5)]
+        svoje = [self.hub._nova_seja("ista", "") for _ in range(link_hub_streznik.NAJVEC_NA_NAPRAVO + 5)]
         self.assertEqual(len([v for v in self.hub._seje.values() if v[0] == "ista"]), link_hub_streznik.NAJVEC_NA_NAPRAVO)
         self.assertNotIn(svoje[0], self.hub._seje)
         self.assertIn(svoje[-1], self.hub._seje)
         self.assertTrue(all(z in self.hub._seje for z in seje), "druge naprave ostanejo")
-        vstopnice = [self.hub._nova_vstopnica("naprava-%d" % i) for i in range(300)]
+        vstopnice = [self.hub._nova_vstopnica("naprava-%d" % i, "") for i in range(300)]
         self.assertEqual(sum(1 for v in vstopnice if self.hub.porabi_vstopnico(v)), 300)
 
     def test_izzivov_poplava_ne_zapre_prijave(self):
@@ -359,7 +359,7 @@ class Seznanitev(unittest.TestCase):
         self.assertEqual(napaka, "napacna_koda")
 
     def test_qr_vabilo_pokaze_kdo_se_je_pridruzil(self):
-        qr_id, skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         self.assertTrue(self.hub.stanje_pridruzitve(qr_id)["pending"])
         zeton, napaka = self.hub.pridruzi(qr_id, skrivnost, "tablica-1", "Tablica")
         self.assertIsNone(napaka)
@@ -372,7 +372,7 @@ class Seznanitev(unittest.TestCase):
     def test_koda_vabila_seznani_novo_napravo(self):
         """»Poveži naprave« na racunalniku: vabilo ima 6-mestno kodo, nova naprava se seznani prav z njo
         (vtipka jo s tega zaslona), po seznanitvi koda ne velja vec."""
-        qr_id, _skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, _skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         koda = self.hub.pin_pridruzitve(qr_id)
         self.assertRegex(koda, r"^[1-9][0-9]{5}$")
         self.assertTrue(self.hub.ima_odprto_kodo())

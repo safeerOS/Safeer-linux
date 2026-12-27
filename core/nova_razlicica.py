@@ -41,36 +41,78 @@ STANJE_VELJA_S = 600
 OBNOVA = "obnova.json"
 OBNOVA_VELJA_S = 24 * 3600
 NAJVEC_ZAVIHKOV = 50
-#: Procesi, med katerimi namestitev paketov se tece (comm, najvec 15 znakov).
-NAMESCANJE = ("dpkg", "apt", "apt-get", "aptitude", "unattended-upgr", "synaptic")
+#: Procesi, med katerimi namestitev paketov se tece (comm, najvec 15 znakov). Brez programov z oknom (synaptic,
+#: aptitude): ti so lahko odprti ves dan, namestitev pa pri njih vedno izvede dpkg.
+NAMESCANJE = ("dpkg", "apt", "apt-get", "unattended-upgr")
+#: Kako pogosto ob izrecni zahtevi pogledamo, ali je namestitev koncana.
+ZAHTEVA_POGLED_S = 2
+#: Med dvema zagonoma dpkg iste namestitve je lahko kratek trenutek brez njega.
+VRZEL_DPKG_S = 0.3
+#: Razpakiran paket brez procesa dpkg/apt steje za namestitev najvec toliko casa: prekinjena namestitev ga pusti za vedno.
+NEDOKONCANO_S = 120
+#: Storitev Debiana in Ubuntuja, ki ves cas samo caka na izklop; comm ima enak kot unattended-upgrade, zato loci ukaz.
+CAKALEC = "unattended-upgrade-shutdown"
 #: Nacini zagona, ki jih nova razlicica ohrani (enkratni ukazi, npr. --magnet, se ne ponovijo).
 NACINI = ("--namizje", "--delovna", "--okno", "--predvajalnik", "--ozadje")
 
 BESEDILA: Dict[str, Dict[str, str]] = {
     "sl": {"naslov": "{program} {razlicica} je nameščen",
            "besedilo": "Nova različica se zažene sama, ko je ne boste uporabljali. Odprti zavihki in predvajanje ostanejo.",
-           "zdaj": "Znova zaženi zdaj"},
+           "zdaj": "Znova zaženi zdaj", "vredu": "V redu",
+           "naslov_namesca": "{program} se posodablja",
+           "namesca": "Namestitev še teče. Ko se konča in program nima drugega dela, se nova različica zažene sama. Če namestitev v terminalu čaka na odgovor, odgovorite nanj.",
+           "naslov_pol": "Namestitev programa {program} ni dokončana",
+           "pol": "Nekatere datoteke so morda še stare. Znova namestite zadnji paket Safeer s safeer.si. Program lahko vseeno zaženete znova."},
     "en": {"naslov": "{program} {razlicica} is installed",
            "besedilo": "The new version starts by itself when you are not using it. Open tabs and playback are kept.",
-           "zdaj": "Restart now"},
+           "zdaj": "Restart now", "vredu": "OK",
+           "naslov_namesca": "{program} is being updated",
+           "namesca": "The installation is still running. When it finishes and the program is not busy, the new version starts by itself. If the installation is waiting for an answer in a terminal, answer it.",
+           "naslov_pol": "The installation of {program} is not finished",
+           "pol": "Some files may still be old. Install the latest Safeer package from safeer.si again. You can still restart the program."},
     "de": {"naslov": "{program} {razlicica} ist installiert",
            "besedilo": "Die neue Version startet von selbst, wenn Sie sie nicht verwenden. Offene Tabs und Wiedergabe bleiben erhalten.",
-           "zdaj": "Jetzt neu starten"},
+           "zdaj": "Jetzt neu starten", "vredu": "OK",
+           "naslov_namesca": "{program} wird aktualisiert",
+           "namesca": "Die Installation läuft noch. Sobald sie fertig ist und das Programm nichts anderes tut, startet die neue Version von selbst. Falls die Installation im Terminal auf eine Antwort wartet, beantworten Sie sie.",
+           "naslov_pol": "Die Installation von {program} ist nicht abgeschlossen",
+           "pol": "Einige Dateien sind möglicherweise noch alt. Installieren Sie das neueste Safeer-Paket von safeer.si erneut. Sie können das Programm trotzdem neu starten."},
     "es": {"naslov": "{program} {razlicica} está instalado",
            "besedilo": "La nueva versión se inicia sola cuando no la estés usando. Las pestañas abiertas y la reproducción se conservan.",
-           "zdaj": "Reiniciar ahora"},
+           "zdaj": "Reiniciar ahora", "vredu": "Aceptar",
+           "naslov_namesca": "{program} se está actualizando",
+           "namesca": "La instalación sigue en curso. Cuando termine y el programa no esté ocupado, la nueva versión se iniciará sola. Si la instalación espera una respuesta en la terminal, respóndela.",
+           "naslov_pol": "La instalación de {program} no ha terminado",
+           "pol": "Es posible que algunos archivos sigan siendo antiguos. Vuelve a instalar el último paquete de Safeer desde safeer.si. Aun así puedes reiniciar el programa."},
     "fr": {"naslov": "{program} {razlicica} est installé",
            "besedilo": "La nouvelle version démarre d'elle-même quand vous ne l'utilisez pas. Les onglets ouverts et la lecture sont conservés.",
-           "zdaj": "Redémarrer maintenant"},
+           "zdaj": "Redémarrer maintenant", "vredu": "OK",
+           "naslov_namesca": "{program} est en cours de mise à jour",
+           "namesca": "L'installation est encore en cours. Une fois terminée et le programme inoccupé, la nouvelle version démarrera d'elle-même. Si l'installation attend une réponse dans un terminal, répondez-y.",
+           "naslov_pol": "L'installation de {program} n'est pas terminée",
+           "pol": "Certains fichiers sont peut-être encore anciens. Réinstallez le dernier paquet Safeer depuis safeer.si. Vous pouvez tout de même redémarrer le programme."},
     "it": {"naslov": "{program} {razlicica} è installato",
            "besedilo": "La nuova versione si avvia da sola quando non la usi. Le schede aperte e la riproduzione vengono mantenute.",
-           "zdaj": "Riavvia ora"},
+           "zdaj": "Riavvia ora", "vredu": "OK",
+           "naslov_namesca": "{program} è in aggiornamento",
+           "namesca": "L'installazione è ancora in corso. Quando termina e il programma non è occupato, la nuova versione si avvia da sola. Se l'installazione attende una risposta nel terminale, rispondi.",
+           "naslov_pol": "L'installazione di {program} non è completata",
+           "pol": "Alcuni file potrebbero essere ancora vecchi. Installa di nuovo l'ultimo pacchetto Safeer da safeer.si. Puoi comunque riavviare il programma."},
 }
 
 
 def besedila(jezik: str, program: str, razlicica: str) -> Dict[str, str]:
     b = BESEDILA.get((jezik or "en")[:2].lower(), BESEDILA["en"])
     return {k: v.format(program=program, razlicica=razlicica) for k, v in b.items()}
+
+
+def sporocilo(cakanje: "Cakanje", jezik: str, program: str, razlicica: str) -> tuple:
+    """(naslov, besedilo, gumbi) za obvestilo ali pogovorno okno. Med namestitvijo brez gumba: ne bi naredil nicesar."""
+    b = besedila(jezik, program, razlicica)
+    if cakanje.namestitev():
+        return b["naslov_namesca"], b["namesca"], []
+    pol = paketi_nedokoncani() == "half-installed"
+    return b["naslov_pol" if pol else "naslov"], b["pol" if pol else "besedilo"], [("zdaj", b["zdaj"], cakanje.zdaj)]
 
 
 def velja(koren: str, okolje: Optional[dict] = None) -> bool:
@@ -103,11 +145,47 @@ def namescanje_tece(proc: str = "/proc", imena: Sequence[str] = NAMESCANJE) -> b
             continue
         try:
             with open(os.path.join(proc, vnos, "comm"), encoding="utf-8", errors="replace") as d:
-                if d.read().strip() in imena:
-                    return True
+                ime = d.read().strip()
         except OSError:
             continue
+        if ime not in imena:
+            continue
+        try:
+            with open(os.path.join(proc, vnos, "cmdline"), encoding="utf-8", errors="replace") as d:
+                caka = ime == CAKALEC[:15] and CAKALEC in map(os.path.basename, d.read().split("\0"))
+        except OSError:
+            caka = False            # v dvomu namestitev se tece
+        if not caka:
+            return True
     return False
+
+
+_paketi_prebrano: tuple = (None, "")        # (oznaka datoteke, izid): seznam paketov ima vec MB
+
+
+def paketi_nedokoncani(pot: str = "/var/lib/dpkg/status") -> str:
+    """"unpacked" ali "half-installed" (ta ima prednost), ce je tak kateri od paketov Safeer, sicer "" (med zagonoma dpkg procesa ni: kavlji, debconf).
+    half-configured ne steje: datoteke so cele, ob neuspelem postinst pa bi tako ostal za vedno."""
+    global _paketi_prebrano
+    try:
+        dnevnik = os.path.join(os.path.dirname(pot), "updates")     # prekinjen dpkg: stanje, ki ga v status se ni prepisal
+        poti = [pot] + ([os.path.join(dnevnik, ime) for ime in sorted(os.listdir(dnevnik)) if ime.isdigit()] if os.path.isdir(dnevnik) else [])
+        oznaka = [(p, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) for p in poti for st in (os.stat(p),)]
+        if oznaka == _paketi_prebrano[0]:
+            return _paketi_prebrano[1]
+        ime, stanja = b"", {}
+        for p in poti:
+            with open(p, "rb") as d:
+                for v in d:
+                    if v.startswith(b"Package: "):
+                        ime = v[9:].strip()
+                    elif v.startswith(b"Status: ") and ime.startswith(b"safeer"):
+                        stanja[ime] = v.split()[-1].decode()
+    except OSError:
+        return ""
+    izid = next((x for x in ("half-installed", "unpacked") if x in stanja.values()), "")
+    _paketi_prebrano = (oznaka, izid)
+    return izid
 
 
 class Spremljevalec:
@@ -121,6 +199,7 @@ class Spremljevalec:
         self._namescanje = namescanje
         self._ime = os.path.basename(pot)
         self._casovnik = 0
+        self._zapisano = False
         self.javljena = ""
         self._monitor = Gio.File.new_for_path(os.path.dirname(pot)).monitor_directory(
             Gio.FileMonitorFlags.WATCH_MOVES, None)
@@ -139,6 +218,9 @@ class Spremljevalec:
     def _preveri(self) -> bool:
         self._casovnik = 0
         if self._namescanje():
+            if not self._zapisano:
+                self._zapisano = True
+                print("[Safeer] nova razlicica: cakam na konec namestitve", file=sys.stderr, flush=True)
             self.nacrtuj()          # dpkg/apt se dela: pocakamo konec namestitve
             return False
         nova = beri(self.pot)
@@ -168,14 +250,20 @@ class Cakanje:
 
     def __init__(self, GLib, zaposleno: Callable[[], str], nedejaven_s: Callable[[], Optional[float]],
                  zaklenjeno: Callable[[], bool], izvedi: Callable[[], None], takoj=False,
-                 ob_cakanju: Optional[Callable[[str], None]] = None, pogled_s: int = POGLED_S) -> None:
+                 ob_cakanju: Optional[Callable[[str], None]] = None, pogled_s: int = POGLED_S,
+                 namescanje: Callable[[], bool] = namescanje_tece) -> None:
         self.GLib = GLib
         self.zaposleno, self.nedejaven_s, self.zaklenjeno, self.izvedi = zaposleno, nedejaven_s, zaklenjeno, izvedi
         self.takoj = takoj
+        self._namescanje = namescanje
         self.ob_cakanju = ob_cakanju
         self.pogled_s = pogled_s
         self.razlog_zadnji = None
         self.koncano = False
+        self.zahtevano = False
+        self._povedano = set()      # kaj uporabnik ze ve: "namestitev" (brez gumba), "gumb"
+        self._nedokoncano_od = None
+        self._tiho = False
         self._vir = 0
 
     def razlog(self) -> str:
@@ -183,23 +271,68 @@ class Cakanje:
         z = self.zaposleno() or ""
         if z:
             return z
+        if self._proces_tece():     # medtem se je zacela nova namestitev: zagnali bi napol zamenjano razlicico
+            return "namestitev"
         takoj = self.takoj() if callable(self.takoj) else self.takoj
-        if takoj or self.zaklenjeno():
+        if self.zahtevano or takoj or self.zaklenjeno():
             return ""
         n = self.nedejaven_s()
         if n is not None and n < NEDEJAVEN_S:
             return "uporabnik"
         return ""
 
-    def zacni(self) -> None:
+    def zacni(self, tiho: bool = False) -> None:
+        """tiho: uporabnik je kliknil in dobi pogovorno okno - prvega razloga ne ponovimo z obvestilom."""
+        self._tiho = tiho
         if self._tik():
             self._vir = self.GLib.timeout_add_seconds(self.pogled_s, self._tik)
+        self._tiho = False
 
     def zdaj(self) -> None:
-        """Izrecna zahteva uporabnika (gumb): brez cakanja na nedejavnost in zaposlenost."""
+        """Gumb »Znova zazeni zdaj«: prekine tudi prenos. Namestitev se mora koncati (sicer bi zagnali napol zamenjano
+        razlicico): to povemo, in ce takrat se kaj tece, znova ponudimo gumb."""
+        if self.koncano:
+            return
+        if self._med_namestitvijo():
+            self._povedano = {"namestitev"}
+            self.zahtevaj()
+            if not self.koncano and self.ob_cakanju is not None:
+                self.ob_cakanju("namestitev")
+            return
         self._koncaj_cakanje()
         self.koncano = True
         self.izvedi()
+
+    def zahtevaj(self) -> None:
+        """Uporabnik zeli novo razlicico (odpira okno): ne cakamo na nedejavnost, prenosa ali klica pa ne prekinemo."""
+        self._koncaj_cakanje()
+        self.zahtevano = True
+        if self._tik():
+            self._vir = self.GLib.timeout_add_seconds(ZAHTEVA_POGLED_S, self._tik)
+
+    def _proces_tece(self) -> bool:
+        tece = self._namescanje()
+        if tece:
+            self._nedokoncano_od = None     # rok za nedokoncan paket tece od konca zadnjega procesa
+        return tece
+
+    def namestitev(self) -> bool:
+        if self._proces_tece():
+            return True
+        if not paketi_nedokoncani():
+            self._nedokoncano_od = None
+            return False
+        zdaj = time.monotonic()
+        if self._nedokoncano_od is None:
+            self._nedokoncano_od = zdaj
+        return zdaj - self._nedokoncano_od < NEDOKONCANO_S
+
+    def _med_namestitvijo(self) -> bool:
+        """Zadnji pogled pred zagonom, dvakrat: Synaptic, aptitude in PackageKit zazenejo dpkg veckrat zapored."""
+        if self.namestitev():
+            return True
+        time.sleep(VRZEL_DPKG_S)
+        return self.namestitev()
 
     def _koncaj_cakanje(self) -> None:
         if self._vir:
@@ -210,20 +343,37 @@ class Cakanje:
         if self.koncano:
             return False
         try:
+            if self._nedokoncano_od is not None:
+                self.namestitev()           # paket je medtem morda dokoncan: rok stare vrzeli ne velja za naslednjo
             razlog = self.razlog()
+            if not razlog and paketi_nedokoncani() == "half-installed":
+                # Datoteke so lahko mesane: delujocega programa ne zamenjamo sami, samo z gumbom »Znova zazeni zdaj«.
+                razlog = "namestitev" if self.namestitev() else "nedokoncano"
+            elif not razlog and self._med_namestitvijo():
+                razlog = "namestitev"
         except Exception as e:  # noqa: BLE001 - pri dvomu pocakamo
             razlog = "napaka: %s" % e
         if razlog:
             if razlog != self.razlog_zadnji:
                 print("[Safeer] nova razlicica caka: %s" % razlog, file=sys.stderr, flush=True)
-                if self.razlog_zadnji is None and self.ob_cakanju is not None:
-                    self.ob_cakanju(razlog)
             self.razlog_zadnji = razlog
+            self._povej(razlog)
             return True
         self.koncano = True
         self._vir = 0
         self.izvedi()
         return False
+
+
+    def _povej(self, razlog: str) -> None:
+        """Najvec dve obvestili: med namestitvijo (brez gumba) in ko gumb »Znova zazeni zdaj« res deluje."""
+        if self.ob_cakanju is None or "gumb" in self._povedano:
+            return
+        kaj = "namestitev" if razlog == "namestitev" or self.namestitev() else "gumb"
+        if kaj not in self._povedano:
+            self._povedano.add(kaj)
+            if not self._tiho:
+                self.ob_cakanju(razlog)
 
 
 # ---------------------------------------------------------------------------------------------- stanje namizja

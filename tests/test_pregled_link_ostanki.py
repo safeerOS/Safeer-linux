@@ -34,7 +34,7 @@ import types
 import unittest
 from unittest import mock
 
-from core import (link_hub, link_hub_deljenje, link_hub_streznik, link_kripto, link_krog, link_obramba, link_prejem,
+from core import (link_dostop, link_hub, link_hub_deljenje, link_hub_streznik, link_kripto, link_krog, link_obramba, link_prejem,
                   link_rele, link_tls, link_viri)
 
 TAB = "tablica-1"
@@ -136,6 +136,17 @@ class _SKrogom(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def _umik(self, device_id, ob):
+        """Umik, ki ga je podpisal televizor s polnim dostopom na tem racunalniku (samo tak odstrani drugo napravo)."""
+        kljuc = _kljuc(self.mapa, "televizor")
+        tv = link_krog.id_iz_kljuca(kljuc)
+        self.krog.dodaj(tv, kljuc, "Televizor", "tv", NAS, dodano=time.time() - 60.0)
+        p = mock.patch.object(link_dostop, "je_porok", side_effect=lambda i: i == tv)
+        p.start()
+        self.addCleanup(p.stop)
+        podpis = link_kripto.podpisi(os.path.join(self.mapa, "televizor.pem"), link_krog.podatki_umika(device_id, ob, tv))
+        return {"umiki": {device_id: {"umaknjeno": ob, "umaknil": tv, "podpis": base64.b64encode(podpis).decode("ascii")}}}
+
 
 # ---------------------------------------------------------------------- 1. umik mimo sredisca
 
@@ -167,7 +178,7 @@ class UmikMimoSredisca(_SKrogom):
     def _umik_od_drugega_sredisca(self):
         """Kot odjemalec Linka (link_hub.Povezava: trust.update drugega sredisca -> link_krog.sprejmi)."""
         umaknjeno = max(time.time(), self.krog.clan(TAB)["dodano"] + 0.001)
-        self.assertTrue(link_krog.sprejmi({"umiki": {TAB: {"umaknjeno": umaknjeno, "umaknil": "n-televizor"}}}))
+        self.assertTrue(link_krog.sprejmi(self._umik(TAB, umaknjeno)))
         self.assertTrue(self.krog.je_umaknjen(TAB))
 
     def test_povezava_umaknjene_naprave_se_zapre_v_nekaj_sekundah(self):
@@ -187,7 +198,7 @@ class UmikMimoSredisca(_SKrogom):
             self.hub._sosedje[sosed] = p
         time.sleep(0.5)                       # dodajanje clana je ze uveljavljeno
         umaknjeno = max(time.time(), self.krog.clan(sosed)["dodano"] + 0.001)
-        link_krog.sprejmi({"umiki": {sosed: {"umaknjeno": umaknjeno, "umaknil": "n-televizor"}}})
+        link_krog.sprejmi(self._umik(sosed, umaknjeno))
         self.assertTrue(p.zaprta.wait(3.0), "sosednji hub umaknjene naprave mora izgubiti povezavo")
         self.assertNotIn(sosed, self.hub.sosedje())
 
@@ -456,6 +467,8 @@ izid.napaka = /id_zaseden:\s*"napIdZaseden"/.test(s);
 izid.qr = /n === "id_zaseden" \? "napIdZaseden"/.test(s);
 izid.koda = /rp === "id_zaseden" \? "napIdZaseden"/.test(s) && /razlog === "id_zaseden" \? "napIdZaseden"/.test(s);
 izid.dovoli = /r === "id_zaseden" \? "napIdZaseden"/.test(s);
+izid.porok = (s.match(/=== "rabi_poroka" \? "napRabiPoroka"/g) || []).length;
+izid.porokBesedila = new Set(['sl', 'en', 'de', 'es', 'fr', 'it'].map((j) => (B[j] || {}).napRabiPoroka || '')).size;
 console.log(JSON.stringify(izid));
 """
         izid = json.loads(subprocess.run(["node", "-e", skripta, os.path.join(KOREN, "assets", "link", "link.js")],
@@ -464,6 +477,7 @@ console.log(JSON.stringify(izid));
             self.assertTrue(izid[jez], jez)
         self.assertEqual(len({izid[j] for j in ("sl", "en", "de", "es", "fr", "it")}), 6, "prevedeno, ne kopirano")
         self.assertTrue(izid["napaka"] and izid["qr"] and izid["koda"] and izid["dovoli"], izid)
+        self.assertEqual((izid["porok"], izid["porokBesedila"]), (3, 6), "manjkajoci porok ima svoje besedilo")
 
 
 # ---------------------------------------------------------------------- A. sorodnik ne prevzame identitete
@@ -497,7 +511,9 @@ class SorodnikNePrevzameIdentitete(_SKrogom):
         k_tab = _kljuc(self.mapa, "tablica")
         self.krog.dodaj(TAB, k_tab, "Tablica", "android", self.pc, dodano=time.time() - 30.0)
         self.krog.dodaj(TAB + "-os", k_tab, "Safeer OS", "android", self.pc, dodano=time.time() - 30.0)
-        self.assertIsNone(self.hub.sorodni_zeton(z_tab, TAB + "-os", "Safeer OS")[1])
+        # Zeton izpred vpisa, ki ga je pod star id naredil nekdo drug, ne velja: naprava kljuc najprej dokaze.
+        self.assertEqual(self.hub.sorodni_zeton(z_tab, TAB + "-os", "Safeer OS")[1], "naprava_ni_seznanjena")
+        self.assertIsNone(self.hub.sorodni_zeton(self.hub._nova_seja(TAB, self.hub._kljuc_naprave(TAB)), TAB + "-os", "Safeer OS")[1])
         # Clan s kljucem sme dobiti sorodnika z jedrom SVOJEGA kljuca, ne pa jedra drugega clana.
         jedro_tab = link_krog.id_iz_kljuca(k_tab)
         z_jedro = self.hub.zeton_lastne_naprave(jedro_tab, "Tablica")
@@ -558,7 +574,7 @@ class ClanstvaNiMogocePreverjatiBrezMeje(_SKrogom):
         self.assertIn("seznanitev", self._dogodki())
 
     def test_pridruzitev_qr(self):
-        qr_id, skrivnost = self.hub.ustvari_pridruzitev()
+        qr_id, skrivnost = self.hub.ustvari_pridruzitev(link_hub_streznik.ZASLON)
         status, _o = _post(self.vrata, "/cast/pair/qr/join", {"qr_id": qr_id, "secret": skrivnost, "device_id": TAB})
         self.assertEqual(status, 409)
         self.assertIn("seznanitev", self._dogodki())
@@ -576,7 +592,7 @@ class UreNaprav(_SKrogom):
         hub = link_hub_streznik.Hub(odtis="ab" * 32, nas_id=NAS)
         star = hub.zeton_lastne_naprave(TAB, "Tablica")
         # Televizor z uro 10 min naprej umakne tablico; sredisce umik vidi zdaj.
-        self.krog.zdruzi({"umiki": {TAB: {"umaknjeno": time.time() + 600.0, "umaknil": "n-televizor"}}})
+        self.krog.zdruzi(self._umik(TAB, time.time() + 600.0))
         hub.uveljavi_krog() if hasattr(hub, "uveljavi_krog") else hub.preklici_umaknjene()
         self.assertIsNone(hub.naprava_zetona(star), "zeton pred umikom ne velja")
         time.sleep(0.01)
@@ -594,7 +610,7 @@ class UreNaprav(_SKrogom):
         zeton = hub.zeton_lastne_naprave(TAB, "Tablica")          # izdan pred 50 s (po uri sredisca)
         cas[0] = time.time()
         # Umik pride zdaj, a z uro, ki zaostaja 10 min: zeton iz razmika ne sme preziveti.
-        self.krog.zdruzi({"umiki": {TAB: {"umaknjeno": time.time() - 600.0, "umaknil": "n-televizor"}}})
+        self.krog.zdruzi(self._umik(TAB, time.time() - 600.0))
         self.assertTrue(self.krog.je_umaknjen(TAB))
         self.assertIsNone(hub.naprava_zetona(zeton))
 

@@ -27,7 +27,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from core import link_delta
+from core import link_delta, link_urejanje
 
 #: Mapa delovnih kopij v mapi Prejemi/Safeer (ista kot pri torrentih in pretvorbah: core/os_torrent.mapa_prenosov).
 IME_MAPE = "Z drugih naprav"
@@ -327,6 +327,7 @@ def nadaljuj_tukaj(streznik: dict, kljuc: str, oznaka: str, id_naprave: str, ime
     return izid
 
 
+@link_urejanje._javi_spremembo
 def _nadaljuj(odjemalec: _Odjemalec, cilj: str, mapa_kopije: str) -> dict:
     os.makedirs(mapa_kopije, exist_ok=True)
     kopija = os.path.join(mapa_kopije, "kopija")
@@ -385,7 +386,6 @@ def _nadaljuj(odjemalec: _Odjemalec, cilj: str, mapa_kopije: str) -> dict:
             if os.path.isfile(cilj):
                 nespremenjena = zapis.get("cilj") == cilj and zapis.get("cilj_stat") == _stat(cilj)
                 if not nespremenjena:
-                    from core import link_urejanje
                     try:
                         link_urejanje.v_smeti(cilj)
                     except Exception as e:  # noqa: BLE001 - brez Smeti datoteke ne zamenjamo (nic se ne izgubi)

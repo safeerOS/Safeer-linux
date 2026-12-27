@@ -26,7 +26,7 @@ from .sporocila import izbris_linka as _izbris
 from . import predogled_datotek, splet_prenosi
 from .sporocila import predpomnilnik
 from .sporocila import slike as _slike
-from core import shramba_json
+from core import link_urejanje, shramba_json
 
 # Znani ponudniki: IMAP/SMTP streznik in namig za prijavo (vecina zahteva "geslo za aplikacije").
 PONUDNIKI = {
@@ -1052,6 +1052,7 @@ class SporocilaOS:
         _a, s, p = self._najdi_priponko(kanal_id, sporocilo_id, kljuc)
         return self._vnos(kanal_id, s, p, kljuc)
 
+    @link_urejanje._javi_spremembo
     def priponka_prenesi(self, kanal_id: str, sporocilo_id: str, kljuc: str,
                          napredek: Optional[Callable[[float], None]] = None, mapa: str = "") -> dict:
         """»Prenesi«: v mapo Prejemi (XDG), z varnim in edinstvenim imenom. Vrne {"pot", "ime", "mapa"}.

@@ -18,6 +18,8 @@ import time
 import uuid
 from typing import Callable, Dict, List, Optional
 
+from core import link_urejanje
+
 NAJVEC_HKRATI = 2
 NAJVEC_SHRANJENIH = 50
 CAS_S = {"slika": 120, "zvok": 1800, "dokument": 300}
@@ -181,6 +183,7 @@ class Pretvorbe:
             d = self._dela.get(str(id_ or ""))
             return {"ok": True, **d} if d else {"ok": False, "koda": "ni_pretvorbe"}
 
+    @link_urejanje._javi_spremembo
     def _teci(self, delo: dict, pot: str, konc: str, sk: str, orodje_pot: str) -> None:
         with self._omejitev:
             delo["stanje"] = "pretvarjam"

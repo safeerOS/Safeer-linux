@@ -41,7 +41,7 @@ import threading
 import time
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from core import link_delta, link_viri
+from core import link_delta, link_urejanje, link_viri
 
 #: Udelezenec z odprto datoteko javlja tako pogosto (obvestilo o novi razlicici pride najkasneje v tem casu).
 PING_ODPRTO_S = 5.0
@@ -1353,6 +1353,7 @@ class _SpremenjenaMedTem(OSError):
     """Cilj se je spremenil po zadnji preverbi (shranil ga je program na tej napravi): zamenjave ni bilo."""
 
 
+@link_urejanje._javi_spremembo
 def _namesti(vir: str, cilj: str, vzorec: str, pred: Optional[tuple] = None) -> None:
     """Atomsko: vir (v drugi mapi) -> zacasna ob cilju (pravice kot `vzorec`) -> cilj. S `pred` samo, ce ima cilj
     tik pred zamenjavo se to stanje (sicer _SpremenjenaMedTem, vir ostane)."""

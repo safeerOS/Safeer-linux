@@ -572,8 +572,11 @@ class MejeSej(unittest.TestCase):
     def test_zgodovina_pusti_rezervo_diska(self):
         from core import link_viri
         z = tw.Zgodovina(os.path.join(self.tmp, "z"))
-        prosto = shutil.disk_usage(self.tmp).free
-        with mock.patch.object(link_viri, "rezerva_diska", lambda _m: prosto + 1):
+        # Prosti prostor je dolocen: na pravem disku ga drug proces med preizkusom lahko sprosti (27. 12. 2026).
+        disk = mock.patch.object(tw.shutil, "disk_usage", return_value=mock.Mock(free=10 ** 9))
+        disk.start()
+        self.addCleanup(disk.stop)
+        with mock.patch.object(link_viri, "rezerva_diska", lambda _m: 10 ** 9 + 1):
             self.assertEqual(z.shrani("k", "a" * 64, self.poti["id0"]), "")
         with mock.patch.object(link_viri, "rezerva_diska", lambda _m: 0):
             self.assertTrue(z.shrani("k", "a" * 64, self.poti["id0"]))

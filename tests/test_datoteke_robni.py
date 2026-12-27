@@ -11,7 +11,8 @@ import time
 import unittest
 from unittest import mock
 
-from core import link_urejanje
+from core import (link_deljenje, link_nadaljuj, link_pretvorba, link_teamwork, link_urejanje, os_github_programi,
+                  os_predogled, os_pretvorba_datotek, os_sporocila, os_torrent)
 from core import os_datoteke as D
 
 KOS = 1 << 20
@@ -213,14 +214,14 @@ class TestOstanekPrekinjenegaKopiranja(Osnova):
 
     def test_pobrise_sele_ko_med_dvema_pogledoma_ni_znaka_zivljenja(self):
         """Ura drugega racunalnika je lahko zamaknjena: odloca, ali se je cas mape med pogledoma premaknil, ne njena starost."""
-        m = self._ostanek(7200)
+        m = self._ostanek(7200)                              # znova=False: casovnik bi dodal svoj pogled med koraka
         with mock.patch.object(D, "_MED_POGLEDOMA_S", 0):
-            D._pospravi_prekinjene(self.b)
+            D._pospravi_prekinjene(self.b, znova=False)
             self.assertTrue(os.path.exists(m), "prvi pogled samo zapise")
             os.utime(m, (time.time() - 3600,) * 2)           # utrip zivega kopiranja z uro, ki zaostaja
-            D._pospravi_prekinjene(self.b)
+            D._pospravi_prekinjene(self.b, znova=False)
             self.assertTrue(os.path.exists(m))
-            D._pospravi_prekinjene(self.b)
+            D._pospravi_prekinjene(self.b, znova=False)
         self.assertFalse(os.path.exists(m))
 
     def test_ostanek_se_pospravi_sam_brez_novega_kopiranja(self):
@@ -860,7 +861,7 @@ class TestNeodzivnaMapa(Osnova):
                 self.assertEqual(f_ni.result(5).get("napaka"), "ni_mape")
 
                 if nacin == "rod":
-                    D._spremenjeno()
+                    D._spremenjeno(lastna=False)
                 else:
                     f_ni.koncano -= D._ZAPOZNELO_VELJA_S + 1
 
@@ -916,7 +917,7 @@ class TestNeodzivnaMapa(Osnova):
         def beri(*_a):
             klicev[0] += 1
             if klicev[0] == 1:
-                D._spremenjeno()                    # med branjem se mapa spremeni -> preglej shrani zadnji in zazene osvezitev
+                D._spremenjeno(lastna=False)        # med branjem se mapa spremeni -> preglej shrani zadnji in zazene osvezitev
                 return {"napaka": "", "elementi": ["staro"]}
             spusti_drugega.wait(5)
             return {"napaka": "ni_mape", "elementi": []}
@@ -950,6 +951,319 @@ class TestNeodzivnaMapa(Osnova):
             izid2 = D.preglej(self.a)
         self.assertEqual(izid2.get("napaka"), "ne_odziva")
         self.assertEqual(izid2.get("elementi"), [])
+
+    def _visi(self):
+        """Branje mape, ki do konca preizkusa ne odgovori."""
+        spusti = threading.Event()
+        self.addCleanup(spusti.set)
+        return mock.patch.object(D, "_preglej", side_effect=lambda *_a: spusti.wait(5) or {"napaka": "", "elementi": []})
+
+    def _cakaj_branj(self, branje, n):
+        konec = time.monotonic() + 5
+        while branje.call_count < n and time.monotonic() < konec:
+            time.sleep(0.005)
+        self.assertEqual(branje.call_count, n)
+
+    def test_po_lastni_spremembi_visec_disk_ne_pokaze_seznama_izpred_nje(self):
+        """Uporabnik izbrise datoteko, osvezitev visi: izbrisana datoteka se ne sme vrniti kot veljaven seznam."""
+        pot = os.path.join(self.a, "x.txt")
+        with open(pot, "w"):
+            pass
+        self.assertEqual([e["ime"] for e in D.preglej(self.a)["elementi"]], ["x.txt"])
+        self.assertFalse(link_urejanje.preimenuj(pot, "y.txt") is None)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            for _ in range(2):
+                izid = D.preglej(self.a)
+                self.assertEqual((izid["napaka"], izid["elementi"]), ("ne_odziva", []))
+
+    def test_lastna_sprememba_med_branjem_in_viseca_osvezitev_ne_vrneta_starega(self):
+        """Branje se konca po lastni spremembi, osvezitev pa visi: prvo branje kaze stanje izpred spremembe."""
+        klici, spusti = [], threading.Event()
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            klici.append(1)
+            if len(klici) == 1:
+                D._spremenjeno()
+                return {"napaka": "", "elementi": ["staro"]}
+            spusti.wait(5)
+            return {"napaka": "", "elementi": ["novo"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 1.0), mock.patch.object(D, "_preglej", side_effect=beri):
+            self.assertEqual(D.preglej(self.a)["napaka"], "ne_odziva")
+        self.assertEqual(len(klici), 2)
+
+    def test_sprememba_drugega_programa_in_visec_disk_obdrzita_zadnji_seznam(self):
+        """Dogodek nadzora ni lastno dejanje: zadnji znani seznam ostane, dokler disk ne odgovori."""
+        izidi = []
+        nadzor = mock.Mock(_casovniki={}, _zadnje={}, _pogledi={1: self.a}, _NOSILCI="nosilci", SMETI="smeti",
+                           _ob_spremembi=lambda pogled: izidi.append(D.preglej(pogled)))
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["zadnji"]}):
+            D.preglej(self.a)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            D.NadzorMap._poslji(nadzor, self.a)
+        self.assertEqual([i["elementi"] for i in izidi], [["zadnji"]])
+
+    def test_dogodki_drugje_ne_podaljsujejo_branja_pocasne_mape(self):
+        """V drugi mapi raste prenos: vsak dogodek ne sme zahtevati novega branja pocasne mape do dvojnega roka."""
+        branja = []
+
+        def beri(*_a):
+            branja.append(1)
+            time.sleep(0.03)
+            D._spremenjeno(lastna=False)
+            return {"napaka": "", "elementi": ["x"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 1.0), mock.patch.object(D, "_preglej", side_effect=beri):
+            zacetek = time.monotonic()
+            self.assertEqual(D.preglej(self.a)["elementi"], ["x"])
+        self.assertEqual(len(branja), 2)                 # branje in najvec ena osvezitev
+        self.assertLess(time.monotonic() - zacetek, 0.9)
+
+    def test_zadnjih_seznamov_je_omejeno_stevilo(self):
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["x"]}):
+            for i in range(20):
+                D.preglej(os.path.join(self.a, str(i)))
+        self.assertLess(len(D._zadnji_odgovori), 10)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            self.assertEqual(D.preglej(os.path.join(self.a, "19"))["elementi"], ["x"])      # zadnja mapa ostane
+
+    def test_izrinjen_seznam_ne_odpre_poti_starejsemu(self):
+        """Seznam mape izrinejo druge mape, nato konca se starejse branje iste mape: ne sme se zapisati kot zadnji."""
+        spusti = threading.Event()
+        self.addCleanup(spusti.set)
+        zacelo = threading.Event()
+
+        def beri(*_a):
+            zacelo.set()
+            spusti.wait(5)
+            return {"napaka": "", "elementi": ["staro"]}
+        with mock.patch.object(D, "_preglej", side_effect=beri):
+            star = D._beri_v_niti(self.a, False)
+            self.assertTrue(zacelo.wait(5))
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["novo"]}):
+            D.preglej(self.a)
+            for i in range(20):
+                D.preglej(os.path.join(self.a, str(i)))
+        spusti.set()
+        self.assertEqual(star.result(5)["elementi"], ["staro"])
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            self.assertNotEqual(D.preglej(self.a)["elementi"], ["staro"])
+
+    def test_starejse_branje_ne_vpliva_na_novejsi_seznam(self):
+        """Opusceno branje se po ponovnem priklopu vrne s seznamom ali napako: novejsi seznam mora ostati zadnji znani."""
+        for pozno in ({"napaka": "", "elementi": ["staro"]}, {"napaka": "ni_mape", "elementi": []}):
+            with self.subTest(pozno["napaka"]):
+                spusti, zacelo = threading.Event(), threading.Event()
+                self.addCleanup(spusti.set)
+
+                def beri(*_a):
+                    zacelo.set()
+                    spusti.wait(5)
+                    return pozno
+                with mock.patch.object(D, "_preglej", side_effect=beri):
+                    star = D._beri_v_niti(self.a, False)
+                    self.assertTrue(zacelo.wait(5))
+                with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["novo"]}):
+                    D.preglej(self.a)
+                spusti.set()
+                star.result(5)
+                with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+                    self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
+                D._zastala_branja.clear()
+
+    def test_izginula_mapa_pobrise_tudi_seznam_s_skritimi(self):
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": [".skrito"]}):
+            D.preglej(self.a, True)
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "ni_mape", "elementi": []}):
+            D.preglej(self.a, False)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            self.assertEqual(D.preglej(self.a, True)["elementi"], [])
+
+    def test_ponovno_priklopljen_disk_odgovori_brez_ponovnega_zagona(self):
+        """Prvo branje se ne vrne nikoli, disk pa je spet priklopljen: po premoru stece novo branje."""
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_NOVO_BRANJE_PO_S", 0.1, create=True):
+            with self._visi() as branje:
+                self.assertEqual(D.preglej(self.a)["napaka"], "ne_odziva")
+                self._cakaj_branj(branje, 1)
+            time.sleep(0.1)
+            with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 5), \
+                    mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["ziv"]}):
+                self.assertEqual(D.preglej(self.a)["elementi"], ["ziv"])
+
+    def _nadzor(self):
+        return mock.Mock(_casovniki={}, _zadnje={}, _pogledi={}, _NOSILCI="nosilci", SMETI="smeti", _ob_nosilcih=None)
+
+    def test_priklop_nosilca_takoj_dovoli_novo_branje(self):
+        """Po dolgem izpadu bi bil naslednji poskus sele cez vec minut: priklop diska ga mora dovoliti takoj, a samo enega."""
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi() as branje:
+            for _ in range(2):
+                self.assertEqual(D.preglej(self.a)["napaka"], "ne_odziva")
+            self._cakaj_branj(branje, 1)
+            D.NadzorMap._poslji(self._nadzor(), "nosilci")
+            for _ in range(3):
+                self.assertEqual(D.preglej(self.a)["napaka"], "ne_odziva")
+            self._cakaj_branj(branje, 2)
+
+    def test_priklop_tik_po_zacetku_branja_velja_ko_branje_zamudi_rok(self):
+        """»Poskusi znova« in takoj nato priklop diska: branje na starem priklopu visi, po roku sme steci novo."""
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.3), self._visi() as branje:
+            nit = threading.Thread(target=D.preglej, args=(self.a,))
+            nit.start()
+            self._cakaj_branj(branje, 1)
+            D.NadzorMap._poslji(self._nadzor(), "nosilci")
+            nit.join()
+            D.preglej(self.a)
+            self._cakaj_branj(branje, 2)
+
+    def test_razmik_novih_branj_ima_zgornjo_mejo(self):
+        """Disk brez dogodka priklopa (sshfs): tudi po dolgem izpadu ne sme cakati ure."""
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.01), self._visi():
+            for _ in range(12):
+                D.preglej(self.a)
+                D._zastala_branja[(self.a, False)].zaceto = float("-inf")       # ta poskus visi ze dovolj dolgo
+            self.assertLessEqual(D._zastala_branja[(self.a, False)].potrpi, 600)
+
+    def test_lastna_sprememba_med_osvezitvijo_dobi_novo_branje(self):
+        """Uporabnik brise, medtem ko osvezitev ze bere: odgovor ne sme biti seznam izpred brisanja."""
+        klici = []
+
+        def beri(*_a):
+            klici.append(1)
+            if len(klici) < 3:
+                D._spremenjeno()
+                return {"napaka": "", "elementi": ["staro"]}
+            return {"napaka": "", "elementi": ["novo"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 5), mock.patch.object(D, "_preglej", side_effect=beri):
+            self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])
+
+    def test_napaka_druge_mape_ne_zavrze_seznama_pocasne(self):
+        spusti, zacelo = threading.Event(), threading.Event()
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            zacelo.set()
+            spusti.wait(5)
+            return {"napaka": "", "elementi": ["pocasna"]}
+        with mock.patch.object(D, "_preglej", side_effect=beri):
+            pocasna = D._beri_v_niti(self.a, False)
+            self.assertTrue(zacelo.wait(5))
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "ni_mape", "elementi": []}):
+            D.preglej(self.b)
+        spusti.set()
+        pocasna.result(5)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            self.assertEqual(D.preglej(self.a)["elementi"], ["pocasna"])
+
+    def _zadrzano(self, skrite, odgovor):
+        """Branje, ki se je ze zacelo in caka; vrne (branje, dogodek, ki ga spusti)."""
+        spusti, zacelo = threading.Event(), threading.Event()
+        self.addCleanup(spusti.set)
+
+        def beri(*_a):
+            zacelo.set()
+            spusti.wait(5)
+            return odgovor
+        with mock.patch.object(D, "_preglej", side_effect=beri):
+            branje = D._beri_v_niti(self.a, skrite)
+            self.assertTrue(zacelo.wait(5))
+        return branje, spusti
+
+    def test_nepretrgane_lastne_spremembe_ne_berejo_mape_brez_konca(self):
+        """Skupinsko brisanje javi vsako datoteko posebej: klic ne sme do izteka roka brati iste mape."""
+        branja = []
+
+        def beri(*_a):
+            branja.append(1)
+            D._spremenjeno()
+            return {"napaka": "", "elementi": ["x"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 1.0), mock.patch.object(D, "_preglej", side_effect=beri):
+            D.preglej(self.a)
+        self.assertLessEqual(len(branja), 4)
+
+    def test_ponovitev_po_lastni_spremembi_se_ne_zacne_po_roku(self):
+        """Pocasna mapa med brisanjem: branje in osvezitev porabita prvi rok, tretjega branja klic ne caka vec."""
+        branja = []
+
+        def beri(*_a):
+            branja.append(1)
+            time.sleep(0.6)
+            D._spremenjeno()
+            return {"napaka": "", "elementi": ["x"]}
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 1.0), mock.patch.object(D, "_preglej", side_effect=beri):
+            D.preglej(self.a)
+        self.assertEqual(len(branja), 2)
+
+    def test_priklop_drugega_diska_ne_podvoji_zdravega_branja(self):
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 2.0), self._visi() as branje:
+            niti = [threading.Thread(target=D.preglej, args=(self.a,)) for _ in range(2)]
+            niti[0].start()
+            self._cakaj_branj(branje, 1)
+            D.NadzorMap._poslji(self._nadzor(), "nosilci")
+            niti[1].start()
+            for n in niti:
+                n.join()
+            self.assertEqual(branje.call_count, 1)
+
+    def test_branje_s_skritimi_ne_zavrze_seznama_brez_njih(self):
+        star, spusti = self._zadrzano(False, {"napaka": "", "elementi": ["brez skritih"]})
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["s skritimi"]}):
+            D.preglej(self.a, True)
+        spusti.set()
+        star.result(5)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            self.assertEqual(D.preglej(self.a, False)["elementi"], ["brez skritih"])
+
+    def test_pozna_napaka_ne_pobrise_novejsega_seznama_s_skritimi(self):
+        star, spusti = self._zadrzano(False, {"napaka": "ni_mape", "elementi": []})
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["s skritimi"]}):
+            D.preglej(self.a, True)
+        spusti.set()
+        star.result(5)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), self._visi():
+            self.assertEqual(D.preglej(self.a, True)["elementi"], ["s skritimi"])
+
+    def test_vsak_safeerjev_zapis_v_uporabnikovo_mapo_zavrze_prejsnje_sezname(self):
+        """Prejem, »Nadaljuj tukaj«, pretvorba, priponka, prenos ...: seznam brez pravkar shranjene datoteke ne velja vec."""
+        prenos = mock.Mock()
+        os_predogled.OknoPredogleda._na_prenos(None, None, prenos)
+        konec_predogleda = {k.args[0]: k.args[1] for k in prenos.connect.call_args_list}["finished"]
+        sporocila = mock.Mock()
+        sporocila._najdi_priponko.side_effect = ValueError
+        pretvorbe = os_pretvorba_datotek.Pretvorbe()
+        dejanja = {
+            "nadaljuj": lambda: link_nadaljuj._nadaljuj(None, os.path.join(self.a, "x"), os.path.join(self.b, "kopija")),
+            "prejem": lambda: link_deljenje._prevzemi("wss://127.0.0.1:1", "o", "/p", "x", "", self.a, velikost=1 << 60),
+            "priponka": lambda: os_sporocila.SporocilaOS.priponka_prenesi(sporocila, "k", "s", "p"),
+            "pretvorba": lambda: pretvorbe._teci({}, "x", "pdf", "dokument", "x"),
+            "skupno delo": lambda: link_teamwork._namesti(os.path.join(self.a, "ni"), os.path.join(self.a, "x"), self.a),
+            "video": lambda: link_pretvorba.Pretvorba._lokalno(mock.Mock(_ffmpeg=lambda: ""), None),
+            "z naprave": lambda: link_pretvorba.prenesi_z_naprave({"base_url": "http://x"}, "o", os.path.join(self.a, "x"), None),
+            "github": lambda: os_github_programi.Prenosi(mock.Mock(side_effect=ValueError))._teci({"sha256": ""}, "https://x"),
+            "predogled": konec_predogleda,
+            "izbris torrenta": lambda: os_torrent.Torrenti.odstrani(mock.MagicMock(), 1, True),
+        }
+        for ime, dejanje in dejanja.items():
+            with self.subTest(ime), mock.patch.object(os_pretvorba_datotek, "_zacasna_mapa", side_effect=OSError):
+                prej = D._pred_lastno = -1
+                try:
+                    dejanje()
+                except (AttributeError, ValueError, OSError, link_pretvorba._Napaka):
+                    pass
+                self.assertNotEqual(D._pred_lastno, prej)
+
+    def test_davno_prebran_seznam_ne_velja_za_sedanjega(self):
+        with mock.patch.object(D, "_preglej", return_value={"napaka": "", "elementi": ["vceraj"]}):
+            D.preglej(self.a)
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_ZADNJI_VELJA_S", 0, create=True), self._visi():
+            self.assertEqual(D.preglej(self.a)["napaka"], "ne_odziva")
+
+    def test_mrtev_disk_dobi_vse_redkejsa_nova_branja(self):
+        with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.01), mock.patch.object(D, "_NOVO_BRANJE_PO_S", 0.05, create=True), \
+                self._visi() as branje:
+            konec = time.monotonic() + 1.0
+            while time.monotonic() < konec:
+                D.preglej(self.a)
+        self.assertGreaterEqual(branje.call_count, 3)
+        self.assertLessEqual(branje.call_count, 5)       # 0, 0,05, 0,15, 0,35 in 0,75 s
 
     def test_napaka_branja_ne_postane_neodzivnost(self):
         with mock.patch.object(D, "_preglej", side_effect=RuntimeError("napaka")), self.assertRaises(RuntimeError):

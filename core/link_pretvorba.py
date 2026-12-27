@@ -23,6 +23,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
+from core import link_urejanje
+
 MB = 1024 * 1024
 
 
@@ -581,6 +583,7 @@ class Pretvorba:
                 pot = ""
         return pot
 
+    @link_urejanje._javi_spremembo
     def _lokalno(self, o: Opravilo) -> bool:
         """Pretvori video na tem racunalniku (H.264/AAC MP4 do 1080p, kot naprave) zraven izvirnika.
         Z nizko prednostjo, da namizje ostane odzivno. False, ce ffmpeg ni ali pretvorba ne uspe."""
@@ -625,6 +628,7 @@ class Pretvorba:
         return True
 
 
+@link_urejanje._javi_spremembo
 def prenesi_z_naprave(streznik: dict, oznaka: str, cilj: str, o: Opravilo) -> None:
     """GET <base_url>/d/<oznaka> s pripetim potrdilom naprave; zapise v .part in na koncu preimenuje."""
     from core import link_tls
