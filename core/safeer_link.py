@@ -922,15 +922,8 @@ class SafeerLink:
         ok = naprej = False
         try:
             krog = link_krog.krog()
-            clan = krog.clan_za_id(str(id_naprave or ""))
             nas = link_krog.id_iz_kljuca(link_krog.javni_kljuc_b64())
-            jedro = link_krog.id_iz_kljuca(clan["kljuc"]) if clan else ""
-            if jedro and jedro != nas:
-                idji = [i for i in krog.json()["clani"]
-                        if (c := krog.clan(i)) and link_krog.id_iz_kljuca(c["kljuc"]) == jedro]
-                ok = all([krog.umakni(i, nas) for i in idji]) and krog.clan_za_id(jedro) is None
-            elif not clan and str(id_naprave)[:len(nas)] != nas:
-                ok = krog.umakni_neznano(str(id_naprave), nas)
+            ok = link_krog.odstrani_napravo(krog, str(id_naprave or ""), nas)
             if ok:
                 g = getattr(self, "_hub_gostitelj", None)
                 hub = getattr(getattr(g, "streznik", None), "hub", None)
@@ -944,6 +937,12 @@ class SafeerLink:
         except Exception as e:  # noqa: BLE001 - stran na odgovor caka
             logging.getLogger(__name__).warning("odstranitev naprave: %s", type(e).__name__)
         self._odziv("odstranjeno", {"id": id_naprave, "ok": ok, **({"tukaj": True} if ok and not naprej else {})})
+        povezava = getattr(self, "povezava", None)
+        if ok and not naprej and povezava is not None:
+            # Link vodi druga naprava: prosimo jo (trust.remove). Izvede le, ce ima ta racunalnik pri njej poln dostop.
+            ref = "odstrani-%d" % int(time.time() * 1000)
+            self._odstranitve = {ref: id_naprave}
+            povezava.poslji({"id": ref, "type": "trust.remove", "payload": {"device_id": id_naprave}})
 
     def _odziv(self, vrsta: str, podatki) -> None:
         """Odziv strani. Vedno na glavni niti in vedno po osvezitvi stanja."""
@@ -1973,6 +1972,18 @@ class SafeerLink:
 
     def _na_sporocilo_huba(self, sporocilo: dict) -> None:
         vrsta = sporocilo.get("type")
+        cakajo = getattr(self, "_odstranitve", None)
+        if cakajo and sporocilo.get("ref_id") in cakajo and (vrsta == "error" or str(vrsta).endswith(".ack")) and not sporocilo.get("sender"):
+            izid = {"id": cakajo.pop(sporocilo["ref_id"]), "ok": True}
+            sprejeto = vrsta == "trust.ack" and sporocilo.get("status") == "accepted"
+            if not (sprejeto and sporocilo.get("removed") == izid["id"]):
+                izid["tukaj"] = True
+                # Zavrnitev (trust.ack rejected) pride od novega sredisca; vse drugo od sredisca, ki ukaza ne pozna -
+                # tudi »accepted« brez dokaza izvedbe.
+                if sprejeto or vrsta != "trust.ack":
+                    izid["posodobi"] = True
+            self._odziv("odstranjeno", izid)
+            return
         if isinstance(vrsta, str) and vrsta in link_e2e.ZASCITENI_TIPI and not sporocilo.get("_zascita"):
             # Naprava, ki zascito od naprave do naprave zna (ali ta racunalnik sam), teh sporocil ne posilja
             # nezascitenih. Kar pride tako v njenem imenu, ni od nje - ali pa ga je na poti kdo razgalil.

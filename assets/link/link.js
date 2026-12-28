@@ -175,6 +175,7 @@
       napravaOdstranjena: "Naprava je odstranjena. Druge naprave jo odstranijo, ko se povežejo, če ima ta računalnik pri njih poln dostop.",
       napravaNiOdstranjena: "Naprave ni bilo mogoče odstraniti.",
       napravaOdstranjenaTukaj: "Naprava je odstranjena samo tukaj. Odstrani jo še na drugi napravi.",
+      napravaPosodobiSredisce: "Naprava je odstranjena samo tukaj. Posodobi napravo, ki vodi Safeer Link.",
       sePotrdiOdstrani: "Še enkrat pritisni za odstranitev: {ime}",
       nedosegljiva: "nedosegljiva",
       sinhronizacija: "Sinhronizacija",
@@ -312,6 +313,7 @@
       napravaOdstranjena: "The device has been removed. Other devices remove it when they connect, if this computer has full access on them.",
       napravaNiOdstranjena: "The device could not be removed.",
       napravaOdstranjenaTukaj: "The device has been removed only here. Remove it on another device too.",
+      napravaPosodobiSredisce: "The device has been removed only here. Update the device that runs Safeer Link.",
       sePotrdiOdstrani: "Press again to remove: {ime}",
       nedosegljiva: "offline",
       sinhronizacija: "Sync",
@@ -449,6 +451,7 @@
       napravaOdstranjena: "Das Gerät wurde entfernt. Andere Geräte entfernen es beim Verbinden, wenn dieser Computer dort vollen Zugriff hat.",
       napravaNiOdstranjena: "Das Gerät konnte nicht entfernt werden.",
       napravaOdstranjenaTukaj: "Das Gerät wurde nur hier entfernt. Entferne es auch auf einem anderen Gerät.",
+      napravaPosodobiSredisce: "Das Gerät wurde nur hier entfernt. Aktualisiere das Gerät, das Safeer Link führt.",
       sePotrdiOdstrani: "Erneut drücken, um zu entfernen: {ime}",
       nedosegljiva: "nicht erreichbar",
       sinhronizacija: "Synchronisierung",
@@ -586,6 +589,7 @@
       napravaOdstranjena: "El dispositivo se ha quitado. Los demás lo quitan al conectarse, si este ordenador tiene acceso completo en ellos.",
       napravaNiOdstranjena: "No se ha podido quitar el dispositivo.",
       napravaOdstranjenaTukaj: "El dispositivo se ha quitado solo aquí. Quítalo también en otro dispositivo.",
+      napravaPosodobiSredisce: "El dispositivo se ha quitado solo aquí. Actualiza el dispositivo que dirige Safeer Link.",
       sePotrdiOdstrani: "Pulsa de nuevo para quitar: {ime}",
       nedosegljiva: "sin conexión",
       sinhronizacija: "Sincronización",
@@ -723,6 +727,7 @@
       napravaOdstranjena: "L'appareil est retiré. Les autres le retirent à leur connexion, si cet ordinateur y a un accès complet.",
       napravaNiOdstranjena: "Impossible de retirer l'appareil.",
       napravaOdstranjenaTukaj: "L'appareil est retiré seulement ici. Retire-le aussi sur un autre appareil.",
+      napravaPosodobiSredisce: "L’appareil a été retiré seulement ici. Mets à jour l’appareil qui gère Safeer Link.",
       sePotrdiOdstrani: "Appuie encore une fois pour retirer : {ime}",
       nedosegljiva: "hors ligne",
       sinhronizacija: "Synchronisation",
@@ -860,6 +865,7 @@
       napravaOdstranjena: "Il dispositivo è stato rimosso. Gli altri lo rimuovono quando si collegano, se questo computer vi ha accesso completo.",
       napravaNiOdstranjena: "Impossibile rimuovere il dispositivo.",
       napravaOdstranjenaTukaj: "Il dispositivo è stato rimosso solo qui. Rimuovilo anche su un altro dispositivo.",
+      napravaPosodobiSredisce: "Il dispositivo è stato rimosso solo qui. Aggiorna il dispositivo che gestisce Safeer Link.",
       sePotrdiOdstrani: "Premi di nuovo per rimuovere: {ime}",
       nedosegljiva: "non in linea",
       sinhronizacija: "Sincronizzazione",
@@ -2297,9 +2303,92 @@
     });
   }
 
+  /** »Odstrani« kar v vrstici naprave (lastnik, 28. 12. 2026). Prvi pritisk vprasa, drugi odstrani; polni dostop
+   *  preveri Python. Cakanje je izven vrstice, ker se seznam med njim znova izrise. */
+  // Cakajoca potrditev odstranitve: {id, ob, pocisti}. Ena sama, velja 10 s.
+  var potrditevVrstice = null;
+  var fokusniVrstic = {};        // data-fokus -> element zadnjega izrisa seznama
+  var imenaVrstic = [];          // {id, el, osvezi}: vrstice z gumbom, da locimo enaka imena
+  var drzanaTipka = false;       // Enter/presledek na gumbu je ze spodaj (do keyup)
+  // Na dokumentu: gumb lahko med drzanjem izgine ali fokus odide.
+  document.addEventListener("keyup", function () { drzanaTipka = false; }, true);
+  var POTRDI_NAJPREJ = 500, POTRDI_NAJKASNEJE = 10000;   // ms: prvo zavrne dvoklik, drugo pozabljeno vprasanje
+  function razorozi() {
+    var prej = potrditevVrstice;
+    potrditevVrstice = null;
+    if (prej) { clearTimeout(prej.ura); prej.pocisti(); }
+  }
+  function gumbVVrstici(li, n) {
+    if (!most || !most.odstraniNapravo || n.jaz) return;
+    // Gumb ne sme biti znotraj gumba: vlogo gumba dobi besedilo vrstice.
+    var telo = li.children[1];
+    if (li.tabIndex === 0) {
+      li.removeAttribute("role");
+      li.removeAttribute("tabindex");
+      telo.tabIndex = 0;
+      telo.setAttribute("role", "button");
+      telo.setAttribute("data-fokus", "vrstica:" + n.id);
+      fokusniVrstic["vrstica:" + n.id] = telo;
+    }
+    var g = document.createElement("button");
+    g.type = "button";
+    g.className = "drugotni tanek odstraniVrstica";
+    g.setAttribute("data-fokus", "odstrani:" + n.id);
+    fokusniVrstic["odstrani:" + n.id] = g;
+    var pokaziStanje = function (caka) {
+      var ime = telo.children[0].textContent;   // ime, kot ga uporabnik vidi v vrstici (z vzdevkom)
+      var vprasanje = t("sePotrdiOdstrani", { ime: ime });
+      g.textContent = caka ? vprasanje : t("odstrani");
+      g.setAttribute("aria-label", caka ? vprasanje : t("odstrani") + ": " + ime);
+    };
+    var pocisti = function () { pokaziStanje(false); };
+    var caka = !!potrditevVrstice && potrditevVrstice.id === n.id;
+    pokaziStanje(caka);
+    // Seznam se medtem narise na novo: vprasanje in fokus preideta na novi gumb.
+    if (caka) potrditevVrstice.pocisti = pocisti;
+    g.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var zdaj = Date.now();
+      var p = potrditevVrstice;
+      var od = p && p.id === n.id ? zdaj - p.ob : -1;
+      if (od >= 0 && od < POTRDI_NAJPREJ) return;
+      razorozi();
+      if (od >= 0 && od <= POTRDI_NAJKASNEJE) { most.odstraniNapravo(n.id); return; }
+      potrditevVrstice = { id: n.id, ob: zdaj, pocisti: pocisti,
+                           ura: setTimeout(razorozi, POTRDI_NAJKASNEJE) };
+      pokaziStanje(true);
+    });
+    g.addEventListener("keydown", function (e) {
+      e.stopPropagation();
+      if (e.key !== "Enter" && e.key !== " ") return;
+      // Drzana tipka (tudi OK na daljincu) ne sme potrditi; vsak WebKit ne nastavi e.repeat, zato se do keyup.
+      if (e.repeat || drzanaTipka) e.preventDefault();
+      drzanaTipka = true;
+    });
+    li.appendChild(g);
+    imenaVrstic.push({ id: n.id, el: telo.children[0], osvezi: function () {
+      pokaziStanje(!!potrditevVrstice && potrditevVrstice.id === n.id);
+    } });
+  }
+  /** Vrstici z enakim imenom dobita konec id-ja, sicer potrditev ne pove, katero napravo odstranis. */
+  function lociEnakaImena() {
+    var stevilo = {};
+    imenaVrstic.forEach(function (v) { stevilo[v.el.textContent] = (stevilo[v.el.textContent] || 0) + 1; });
+    imenaVrstic.filter(function (v) { return stevilo[v.el.textContent] > 1; }).forEach(function (v) {
+      // Konec jedra, ne konec id-ja: ta je pri racunalniku pripona (-control), enaka za vse.
+      v.el.textContent += " · " + String(v.id).replace(/^(n-[0-9a-f]{16}).*$/, "$1").slice(-4);
+      v.osvezi();
+    });
+  }
+
   function narisiNaprave() {
     var seznam = el("seznamNaprav");
     if (!seznam) return;
+    // Fokus obnovimo samo tja, kjer je bil: ponovni izris ga ne sme preseliti na »Odstrani«.
+    var aktivni = document.activeElement;
+    var prejsnji = aktivni && aktivni.getAttribute ? aktivni.getAttribute("data-fokus") : null;
+    fokusniVrstic = {};
+    imenaVrstic = [];
     seznam.innerHTML = "";
 
     // Hub javlja samo zaslone, zato to napravo in Safeer Link narisemo sama --
@@ -2351,6 +2440,7 @@
         pod,
         zasedena ? t("zasedenoKratko") : t("povezan"), zasedena ? "rumenaZnacka" : "zivo",
         deljivo ? function () { odpriDeljenje(n); } : null, mocNaprave[n.id] || "");
+      gumbVVrstici(vrsticaNaprave, n);
       seznam.appendChild(vrsticaNaprave);
       if (!zasedena) spustNaNapravo(vrsticaNaprave, n);
     });
@@ -2358,9 +2448,13 @@
     var nedosegljive = [];
     try { if (most && most.krogNedosegljive) nedosegljive = JSON.parse(most.krogNedosegljive() || "[]"); } catch (e) {}
     nedosegljive.forEach(function (n) {
-      seznam.appendChild(vrstica(ikonaNapraveVSeznamu(n), prijaznoIme(n), t("naprava"), t("nedosegljiva"), "",
-        most.odstraniNapravo ? function () { odpriDeljenje(n, true); } : null, ""));
+      var li = vrstica(ikonaNapraveVSeznamu(n), prijaznoIme(n), t("naprava"), t("nedosegljiva"), "",
+        most.odstraniNapravo ? function () { odpriDeljenje(n, true); } : null, "");
+      gumbVVrstici(li, n);
+      seznam.appendChild(li);
     });
+    lociEnakaImena();
+    if (prejsnji && fokusniVrstic[prejsnji]) fokusniVrstic[prejsnji].focus();
     vprasajZaMoc(jaz ? druge.concat([jaz]) : druge);
 
     besedilo("opombaNaprave",
@@ -3026,6 +3120,7 @@
 
   function narisiVabilo(p) {
     var qr = el("vabiloQr");
+    if (p.svg && !stanje.znan) return;   // zakasnela koda po odjavi se ne narise
     if (p.svg) {
       if (!vstaviSvg(qr, p.svg)) qr.textContent = "";   // brez slike ostane koda PIN spodaj
       zadnjiPinVabila = String(p.pin || "");
@@ -3398,7 +3493,16 @@
         stanje.povezan = false;
         // Odjavljena naprava ne sme vec videti naprav, s katerimi je bila povezana.
         stanje.naprave = [];
-        narisiVse();
+        // Program je sredisce in clanstvo ze pozabil: stran ju mora prebrati znova, sicer kaze prijavljen pogled in
+        // povabilo, ki ga odjavljena naprava ne more narediti (brez QR in 6-mestne kode).
+        preklopiVabilo(false);
+        razorozi();
+        // Stara koda ne sme ostati v skritem delu strani in se pokazati ob naslednji povezavi.
+        el("vabiloQr").textContent = "";
+        zadnjiPinVabila = "";
+        narisiPinVabila("");
+        el("vabiloPin").textContent = "";
+        osveziStanje();
       } else if (vrsta === "sinhronizacija") {
         narisiSync();
         if (podatki && podatki.vklopljena) {
@@ -3432,6 +3536,7 @@
         naPrejeto(podatki);
       } else if (vrsta === "odstranjeno") {
         besedilo("opombaOdstranjena", t(!(podatki && podatki.ok) ? "napravaNiOdstranjena"
+          : podatki.posodobi ? "napravaPosodobiSredisce"
           : podatki.tukaj ? "napravaOdstranjenaTukaj" : "napravaOdstranjena"));
         pokazi("opombaOdstranjena", true);
         narisiVse();

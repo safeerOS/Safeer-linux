@@ -1672,3 +1672,15 @@ def lahko_s_podpisom(device_id: str) -> bool:
     pod drugim id-jem (stari id pred prehodom na id iz kljuca) - hub tak podpis sprejme in nov id vpise
     kot alias, seznanitev prezivi."""
     return je_vpisan(device_id) or znan_id_za_nas_kljuc(razen=device_id) is not None
+
+
+def odstrani_napravo(krog: "Krog", id_naprave: str, nas: str) -> bool:
+    """»Odstrani napravo« (gumb in trust.remove): vsi id-ji z istim kljucem gredo iz kroga, umik podpise `nas`."""
+    clan = krog.clan_za_id(id_naprave)
+    jedro = id_iz_kljuca(clan["kljuc"]) if clan else ""
+    if jedro and jedro != nas:
+        idji = [i for i in krog.json()["clani"] if (c := krog.clan(i)) and id_iz_kljuca(c["kljuc"]) == jedro]
+        return all([krog.umakni(i, nas) for i in idji]) and krog.clan_za_id(jedro) is None
+    if not clan and id_naprave[:len(nas)] != nas:
+        return krog.umakni_neznano(id_naprave, nas)
+    return False

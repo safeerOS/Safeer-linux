@@ -2815,6 +2815,39 @@ class Hub:
             return "cast"
         return tip.split(".", 1)[0]
 
+    def _odstrani_na_prosnjo(self, moj_id: str, povezava, cilj: str) -> str:
+        """trust.remove: "" ob uspehu, sicer koda zavrnitve."""
+        from . import link_dostop
+        podatki = getattr(povezava, "podatki", None) or {}
+        try:
+            jedro = link_krog.id_iz_kljuca(str(podatki["kljuc"])) if podatki.get("podpis") else ""
+        except Exception:  # noqa: BLE001 - brez uporabnega kljuca ni dokaza
+            jedro = ""
+        if not jedro or self._povezava_umaknjena(moj_id, povezava):
+            return "ni_prijavljena"
+        if not link_dostop.je_porok(jedro):
+            return "ni_dostopa"
+        try:
+            krog = link_krog.krog()
+            # Jedro kljuca, ne nas_id: ta ima pri Meshu lahko pripono (id_za_oglas) in zascita sebe ne bi prijela.
+            nas = link_krog.id_iz_kljuca(link_krog.javni_kljuc_b64())
+            clan = krog.clan_za_id(cilj)
+            cilj_jedro = link_krog.id_iz_kljuca(clan["kljuc"]) if clan else ""
+            if cilj_jedro == nas or cilj.startswith(nas):
+                return "sredisce"
+            if cilj_jedro == jedro or cilj.startswith(jedro):
+                return "ta_naprava"
+            with self._zaklep:
+                znana = bool(clan) or cilj in self._naprave or any(v[0] == cilj for v in self._zetoni.values())
+            if not znana or not link_krog.odstrani_napravo(krog, cilj, nas):
+                return "ni_znana"
+        except Exception as e:  # noqa: BLE001 - posiljatelj dobi zavrnitev, ne molka
+            logging.getLogger("safeer.link").warning("trust.remove: %s", type(e).__name__)
+            return "ni_znana"
+        self.uveljavi_krog()
+        self.objavi_naprave()
+        return ""
+
     def _potrditev(self, id_sporocila: str, prostor: str, status: str, napaka: str = "", koda: str = "") -> str:
         zapis = {"id": str(int(self.ura() * 1000)), "type": prostor + ".ack",
                  "ref_id": id_sporocila, "status": status}
@@ -2949,6 +2982,18 @@ class Hub:
             if spremenjeno:
                 self._po_spremembi_kroga()
             return self._potrditev(id_sporocila, "trust", "accepted")
+
+        if tip == "trust.remove":
+            # Naprava s polnim dostopom odstrani drugo, ne da bi sama vodila Link (lastnik 28. 12.; ista oblika kot
+            # Android). Pravico da samo dokazan kljuc povezave, nikoli besedilo sporocila.
+            tovor = sporocilo.get("payload")
+            cilj = str((tovor if isinstance(tovor, dict) else {}).get("device_id") or "")
+            koda = self._odstrani_na_prosnjo(moj_id, povezava, cilj)
+            odgovor = json.loads(self._potrditev(id_sporocila, "trust", "rejected" if koda else "accepted", koda=koda))
+            if not koda:
+                # Dokaz izvedbe: staro sredisce neznano sporocilo razposlje in prav tako odgovori »accepted«.
+                odgovor["removed"] = cilj
+            return json.dumps(odgovor, ensure_ascii=False)
 
         if tip == "pair.invite":
             # Naprava v Linku (televizor, tablica) pokaze QR kodo za novo napravo: sredisce ustvari
