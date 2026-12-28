@@ -306,6 +306,22 @@ class PodnapisiTests(unittest.TestCase):
         self.player.zamenjaj_vrsto([self.video(("http://127.0.0.1:9/t/x/film.srt", "film.srt", "", ""))])
         self.assertEqual(self.element.lastnosti["suburi"], "file:///cache/film.srt")
 
+    def test_podnapis_po_premesani_vrsti_ostane(self):
+        """Mesanje vrste spremeni mesto posnetka, ne posnetka: pripravljeni podnapis se vseeno nalozi."""
+        klici = []
+        self.player.pripravi_podnapis = lambda uri, ime: "file:///cache/" + ime
+
+        def sinhrono(uri, ime, indeks, k):
+            self.player._pripravljeni[uri] = self.player.pripravi_podnapis(uri, ime)
+            klici.append(lambda: self.player._podnapis_pripravljen(indeks, k))
+        self.player._pripravi_v_ozadju = sinhrono
+        video = self.video(("http://127.0.0.1:9/t/x/film.srt", "film.srt", "", ""))
+        self.player.zamenjaj_vrsto([self.video(), video], zacni=1)
+        self.player.nastavi_nakljucno(True)
+        self.assertEqual(self.player.indeks, 0)
+        klici.pop()()
+        self.assertEqual(self.element.lastnosti["suburi"], "file:///cache/film.srt")
+
     def test_priprava_v_ozadju_nalozi_na_istem_mestu(self):
         klici = []
         self.player.v_glavni = lambda f: klici.append(f)

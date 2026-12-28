@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import functools
+import ntpath
 import os
 import shutil
 import struct
@@ -103,8 +105,17 @@ def _prestavi(pot: str, cilj: str) -> None:
     """Brez prepisa datoteke, ki nastane med preverbo in premikom; na drug disk gre cela kopija ali nic.
     "delno": kopija je na mestu, na starem mestu pa je nekaj ostalo (os_datoteke._prestavi)."""
     try:
-        if os.name == "nt":                     # os.rename na Windows obstojecega ne prepise sam
-            shutil.move(pot, cilj)
+        if os.name == "nt":                     # os.rename na Windows obstojecega ne prepise
+            try:
+                os.rename(pot, cilj)
+            except OSError as e:
+                # shutil.move bi cez obstojec cilj kopiral. Mapa na drug disk lahko javi »dostop zavrnjen«, ne EXDEV.
+                drug_disk = ntpath.splitdrive(os.path.abspath(pot))[0] != ntpath.splitdrive(os.path.abspath(cilj))[0]
+                if e.errno != errno.EXDEV and not (os.path.isdir(pot) and drug_disk):
+                    raise
+                if os.path.lexists(cilj):
+                    raise FileExistsError(errno.EEXIST, "obstaja", cilj) from e
+                shutil.move(pot, cilj)
             return
         from core import os_datoteke
         cel = os_datoteke._prestavi(pot, cilj)

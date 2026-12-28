@@ -481,6 +481,22 @@ class ZacetekNamizja(unittest.TestCase):
         self.poslusaj()
         self.assertEqual(self.zacetki(self.povezi()), [])
 
+    def test_izbire_iskanja_po_neuspelem_zagonu(self):
+        self.zazeni()
+        self.assertTrue(self.vrti(lambda: self.viri() > 0))
+        self.poslusaj()
+        c = self.povezi()
+        self.uspeh(c, self.zacetki(c)[0])
+        self.assertTrue(self.zacetki(c, metoda="lupaUcenje"), "izbire iskanja se zahtevajo po uspelem zacetku")
+
+    def test_programi_tudi_ob_napaki_zagona(self):
+        """Ce povezan Safeer OS na »zacetek« odgovori z napako, se programi in izbire vseeno zahtevajo."""
+        self.zazeni(kratko=False)
+        self.poslusaj()
+        c = self.povezi()
+        c.sendall(lm.odgovor(self.zacetki(c)[0], False, '"ni slo"'))
+        self.assertTrue(self.zacetki(c, metoda="lupaUcenje"))
+
     def test_safeer_os_zamrznjen_in_ubit(self):
         self.poslusaj()
         self.zazeni()

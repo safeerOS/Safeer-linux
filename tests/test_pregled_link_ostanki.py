@@ -468,7 +468,7 @@ izid.qr = /n === "id_zaseden" \? "napIdZaseden"/.test(s);
 izid.koda = /rp === "id_zaseden" \? "napIdZaseden"/.test(s) && /razlog === "id_zaseden" \? "napIdZaseden"/.test(s);
 izid.dovoli = /r === "id_zaseden" \? "napIdZaseden"/.test(s);
 izid.porok = (s.match(/=== "rabi_poroka" \? "napRabiPoroka"/g) || []).length;
-izid.porokBesedila = new Set(['sl', 'en', 'de', 'es', 'fr', 'it'].map((j) => (B[j] || {}).napRabiPoroka || '')).size;
+izid.porokBesedila = new Set(['sl', 'en', 'de', 'es', 'fr', 'it'].map((j) => (B[j] || {}).napRabiPoroka).filter(Boolean)).size;
 console.log(JSON.stringify(izid));
 """
         izid = json.loads(subprocess.run(["node", "-e", skripta, os.path.join(KOREN, "assets", "link", "link.js")],

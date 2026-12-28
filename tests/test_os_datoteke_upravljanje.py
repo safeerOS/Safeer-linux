@@ -373,11 +373,11 @@ class TestPremikNaDrugDisk(Osnova):
     """Premik na drug disk je kopija in izbris: izvirnik gre sele, ko je cela kopija na mestu in zapisana na disk."""
 
     def setUp(self):
+        if os.stat("/dev/shm").st_dev == os.stat(tempfile.gettempdir()).st_dev:   # pred Osnova: preskok ne pusti okolja
+            self.skipTest("ni drugega diska")
         super().setUp()
         self.drug = tempfile.mkdtemp(prefix="safeer-dat-", dir="/dev/shm")
         self.addCleanup(shutil.rmtree, self.drug, True)
-        if os.stat(self.drug).st_dev == os.stat(self.a).st_dev:
-            self.skipTest("ni drugega diska")
         self.vir = os.path.join(self.a, "album")
         self.pisi(os.path.join(self.vir, "pod", "slika.txt"), "slika")
         os.symlink("pod", os.path.join(self.vir, "povezava"))
@@ -576,6 +576,32 @@ class TestKopiranje(Osnova):
 
 
 class TestBrezPrepisa(Osnova):
+    def test_windows_mapa_na_drug_disk(self):
+        """Windows za mapo na drugem disku lahko javi »dostop zavrnjen« namesto EXDEV: premik mora vseeno uspeti."""
+        from core import link_urejanje as U
+        self.pisi(os.path.join(self.a, "album", "x.txt"), "moje")
+        cilj = os.path.join(self.b, "album")
+        with mock.patch.object(U.os, "name", "nt"), mock.patch.object(U.os, "rename", side_effect=PermissionError(13, "ne")), \
+                mock.patch.object(U.shutil, "move") as premik:
+            with self.assertRaises(U.NapakaUrejanja):     # isti disk: zaklenjene mape ne kopiramo po delih
+                U._prestavi(os.path.join(self.a, "album"), cilj)
+            premik.assert_not_called()
+            with mock.patch("ntpath.splitdrive", side_effect=lambda p: ("D:" if p.startswith(self.a) else "E:", p)):
+                U._prestavi(os.path.join(self.a, "album"), cilj)
+        premik.assert_called_once_with(os.path.join(self.a, "album"), cilj)
+
+    def test_windows_preimenovanje_ne_prepise(self):
+        """Windows: os.rename na obstojecem cilju pade; shutil.move bi ga nato prepisal s kopijo."""
+        from core import link_urejanje as U
+        vir = self.pisi(os.path.join(self.a, "a.txt"), "moje")
+        cilj = self.pisi(os.path.join(self.a, "b.txt"), "tuje")
+        with mock.patch.object(U.os, "name", "nt"), mock.patch.object(U.os, "rename", side_effect=FileExistsError):
+            with self.assertRaises(U.NapakaUrejanja) as n:
+                U._prestavi(vir, cilj)
+        self.assertEqual(str(n.exception), "obstaja")
+        with open(cilj) as f:
+            self.assertEqual(f.read(), "tuje")
+
     def test_datoteka_ki_nastane_tik_pred_premikom_ostane(self):
         """Med preverbo in premikom nastane datoteka z istim imenom: os.rename bi jo zamenjal."""
         vir = self.pisi(os.path.join(self.a, "pismo.txt"), "moje")

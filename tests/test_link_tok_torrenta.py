@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 KOREN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOREN)
@@ -151,6 +152,17 @@ class TokTorrenta(unittest.TestCase):
         z = {"X-Safeer-Token": o["server"]["token"]}
         self.assertEqual(self._zahteva(o["path"], z)[0], 404)  # odstranjen tok ni vec dosegljiv
         self.assertFalse(self.d.odstrani_prenos(8, t))
+
+    def test_neberljiv_disk_ne_sprozi_ciscenja(self):
+        """Napaka branja diska ni pomanjkanje prostora: zaradi nje ne brisemo starih prenosov."""
+        t = _Torrenti(self.lokalni.server_address[1])
+        raba = os.path.join(self.mapa, "neberljiv", "raba.json")
+        with mock.patch.object(link_datoteke.shutil, "disk_usage", side_effect=OSError), \
+                mock.patch.object(link_datoteke, "prosti_pomnilnik", return_value=-1), \
+                mock.patch.object(link_datoteke, "pocisti_neuporabljene") as cisti:
+            with self.assertRaisesRegex(os_torrent.NapakaTorrenta, "ni_prostora"):
+                self.d.tok_torrenta(MAGNET, "tv-1", torrenti=t, pot_rabe=raba)
+        self.assertFalse([k for k in cisti.call_args_list if "dovolj" in k.kwargs])
 
     def test_knjiznica_kroga_naslov_plakat_in_zasebno(self):
         t = _Torrenti(self.lokalni.server_address[1])

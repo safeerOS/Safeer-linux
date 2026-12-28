@@ -766,11 +766,14 @@ class PomanjsavaNaGraficni(unittest.TestCase):
             raise subprocess.TimeoutExpired("ffmpeg", 20)
         with mock.patch.object(link_zaslon.subprocess, "run", tek), \
                 mock.patch.dict(os.environ, {"SAFEER_ZASLON_GPU": "1"}):
-            niti = [threading.Thread(target=link_zaslon.gpu_lestvica_mozna, args=("ffmpeg", self.VAAPI)) for _ in range(2)]
+            izidi = []          # nit, ki vrze izjemo, izida ne doda
+            niti = [threading.Thread(target=lambda: izidi.append(link_zaslon.gpu_lestvica_mozna("ffmpeg", self.VAAPI)))
+                    for _ in range(2)]
             for n in niti:
                 n.start()
             for n in niti:
                 n.join()
+        self.assertEqual(izidi, [False, False])
         self.assertEqual(link_zaslon._GPU, {})
 
     def test_potekel_preizkus_se_enkrat_ponovi(self):

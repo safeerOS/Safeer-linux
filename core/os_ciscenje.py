@@ -555,8 +555,9 @@ def _v_smeti(poti, ustavi: Callable[[], bool]) -> dict:
             continue
         for pot in za_smeti:
             try:
+                prej = _odtis(pot)
                 if (os.path.islink(pot) or not os.path.isfile(pot) or any(os.path.exists(o) and os.path.samefile(pot, o) for o in ostanejo)
-                        or _zgoscena(pot, ustavi) != izvod or _odtis(ostane) != odtis):
+                        or _zgoscena(pot, ustavi) != izvod or _odtis(ostane) != odtis or _odtis(pot) != prej):
                     continue
             except OSError:          # datoteka je medtem izginila
                 continue

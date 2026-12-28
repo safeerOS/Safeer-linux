@@ -1596,12 +1596,14 @@ Item {
             vstop.start()
         }
         koren.zahtevajZacetek()
-        programi.nalozi()
-        koren.klic("lupaUcenje", [], function (p) { zadetki.izbire = (p && p.izbire) || [] })
         osveziLink()
     }
     // Zacetni podatki (mape, ozadje, jezik, platforma). Ce odgovora ni bilo (Safeer OS zamrznjen ali se se zaganja), jih
     // namizje zahteva znova ob naslednji povezavi (dogodek »osStanje«); po prvem uspehu nic vec. Na poti je obicajno en klic; ce sta dva, steje prvi uspeh.
+    function naloziOstalo() {
+        programi.nalozi()
+        koren.klic("lupaUcenje", [], function (p) { zadetki.izbire = (p && p.izbire) || [] })
+    }
     property bool zacetekUspel: false
     property bool zacetekVTeku: false
     function zahtevajZacetek() {
@@ -1610,6 +1612,7 @@ Item {
         koren.klic("zacetek", [], function (z) {
             if (koren.zacetekUspel) return      // drugi klic (stanje varuha pred prvo povezavo sprosti zastavico)
             koren.zacetekUspel = true
+            koren.naloziOstalo()
             z = z || {}
             koren.nastaviJezik(z.jezik)
             if (z.platforma) koren.platforma = z.platforma
@@ -1636,6 +1639,7 @@ Item {
             koren.zacetekVTeku = false
             if (koren.zacetekUspel) return      // drugi klic ne sme odstraniti map
             datoteke.zacni([]); koren.obvesti(koren.t("niUspelo"))
+            koren.naloziOstalo()
         })
     }
     // Safeer Link se ob zagonu sele poveze: stevilo naprav osvezimo na 20 s.

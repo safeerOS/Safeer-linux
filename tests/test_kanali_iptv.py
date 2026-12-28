@@ -655,6 +655,25 @@ class Katalog(unittest.TestCase):
         self.assertEqual([x["id"] for x in self.mc.isci_v_predpomnilniku("x hd")], [ident])
         self.assertEqual(self.mc.resolve(ident)["url"], "http://doma.primer.test/1")
 
+    def test_premaknjena_ali_zasebna_vsebina_dobi_nov_naslov(self):
+        """Oznaka kartice je iz naslova in letnice, ne iz poti: po premiku datoteke ali novem zetonu velja nov naslov."""
+        def kartica(ident, url):
+            return {"id": ident, "naslov": "Film", "vrsta": "film", "url": url}
+        for ident, star, nov, zasebna in (("a", "/dom/Videi/film.mkv", "/dom/Arhiv/film.mkv", False),
+                                          ("b", "http://nas.test/s?t=1", "http://nas.test/s?t=2", True),
+                                          ("c", "http://splet.test/1", "http://splet.test/2", False)):
+            with self.subTest(ident), mock.patch.object(self.mc, "brez_zasebnih",
+                                                         side_effect=lambda v, _k=None, z=zasebna: [] if z else v):
+                self.mc._zapomni_kartico(kartica(ident, star))
+                self.mc._zapomni_kartico(kartica(ident, nov))
+                # spletna kartica: obvelja prva (morda je ze razresena)
+                self.assertEqual(self.mc._dynamic_items[ident]["url"], star if ident == "c" else nov)
+
+    def test_spletna_kartica_ne_izrine_krajevne(self):
+        for url in ("/dom/Videi/film.mkv", "http://splet.test/film"):
+            self.mc._zapomni_kartico({"id": "k", "naslov": "Film", "vrsta": "film", "url": url})
+        self.assertEqual(self.mc._dynamic_items["k"]["url"], "/dom/Videi/film.mkv")
+
     def test_star_shranjen_pogled_predvaja_naslov_iz_seznama(self):
         """Po zagonu se pokaze shranjen pogled s starim naslovom: klik pred osvezitvijo mora odpreti naslov iz seznama."""
         self._viri({"naslov": "Kanal X", "iptv": True, "url": "http://a.primer.test/star"})

@@ -615,6 +615,21 @@ class Podvojene(Osnova):
         r = c.podvojene_v_smeti([self.b])
         self.assertEqual(r["narejeno"], [self.b])
 
+    def test_datoteka_spremenjena_med_preverbo_ostane(self):
+        """Drug program dopise, ko je vsebina ze prebrana: take datoteke ne sme v Smeti."""
+        poti, prava = self.poti(), c._zgoscena
+
+        def dopise(pot, *a):
+            r = prava(pot, *a)
+            if pot == self.b:
+                with open(pot, "ab") as f:
+                    f.write(b"novo")
+            return r
+        with mock.patch.object(c, "_zgoscena", dopise):
+            r = c.podvojene_v_smeti([self.b])
+        self.assertEqual((r["narejeno"], os.path.exists(self.b)), ([], True))
+        self.assertIn(self.b, poti)
+
     def test_socasna_klica_pustita_en_izvod(self):
         poti = self.poti()
         zid, prava = threading.Barrier(2), c._zgoscena
@@ -626,10 +641,18 @@ class Podvojene(Osnova):
             except threading.BrokenBarrierError:
                 pass
             return r
+        napake = []
+
+        def klic(p):
+            try:
+                c.podvojene_v_smeti([p])
+            except Exception as e:  # noqa: BLE001
+                napake.append(e)
         with mock.patch.object(c, "_zgoscena", pocasna):
-            niti = [threading.Thread(target=c.podvojene_v_smeti, args=([p],)) for p in poti]
+            niti = [threading.Thread(target=klic, args=(p,)) for p in poti]
             [n.start() for n in niti]
             [n.join() for n in niti]
+        self.assertEqual(napake, [])
         self.assertEqual(sum(os.path.exists(p) for p in poti), 1)
 
     def test_primerjava_pred_smetmi_se_da_preklicati_in_ima_rok(self):

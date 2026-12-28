@@ -492,7 +492,7 @@ class TestNeodzivnaMapa(Osnova):
         spusti = threading.Event()
         self.addCleanup(spusti.set)
         with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), \
-                mock.patch.object(D, "_preglej", side_effect=lambda *a: spusti.wait(5)):
+                mock.patch.object(D, "_preglej", side_effect=lambda *a: (spusti.wait(5), {"elementi": []})[1]):
             zacetek = time.monotonic()
             self.assertEqual((D.preglej(self.a) or {}).get("napaka"), "ne_odziva")
         self.assertLess(time.monotonic() - zacetek, 2)
@@ -556,7 +556,7 @@ class TestNeodzivnaMapa(Osnova):
         with mock.patch.object(D, "ROK_OMREZNE_MAPE_S", 0.05), mock.patch.object(D, "_preglej", side_effect=beri):
             D.preglej(self.a)
         spusti.set()
-        time.sleep(0.05)
+        D._zastala_branja[(self.a, False)].result(5)
         D._zastala_branja[(self.a, False)].koncano -= 10
         with mock.patch.object(D, "_preglej", return_value={"elementi": ["novo"]}):
             self.assertEqual(D.preglej(self.a)["elementi"], ["novo"])

@@ -444,7 +444,7 @@ class Predvajalnik:
                 self._pripravljeni[uri] = self.pripravi_podnapis(uri, s.podnapisi[self._zunanji][1])
             else:
                 # Popravljeno kopijo pripravimo v ozadju (torrent ali naprava); ko je nared, jo naložimo.
-                self._pripravi_v_ozadju(uri, s.podnapisi[self._zunanji][1], self.indeks, self._zunanji)
+                self._pripravi_v_ozadju(uri, s.podnapisi[self._zunanji][1], self._rod, self._zunanji)
                 uri = None
         try:
             self.element.set_property("suburi", self._pripravljeni.get(uri, uri) if uri else None)
@@ -452,7 +452,7 @@ class Predvajalnik:
             self._zunanji = -1
         self._izberi_zunanji = uri is not None and self._zunanji >= 0
 
-    def _pripravi_v_ozadju(self, uri: str, ime: str, indeks: int, k: int) -> None:
+    def _pripravi_v_ozadju(self, uri: str, ime: str, rod: int, k: int) -> None:
         import threading
 
         def delo():
@@ -461,12 +461,12 @@ class Predvajalnik:
             except Exception as e:  # noqa: BLE001
                 print("[SafeerOS] podnapisi:", ime, e, flush=True)
                 self._pripravljeni[uri] = uri
-            self.v_glavni(lambda: self._podnapis_pripravljen(indeks, k))
+            self.v_glavni(lambda: self._podnapis_pripravljen(rod, k))
         threading.Thread(target=delo, name="safeer-podnapisi", daemon=True).start()
 
-    def _podnapis_pripravljen(self, indeks: int, k: int) -> bool:
+    def _podnapis_pripravljen(self, rod: int, k: int) -> bool:
         """Podnapis je pripravljen: če ga uporabnik še vedno želi pri tem videu, ga naložimo na istem mestu."""
-        if self.indeks == indeks and self._zunanji == k and self.stanje in ("predvaja", "premor"):
+        if self._rod == rod and self._zunanji == k and self.stanje in ("predvaja", "premor"):
             self._znova_zazeni(k)
         return False
 

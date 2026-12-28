@@ -2268,7 +2268,7 @@ class Datoteke:
         mapa_diska = os.path.dirname(getattr(torrenti, "mapa_prenosov", "") or "") or os.path.expanduser("~")
         preveri = zmogljivost or zmogljivost_za_tok
         razlog = preveri(mapa_diska, int(izbrana.get("velikost") or 0))
-        if razlog == "ni_prostora":
+        if razlog == "ni_prostora" and _disk_berljiv(mapa_diska):   # napaka branja ni razlog za brisanje
             # Prostor za nov film naredimo sami: najdlje neuporabljeni prenosi za naprave gredo prvi.
             pocisti_neuporabljene(torrenti, pot_rabe, dovolj=lambda: preveri(mapa_diska, int(izbrana.get("velikost") or 0)) != "ni_prostora",
                                   obdrzi=m["hash"])
@@ -2604,6 +2604,14 @@ def prosta_zmogljivost(mapa: str, potrebno: int, procesor: bool = True) -> str:
     except OSError:
         return "ni_prostora"        # diska ni mogoce prebrati: prenos vanj ne bi uspel
     return ""
+
+
+def _disk_berljiv(mapa: str) -> bool:
+    try:
+        shutil.disk_usage(mapa)
+        return True
+    except OSError:
+        return False
 
 
 def zmogljivost_za_tok(mapa: str, potrebno: int) -> str:

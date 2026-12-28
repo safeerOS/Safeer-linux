@@ -2216,10 +2216,17 @@ class MediaCenter:
             stara, seznam = self._dynamic_items.get(ident), self._samo_seznam(kartica)
             if iz_pogleda and seznam:
                 return                  # tudi kot prve ne: resolve() jo sestavi iz seznama na disku (_kanal_iz_virov)
-            if stara is None or (
-                    ident in self._iz_lupe or seznam and self._samo_seznam(stara) and self._toki(stara) != self._toki(kartica)):
+            drugi_toki = stara is not None and self._toki(stara) != self._toki(kartica)
+            if stara is None or ident in self._iz_lupe or drugi_toki and (
+                    seznam and self._samo_seznam(stara)
+                    or self._naslov_se_spreminja(stara) and self._naslov_se_spreminja(kartica)):
                 self._dynamic_items[ident] = kartica
                 (self._iz_lupe.add if iz_lupe else self._iz_lupe.discard)(ident)
+
+    def _naslov_se_spreminja(self, item: dict) -> bool:
+        """Krajevna datoteka (uporabnik jo premakne) ali samo zasebni streznik (nov zeton): prvi naslov ne sme obveljati."""
+        krajevna = all(url.startswith(("/", "file:")) for url in self._toki(item))
+        return krajevna or not self.brez_zasebnih([item])
 
     @staticmethod
     def _toki(item: dict) -> set:

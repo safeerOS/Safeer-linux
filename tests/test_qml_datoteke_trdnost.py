@@ -293,11 +293,13 @@ class Besedila(unittest.TestCase):
             with open(pot, encoding="utf-8") as f:
                 s = f.read()
             for m in re.finditer(r"(?<![\w.])Text \{", s):
-                globina, i = 1, m.end()
+                globina, i, lastno = 1, m.end(), []
                 while globina and i < len(s):
                     globina += {"{": 1, "}": -1}.get(s[i], 0)
+                    if globina == 1:            # samo vrstice tega predmeta, ne vgnezdenih
+                        lastno.append(s[i])
                     i += 1
-                if "textFormat: Text.PlainText" not in s[m.end():i]:
+                if "textFormat: Text.PlainText" not in "".join(lastno):
                     slabi.append("%s:%d" % (os.path.basename(pot), s.count("\n", 0, m.start()) + 1))
         self.assertEqual(slabi, [])
 

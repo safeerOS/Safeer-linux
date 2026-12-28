@@ -48,7 +48,8 @@ class PodpisSredisca(unittest.TestCase):
         self.mapa = tempfile.mkdtemp(prefix="safeer-podpis-")
         self.addCleanup(shutil.rmtree, self.mapa, ignore_errors=True)
         for ime, vrednost in (("_pot_kljuca", os.path.join(self.mapa, "nas.pem")),
-                              ("_pot_kroga", os.path.join(self.mapa, "krog.json"))):
+                              ("_pot_kroga", os.path.join(self.mapa, "krog.json")),
+                              ("_mapa_nastavitev", self.mapa)):      # pozabi_krog brise: nikoli v pravih nastavitvah
             p = mock.patch.object(link_krog, ime, return_value=vrednost)
             p.start()
             self.addCleanup(p.stop)
