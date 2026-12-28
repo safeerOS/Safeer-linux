@@ -26,6 +26,7 @@ povezavo in izmet naprave, ki ne bere (glej core/link_ws.py).
 from __future__ import annotations
 
 import base64
+import collections
 import http.server
 import io
 import json
@@ -180,7 +181,7 @@ def _zdaj() -> float:
 
 
 def _json(telo: dict) -> bytes:
-    return json.dumps(telo, ensure_ascii=False).encode("utf-8")
+    return json.dumps(telo, ensure_ascii=False).encode("utf-8", "replace")
 
 
 def _gostitelj_naslova(naslov) -> str:
@@ -474,7 +475,7 @@ class Hub:
         #: Safeer Chat za nepovezane naprave: cilj -> [(cas, surovo sporocilo)]
         self._klepet_cakajoci: Dict[str, list] = {}
         self._klepet_zaklep = threading.Lock()
-        self._izzivi: Dict[str, tuple] = {}        # nonce -> (device_id, cas)
+        self._izzivi: Dict[str, tuple] = {}        # nonce -> (device_id, cas, vir)
         self._vstopnice: Dict[str, tuple] = {}     # vstopnica -> glej _nova_vstopnica
         self._prijave: Dict[str, dict] = {}        # pair_id -> seznanitev s kodo
         self._pridruzitve: Dict[str, dict] = {}    # qr_id -> pridruzitev s QR kodo
@@ -534,7 +535,7 @@ class Hub:
 
     # ------------------------------------------------------------------ prijava s podpisom
 
-    def izziv(self, device_id: str) -> Optional[dict]:
+    def izziv(self, device_id: str, vir: str = "") -> Optional[dict]:
         """Enkratni izziv za napravo, ki se hoce prijaviti s podpisom kljuca."""
         device_id = (device_id or "").strip()[:NAJVEC_IMENA]
         if not device_id:
@@ -543,14 +544,37 @@ class Hub:
         with self._zaklep:
             self._pocisti_izzive()
             while len(self._izzivi) >= NAJVEC_IZZIVOV:
-                self._izzivi.pop(next(iter(self._izzivi)))          # najstarejsi (slovar ohrani vrstni red)
-            self._izzivi[nonce] = (device_id, self.ura())
+                # Najstarejsi izziv vira, ki jih ima najvec: poplava enega vira ne izrine tujih.
+                najvec = collections.Counter(v[2] for v in self._izzivi.values()).most_common(1)[0][0]
+                self._izzivi.pop(next(n for n, v in self._izzivi.items() if v[2] == najvec))
+            self._izzivi[nonce] = (device_id, self.ura(), vir)
         return {"nonce": nonce, "fp": self.odtis, "hub_id": IDENTITETA_HUBA}
 
     def _pocisti_izzive(self) -> None:
         meja = self.ura() - IZZIV_VELJA_S
-        for n in [n for n, (_, ko) in self._izzivi.items() if ko < meja]:
+        for n in [n for n, v in self._izzivi.items() if v[1] < meja]:
             self._izzivi.pop(n, None)
+
+    def odobritelj_s_podpisom(self, device_id: str, nonce: str, podpis: str, dejanje: str, qr_id: str) -> Optional[tuple]:
+        """(device_id, porok) clana kroga, ki brez zetona potrdi QR prijavo; None = zavrni. Izziv je enkraten."""
+        device_id = (device_id or "").strip()[:NAJVEC_IMENA]
+        nonce = (nonce or "").strip()
+        with self._zaklep:
+            self._pocisti_izzive()
+            vnos = self._izzivi.pop(nonce, None)
+        # 6-mestna koda (brez qr_id) ostane samo z zetonom.
+        if not vnos or not device_id or vnos[0] != device_id or "\n" in device_id or not qr_id or not qr_id.isprintable():
+            return None
+        try:
+            krog = link_krog.krog()
+            clan = None if krog.je_umaknjen(device_id) else krog.clan_za_id(device_id)
+        except Exception:  # noqa: BLE001 - dvom ni »da«
+            clan = None
+        kljuc = str((clan or {}).get("kljuc") or "")
+        podatki = link_krog.podatki_za_qr(self.odtis, nonce, device_id, dejanje, qr_id)
+        if not kljuc or not link_krog.preveri_podpis(kljuc, podatki, podpis or ""):
+            return None
+        return str(clan.get("id") or device_id), self._jedro_poroka(kljuc)
 
     def vstopnica_s_podpisom(self, device_id: str, nonce: str, podpis: str,
                              ime: str = "", platforma: str = "") -> Optional[dict]:
@@ -1235,7 +1259,8 @@ class Hub:
                 return None, napaka or "qr_ne_obstaja"
             return {"device_id": p["device_id"], "name": p["name"], "platform": p["platform"]}, None
 
-    def odobri_qr(self, qr_id: str, skrivnost: str, odobril_device_id: str, porok: str = "") -> tuple:
+    def odobri_qr(self, qr_id: str, skrivnost: str, odobril_device_id: str, porok: str = "",
+                  samo_porok: bool = False) -> tuple:
         po_kodi = None if (qr_id or "").strip() else self._qr_po_kodi(skrivnost)
         with self._zaklep:
             self._pocisti_qr()
@@ -1251,7 +1276,7 @@ class Hub:
             if not p["token"] and self._id_ze_v_krogu(p["device_id"]):
                 self._qr_prijave.pop(qr_id, None)
                 return None, "id_zaseden"
-            if not p["token"] and not porok and not p["dokazan"]:
+            if not p["token"] and not porok and (samo_porok or not p["dokazan"]):
                 return None, "rabi_poroka"      # prijava ostane: odobri jo lahko porok (glej _porok_ali_dokaz)
             if not p["token"]:
                 zeton = self._nov_zeton(p["device_id"], p["name"], porok=porok)
@@ -3752,7 +3777,7 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
                 # Kot HubUsmerjevalnik: 401 pove napravi, da jo vodimo pod drugim id-jem (alias) ali z zetonom.
                 self._napaka(401, "Naprava ni v krogu zaupanja.", "naprava_ni_v_krogu")
                 return
-            izziv = self._hub.izziv(str(telo.get("device_id") or ""))
+            izziv = self._hub.izziv(str(telo.get("device_id") or ""), self._vir())
             if izziv is None:
                 self._napaka(429, "Preveč prijav; poskusite čez nekaj minut.", "prevec_prijav")
                 return
@@ -3904,12 +3929,20 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             return
         if pot in ("/cast/pair/qr/info", "/cast/pair/qr/approve"):
             odobril = self._lastnik_zetona()
-            if not odobril:
-                self._napaka(401, "Naprava ni seznanjena.", "naprava_ni_seznanjena")
-                return
             telo = self._telo()
             qr_id = str(telo.get("qr_id") or "").strip()
             skrivnost = str(telo.get("secret") or "").strip()
+            clan = None
+            if not odobril and telo.get("signature"):
+                # Clan kroga brez zetona tega sredisca (telefon, ki gosti svojega): dokaze se s kljucem.
+                clan = self._hub.odobritelj_s_podpisom(
+                    str(telo.get("device_id") or ""), str(telo.get("nonce") or ""), str(telo.get("signature") or ""),
+                    pot.rsplit("/", 1)[1], qr_id)
+                if clan:
+                    self._zaupaj()
+            if not odobril and not clan:
+                self._napaka(401, "Naprava ni seznanjena.", "naprava_ni_seznanjena")
+                return
             # Brez qr_id: clan Linka je vpisal 6-mestno kodo naprave, ki se prijavlja (glej Hub._qr_po_kodi).
             if not skrivnost or not qr_id and not (len(skrivnost) == 6 and skrivnost.isdigit()):
                 self._napaka(400, "Koda ne obstaja.", "qr_ne_obstaja")
@@ -3917,8 +3950,10 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             if pot.endswith("/info"):
                 podatki, napaka = self._hub.qr_podatki(qr_id, skrivnost)
             else:
-                podatki, napaka = self._hub.odobri_qr(qr_id, skrivnost, odobril[0], self._hub.porok_zetona(
-                    self.headers.get("X-Safeer-Token") or ""))
+                podatki, napaka = self._hub.odobri_qr(
+                    qr_id, skrivnost, (odobril or clan)[0],
+                    clan[1] if clan else self._hub.porok_zetona(self.headers.get("X-Safeer-Token") or ""),
+                    samo_porok=bool(clan))       # s podpisom doda napravo samo clan s polnim dostopom
             if not podatki:
                 if napaka in ("id_zaseden", "rabi_poroka"):
                     self._zaseden(napaka)

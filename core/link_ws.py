@@ -162,7 +162,7 @@ class Povezava:
         """V izhodno vrsto. `nadomesti`: sporocilo te vrste, ki se caka v vrsti, se zamenja z novim (na istem mestu) -
         za cel seznam naprav starejsemu odjemalcu, kjer novejsi seznam stari povsem nadomesti. Prej se je ob valu prijav
         v vrsti nabralo vec celih seznamov (pri 400 napravah ~120 KB vsak) in odjemalec je izpadel (meja vrste)."""
-        return self._v_vrsto(okvir(OPKODA_BESEDILO, besedilo.encode("utf-8")), nadomesti)
+        return self._v_vrsto(okvir(OPKODA_BESEDILO, besedilo.encode("utf-8", "replace")), nadomesti)
 
     def _v_vrsto(self, surovo: bytes, nadomesti: Optional[str] = None) -> bool:
         with self._zaklep:

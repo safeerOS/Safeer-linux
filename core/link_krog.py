@@ -140,6 +140,12 @@ def podatki_za_podpis(odtis_huba: str, nonce: str, device_id: str) -> bytes:
     return f"safeer-link-auth\n{(odtis_huba or '').lower()}\n{nonce}\n{device_id}".encode("utf-8")
 
 
+def podatki_za_qr(odtis_huba: str, nonce: str, device_id: str, dejanje: str, qr_id: str) -> bytes:
+    """Kar clan kroga podpise, ko brez zetona potrdi QR prijavo (`dejanje`: info ali approve). Skupni primeri:
+    tests/skupni-primeri/link-qr-podpis.json."""
+    return f"safeer-link-qr\n{(odtis_huba or '').lower()}\n{nonce}\n{device_id}\n{dejanje}\n{qr_id}".encode("utf-8")
+
+
 @functools.lru_cache(maxsize=65536)
 def id_iz_kljuca(kljuc_b64: str) -> str:
     """Id nove naprave iz javnega kljuca (KrogZaupanja.idIzKljuca): n- + 16 hex SHA-256.

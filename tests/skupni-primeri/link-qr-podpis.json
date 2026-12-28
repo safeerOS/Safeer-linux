@@ -1,0 +1,11 @@
+{
+  "opis": "Bajti, ki jih clan kroga podpise, ko brez zetona potrdi QR prijavo (UTF-8). Id-ji so izmisljeni.",
+  "primeri": [
+    {"odtis": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB", "nonce": "izziv123", "device_id": "n-0011223344556677",
+     "dejanje": "info", "qr_id": "0a1b2c3d",
+     "podatki": "safeer-link-qr\nabababababababababababababababababababababababababababababababab\nizziv123\nn-0011223344556677\ninfo\n0a1b2c3d"},
+    {"odtis": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "nonce": "n2", "device_id": "tv-primer",
+     "dejanje": "approve", "qr_id": "ff00",
+     "podatki": "safeer-link-qr\ncdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\nn2\ntv-primer\napprove\nff00"}
+  ]
+}
