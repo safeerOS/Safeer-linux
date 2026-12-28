@@ -1343,6 +1343,7 @@ class Povezava:
         self.tece = False
         self.ob_sporocilu: Optional[Callable[[dict], None]] = None
         self.ob_stanju: Optional[Callable[[bool], None]] = None
+        self.ob_krogu: Optional[Callable[[], None]] = None      # po sprejetem krogu zaupanja
         # Zascita ukazov od naprave do naprave (core/link_e2e): upravitelj sej nastane ob prvi rabi; zmoznosti naprav
         # iz zadnjega seznama sredisca povedo, katera naprava zascito zna.
         self._zascita = None
@@ -1715,6 +1716,11 @@ class Povezava:
                         link_krog.sprejmi(sporocilo.get("payload"), self._oznaka_odjave)
                     except Exception:
                         pass
+                    if self.ob_krogu:
+                        try:
+                            self.ob_krogu()
+                        except Exception as e:  # noqa: BLE001 - povezava tece naprej, napaka pa ne sme izginiti
+                            print("[SafeerLink] ob_krogu: %s: %s" % (type(e).__name__, str(e)[:160]), flush=True)
                     continue
                 if isinstance(sporocilo, dict):
                     # Oznako zascite vpisemo samo sami (spodaj, za sporocilo iz preverjene seje): kar pride po omrezju z

@@ -441,6 +441,10 @@ def zeton_velja(sporocilo) -> bool:
 class SafeerLink:
     """Okno Safeer Linka in ves pogovor s Hubom."""
 
+    _odjav = 0
+    _gosti_vpisan = -1
+    _zaklep_gostitelja = threading.Lock()     # en sam HubGostitelj tudi ob socasnih klicih
+
     def __init__(self, starsevsko: Optional[Gtk.Window], config,
                  trenutna_stran: Callable[[], Dict[str, str]],
                  odpri_naslov: Callable[[str], None],
@@ -514,6 +518,7 @@ class SafeerLink:
         # Odprta prijava na Hubu (pair_id, hub_id, odtis); caka na vnos kode.
         self._prijava: Optional[dict] = None
         self._odjav = 0                 # prijava, ki je tekla ob odjavi, svojega izida ne sme shraniti
+        self._gosti_vpisan = -1         # za katero stevilko odjave je _gosti_po_vpisu ze zagnal svoj Hub
         # Prijava s QR kodo (prijavno okno Safeer Control / Safeer OS): odprta koda in rod - nova koda
         # ali zaprto okno povecata rod, da nit, ki caka na potrditev, sama odneha.
         self._qr: Optional[dict] = None
@@ -1178,6 +1183,9 @@ class SafeerLink:
         napravo, ki jo drzi v roki. Ostale se odstrani v Safeer Controlu.
         """
         self._preklici_prijave()        # pred omrezjem: izid, ki pride med cakanjem, ne velja vec
+        if self.povezava is not None:
+            # Seznam ali krog po stari povezavi med odjavo ne sme znova zagnati gostovanja.
+            self.povezava.ob_sporocilu = self.povezava.ob_krogu = None
         # Najprej sredisce: pozabi zeton te naprave in jo umakne iz kroga zaupanja (starejse sredisce
         # tega ne zna - potem ostane samo krajevno pozabljanje, kot doslej).
         naslov, odtis = self._hub(), self._odtis() or ""
@@ -1222,6 +1230,8 @@ class SafeerLink:
                 g.koncaj()
             except Exception as e:  # noqa: BLE001
                 print("[SafeerLink] gostovanja ob odjavi ni bilo mogoce ustaviti:", e)
+            # Ustavljen gostitelj nima vec nadzora: naslednja prijava naredi novega.
+            self._hub_gostitelj = None
         try:
             link_krog.pozabi_krog()
         except Exception as e:  # noqa: BLE001
@@ -1250,6 +1260,10 @@ class SafeerLink:
 
     def _gostitelj(self):
         """Hub na tem racunalniku (lenobno): da televizor ni pogoj, da se naprave vidijo."""
+        with self._zaklep_gostitelja:
+            return self._gostitelj_pod_zaklepom()
+
+    def _gostitelj_pod_zaklepom(self):
         g = getattr(self, "_hub_gostitelj", None)
         if g is None:
             ime = "Safeer Control (" + link_hub._ime_naprave().split(".")[0] + ")"
@@ -1319,6 +1333,7 @@ class SafeerLink:
             return False
         if self._odjav != odjav:
             g.koncaj()      # odjava med zagonom: gostovanja ne pustimo in naslova ne zapisemo
+            self._hub_gostitelj = None
             return False
         naslov = "wss://127.0.0.1:%d%s" % (g.streznik.vrata, link_hub_streznik.POT_WS)
         self.nastavitve.podatki["hub_url"] = naslov
@@ -1806,6 +1821,15 @@ class SafeerLink:
                 self._v_ozadju(self._povezi)   # vpis v krog gre ob povezavi z zetonom
         self._odziv("stanje", None)
 
+    def _gosti_po_vpisu(self) -> None:
+        """Po prijavi s kodo krog zaupanja pride sele po povezavi: ko smo v njem, zazenemo svoj Hub (prej sele po
+        ponovni povezavi ali ponovnem zagonu)."""
+        if self._gosti_vpisan == self._odjav or getattr(self, "_hub_gostitelj", None) is not None:
+            return
+        if link_hub_streznik.mesh_vklopljen() and self._clan_kroga():
+            self._gosti_vpisan = self._odjav
+            self._v_ozadju(self._na_lastni_hub)
+
     def _povezi(self) -> None:
         self._mesh_lastni_hub()
         with self._zaklep_povezave:
@@ -1844,6 +1868,7 @@ class SafeerLink:
                 g.preveri()
             if self._odjav != odjav:
                 g.koncaj()
+                self._hub_gostitelj = None
                 return
             if not g.gostimo():
                 return
@@ -1908,6 +1933,7 @@ class SafeerLink:
         )
         povezava.ob_sporocilu = self._na_sporocilo_huba
         povezava.ob_stanju = self._na_stanje_povezave
+        povezava.ob_krogu = self._gosti_po_vpisu
         if povezava.povezi():
             self.povezava = povezava
             return True
@@ -1999,6 +2025,7 @@ class SafeerLink:
                 self.internet.obdelaj(sporocilo)
             return
         if vrsta == "cast.devices":
+            self._gosti_po_vpisu()
             naprave = []
             for d in sporocilo.get("devices") or []:
                 naprave.append({
