@@ -3250,6 +3250,8 @@
       vec.addEventListener("click", function () { zapriSloje(); pojdi("nastavitve"); });
       cilj.appendChild(vec);
     }
+    // Pozno stanje sistema elemente narise na novo: vpisani filter Nastavitev mora veljati tudi zanje.
+    if (cilj.id === "hitreNastavitve") filtrirajNastavitve();
   }
   function narisiHitro() { kontrole($("hitro"), true); }
   function odpriHitro() { zapriSloje(); narisiHitro(); $("slojHitro").classList.add("viden"); osveziStanje(); }

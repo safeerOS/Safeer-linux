@@ -311,7 +311,9 @@ def test_casovna_meja_pospravi_procese_po_pid(okolje, capsys, monkeypatch):
     assert koda == 1
     assert "casovna meja 3 s prekoracena" in out
     otrok, vnuk = map(int, (okolje.pot / "pidi").read_text().split())
-    time.sleep(0.3)
+    rok = time.monotonic() + 5                   # pod obremenitvijo proces po signalu izgine z zamikom
+    while (pi._zivi(otrok) or pi._zivi(vnuk)) and time.monotonic() < rok:
+        time.sleep(0.05)
     assert not pi._zivi(otrok) and not pi._zivi(vnuk)
     assert list(okolje.tmp.iterdir()) == []
 

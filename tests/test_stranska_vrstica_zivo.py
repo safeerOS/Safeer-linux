@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 KOREN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DOM = tempfile.mkdtemp(prefix="safeer-vrstica-zivo-")
@@ -393,6 +394,33 @@ def _agent_v_izdaji(monkeypatch):
     zastavico True dela kot prej."""
     from core import agent
     monkeypatch.setattr(agent, "NA_VOLJO_V_IZDAJI", True)
+
+
+
+class PoznoStanjeSistema(_Stran):
+    """Stanje sistema, ki pride po vpisu v iskanje, hitre nastavitve narise na novo: filter mora ostati."""
+    STRAN = OknoNastavitev.STRAN
+    SIRINA, VISINA = OknoNastavitev.SIRINA, OknoNastavitev.VISINA
+    _vidne = OknoNastavitev._vidne
+
+    def setUp(self):
+        self.spusti = threading.Event()
+
+        def stanje():
+            self.spusti.wait(30)
+            return {"zvok": {"glasnost": 40, "utisan": False}, "nocna": False}
+        zamenjava = mock.patch.object(so.os_sistem, "stanje", stanje)
+        zamenjava.start()
+        self.addCleanup(zamenjava.stop)
+        self.addCleanup(self.spusti.set)
+        super().setUp()
+
+    def test_filter_ostane(self):
+        self.assertFalse(self._js("!!document.querySelector('#hitreNastavitve .stikalo')"))
+        self._js("(function(){var v=document.getElementById('nastavitveIskanje'); v.value='qqzz'; v.dispatchEvent(new Event('input')); return 1;})()")
+        self.spusti.set()
+        self.assertTrue(_cakaj(lambda: self._js("!!document.querySelector('#hitreNastavitve .stikalo')") is True, 10))
+        self.assertEqual(self._vidne(), [])
 
 
 if __name__ == "__main__":
