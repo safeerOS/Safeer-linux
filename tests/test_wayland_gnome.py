@@ -121,6 +121,6 @@ class PonudbaNaWaylandu(unittest.TestCase):
         i = vir.index("def _pokazi_ponudbo")
         telo = vir[i:vir.index("def _umakni_pasico")]
         self.assertIn("if seja_prikaza.je_wayland():", telo)
-        self.assertIn('("sprejmi", besedilo(jezik, "sprejmi"), self.predaja_sprejmi)', telo)
-        self.assertIn('("zavrni", besedilo(jezik, "zavrni"), self.predaja_zavrni)', telo)
+        self.assertIn('("sprejmi", besedilo(jezik, "sprejmi"), lambda: self.predaja_sprejmi(p))', telo)
+        self.assertIn('("zavrni", besedilo(jezik, "zavrni"), lambda: self.predaja_zavrni(p))', telo)
         self.assertLess(telo.index("je_wayland"), telo.index("Gtk.Window("))

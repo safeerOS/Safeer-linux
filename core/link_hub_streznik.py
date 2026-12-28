@@ -711,6 +711,10 @@ class Hub:
         meja = self.ura() - PIN_VELJA_S
         for k in [k for k, p in self._prijave.items() if p["nastala"] < meja]:
             self._prijave.pop(k, None)
+        # Kodo prijave vidijo porocne naprave, zacetnik /cast/pair/start pa ni znan (zahteva je brez zetona): po umiku
+        # padejo vse prijave, zacete pred njim, sicer bi jo umaknjeni dokoncal s porokom zaslona ali drugega clana.
+        for k in [k for k, p in self._prijave.items() if self._umik_od(p["nastala"])]:
+            self._koncaj_prijavo(k)
         meja = self.ura() - ZETON_VELJA_S
         potekli = [z for z, v in self._zetoni.items() if float(v[2]) < meja]
         for z in potekli:
@@ -776,6 +780,27 @@ class Hub:
             podatki = getattr(n.povezava, "podatki", None) if n is not None and not n.sosed else None
             if isinstance(podatki, dict) and podatki.get("kljuc") in ("", prej):
                 podatki["kljuc"] = kljuc
+
+    @staticmethod
+    def _umik_od(od: float) -> bool:
+        """Ali je ta racunalnik po casu `od` izvedel za kak umik iz kroga. Samo zabelezen `videno` (nasa ura): cas umika
+        postavi tuja ura in umik z datumom v prihodnosti bi sicer zapiral vsako seznanitev.
+
+        Po napravah (jedro kljuca): kdor je se clan, umika le svoja odvecna imena (naprave ne odstrani), to pa sme brez
+        dostopa vedno znova, zato ne steje. Kdor ni vec clan, je odstranjen: steje zadnji umik."""
+        try:
+            k = link_krog.krog()
+            clani = {link_krog.id_iz_kljuca(c["kljuc"]) for j, c in list(k.clani.items()) if k.clan(j)}
+            for umiki in (k.umiki, k.umiki_prej):
+                for i, u in list(umiki.items()):
+                    c = k.clani.get(i)
+                    jedro = link_krog.id_iz_kljuca(c["kljuc"]) if c else \
+                        i[:link_krog.DOLZINA_ID_IZ_KLJUCA] if link_krog.je_id_iz_kljuca(i) else i
+                    if jedro not in clani and float(u.get("videno") or 0.0) >= od:
+                        return True
+            return False
+        except Exception:  # noqa: BLE001 - neberljiv krog ni izmerjen umik (kot _umik)
+            return False
 
     def _nova_seja(self, device_id: str, kljuc: str) -> str:
         with self._zaklep:
@@ -843,6 +868,8 @@ class Hub:
             vabilo = self._pridruzitve[odprta[-1]] if odprta else None
             if not self.varovalka.zacetek(naslov, bool(odprta)):
                 return {"napaka": "seznanitev_zaprta"}
+            if vabilo:
+                vabilo.setdefault("objavljeno", self.ura())
             koda = vabilo["pin"] if vabilo else str(100000 + secrets.randbelow(900000))
             # Koda z vabila umre z vabilom (_vabilo_odprto), ne ob koncu te prijave.
             rok = int(max(1, PIN_VELJA_S - (self.ura() - vabilo["nastala"]))) if vabilo else int(PIN_VELJA_S)
@@ -985,8 +1012,9 @@ class Hub:
 
     # ------------------------------------------------------------------ pridruzitev s QR kodo
 
-    def ustvari_pridruzitev(self, porok: str = "") -> tuple:
-        """(qr_id, skrivnost). `porok`: jedro naprave, ki vabi in sme porociti (glej porok_zetona). Hub hrani samo SHA-256 skrivnosti - iz njega je ne more izdati."""
+    def ustvari_pridruzitev(self, porok: str = "", vabi: tuple = ("", "", "", 0.0)) -> tuple:
+        """(qr_id, skrivnost). `porok`: jedro naprave, ki vabi in sme porociti (glej porok_zetona). `vabi`: (id, stars, kljuc, izdano dokaza) clana, ki vabi (z umikom po
+        `izdano` se vabilo zapre), prazno = zaslon sredisca. Hub hrani samo SHA-256 skrivnosti - iz njega je ne more izdati."""
         import hashlib
         with self._zaklep:
             self._pocisti_pridruzitve()
@@ -996,7 +1024,7 @@ class Hub:
             qr_id = secrets.token_hex(12)   # hex: Safeer na Androidu sprejme samo [0-9a-f]{8,64} (QrPrijavaActivity)
             skrivnost = link_ws.nakljucni(16)
             self._pridruzitve[qr_id] = {"odtis": hashlib.sha256(skrivnost.encode()).hexdigest(),
-                                        "nastala": self.ura(), "poskusov": 0, "porok": porok,
+                                        "nastala": self.ura(), "poskusov": 0, "porok": porok, "vabi": vabi,
                                         "pin": str(100000 + secrets.randbelow(900000))}
         return qr_id, skrivnost
 
@@ -1014,7 +1042,13 @@ class Hub:
     def _pocisti_pridruzitve(self) -> None:
         self._po_odjavi()
         meja = self.ura() - PIN_VELJA_S
-        for k in [k for k, p in self._pridruzitve.items() if p["nastala"] < meja]:
+        # Vabilo umre tudi z umikom clana, ki vabi: sicer bi odstranjeni z njim vpisal novo napravo. Tu, ker gre
+        # vsaka raba vabila (QR, koda, ze zacet SPAKE2) skozi to pospravljanje. Samo izmerjen umik (True). Meja je cas
+        # dokaza vabitelja, ne nastanka vabila: umik med preverbo zetona in izdajo sicer vabila ne bi nikoli zaprl.
+        # `objavljeno`: kodo so videli porocni (pair.code), zato pade z vsakim poznejsim umikom.
+        for k in [k for k, p in self._pridruzitve.items()
+                  if p["nastala"] < meja or self._umik(p["vabi"][0], p["vabi"][1], p["vabi"][3], p["vabi"][2]) is True
+                  or "objavljeno" in p and self._umik_od(p["objavljeno"])]:
             self._pridruzitve.pop(k, None)
 
     def preklici_pridruzitev(self, qr_id: str) -> bool:
@@ -1457,6 +1491,9 @@ class Hub:
                 self._zetoni.pop(z, None)
             for z in [z for z, v in self._seje.items() if v[0] in idji]:
                 self._seje.pop(z, None)
+            for k in [k for k, p in self._pridruzitve.items()
+                      if p["vabi"][0] in idji or p["vabi"][1] in idji or (kljuc and p["vabi"][2] == kljuc)]:
+                self._pridruzitve.pop(k, None)
             self._shrani_zetone()
             for i in idji:
                 n = self._naprave.get(i)
@@ -1481,15 +1518,7 @@ class Hub:
                 p.zapri(1000, "naprava je zapustila Safeer Link")
             except Exception:
                 pass
-        krog_json = krog.json()
-        obvestilo = json.dumps({"type": "trust.update", "payload": krog_json}, ensure_ascii=False)
-        for n in self.povezane():
-            if n.povezava is not None:
-                try:
-                    n.povezava.poslji(obvestilo)
-                except Exception:
-                    pass
-        self.objavi_naprave()
+        self._po_spremembi_kroga()      # trust.update lokalnim, mesh.trust sosednjim srediscem
         if device_id in ostali or (ostali and krog.clan(device_id) is None):   # drugo: krog jo pozna pod starejsim id-jem
             # Naprava z zetonom ostaja v krogu: odhod zavrnjen (kot Android). Zetoni, seje in povezave so ze odvzeti,
             # zato se mora naprava seznaniti znova (enako kot doslej pri popolnoma zavrnjenem umiku).
@@ -2547,6 +2576,7 @@ class Hub:
                 self._zetoni.pop(z, None)
             if odvec:
                 self._shrani_zetone()
+            self._pocisti_prijave()     # cakajoce kode po umiku ugasnejo takoj
             for z in [z for z, v in self._seje.items() if not self._je_clan(v[0]) or self._isti_kljuc(v[0], v[2]) is False
                       or self._umik(v[0], "", v[1] - SEJA_VELJA_S, v[2]) is True]:
                 self._seje.pop(z, None)
@@ -2601,6 +2631,8 @@ class Hub:
         self.preklici_umaknjene()
         if self._odstrani_zunaj_kroga():
             self.objavi_naprave()
+        # Naprej tudi drugim: sicer bi umik iz vmesnika ostal na tej napravi do naslednje povezave sosedov.
+        self._po_spremembi_kroga()
         return True
 
     def _po_spremembi_kroga(self, razen: Optional[object] = None) -> None:
@@ -2937,8 +2969,11 @@ class Hub:
                 return self._potrditev(id_sporocila, "pair", "rejected", "Naprava ni več v krogu zaupanja.", "umaknjen")
             tovor = sporocilo.get("payload") if isinstance(sporocilo.get("payload"), dict) else {}
             self.preklici_pridruzitev(str(tovor.get("preklici") or ""))
-            s_podpisom = bool((getattr(povezava, "podatki", None) or {}).get("podpis"))
-            qr_id, skrivnost = self.ustvari_pridruzitev(self._porok_povezave(povezava) if s_podpisom else "")
+            podatki = getattr(povezava, "podatki", None) or {}
+            qr_id, skrivnost = self.ustvari_pridruzitev(
+                self._porok_povezave(povezava) if podatki.get("podpis") else "",
+                (moj_id, str(podatki.get("stars") or ""), str(podatki.get("kljuc") or "") or self._kljuc_naprave(moj_id),
+                 podatki.get("izdano") or 0.0))
             povezava = self.najdi(moj_id)
             if povezava is not None and povezava.povezava is not None:
                 povezava.povezava.poslji(json.dumps({"id": str(int(self.ura() * 1000)), "type": "pair.invite.ok",
@@ -3770,8 +3805,14 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             if pot == "/cast/pair/qr/invite":
                 if qr_id:
                     self._hub.preklici_pridruzitev(qr_id)
+                zeton = self.headers.get("X-Safeer-Token") or ""
+                zapis = self._hub._zapis_zetona(zeton)
+                if zapis is None:       # umik med preverbo zgoraj in izdajo vabila
+                    self._napaka(401, "Naprava ni seznanjena.", "naprava_ni_seznanjena")
+                    return
                 nov_id, skrivnost = self._hub.ustvari_pridruzitev(
-                    self._hub.porok_zetona(self.headers.get("X-Safeer-Token") or ""))
+                    self._hub.porok_zetona(zeton),
+                    (zapis[0], zapis[3], zapis[5] or self._hub._kljuc_naprave(zapis[0]), zapis[2]))
                 pin = self._hub.pin_pridruzitve(nov_id)
                 # address: naslov sredisca v domacem omrezju. Naprava, ki vabi, se nanj lahko poveze
                 # prek 127.0.0.1 (svoj Hub) - tega naslova nova naprava ne sme dobiti v QR kodi.

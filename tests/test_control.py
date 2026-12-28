@@ -314,7 +314,7 @@ class ControlPredaja(unittest.TestCase):
         import types
         # GObject razreda ne ustvarjamo (okno, D-Bus): metodo klicemo nad preprostim nadomestkom z istimi polji.
         app = types.SimpleNamespace(link=Link(), datoteke=None, sprejete=[])
-        app.predaja_sprejmi = lambda: app.sprejete.append(app.link.predvajanje.vzemi_ponudbo())
+        app.predaja_sprejmi = lambda p=None: app.sprejete.append(app.link.predvajanje.vzemi_ponudbo(p))
         app._naprave_metoda = lambda metoda, a: sc.SafeerControl._naprave_metoda(app, metoda, a)
         return app
 

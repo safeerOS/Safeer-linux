@@ -27,7 +27,7 @@ if (vir0.split(LOVILEC).length !== 2) { console.log(JSON.stringify({ogrodje: 'lo
 // Koraki z __ upravljajo stran kot uporabnik: odprta plosca naprave in klik na gumb; most belezi klice.
 const SIDRO = '  function shraniIme() {\n';
 if (vir0.split(SIDRO).length !== 2) { console.log(JSON.stringify({ogrodje: 'funkcije shraniIme ni ali ni ena sama'})); process.exit(0); }
-const vir = vir0.replace(SIDRO, '  window.__tv = function () { stanje.televizor = true; }; window.__stanje = function (s) { for (var k in s) stanje[k] = s[k]; }; window.__odpri = odpriDeljenje; window.__ime = prijaznoIme; window.__vzdevek = typeof vzdevek === "function" ? vzdevek : function (id) { return vzdevki[id]; }; window.__gumb = { gumbPreimenuj: odpriPreimenovanje, gumbShraniIme: shraniIme, poljeZaKodo: function () { zacniKodo(); } };\n' + SIDRO).replace(LOVILEC, '} catch (e) { window.__napake.push(String((e && e.stack) || e)); }');
+const vir = vir0.replace(SIDRO, '  window.__tv = function () { stanje.televizor = true; }; window.__stanje = function (s) { for (var k in s) stanje[k] = s[k]; }; window.__odpri = odpriDeljenje; window.__ime = prijaznoIme; window.__vzdevek = typeof vzdevek === "function" ? vzdevek : function (id) { return vzdevki[id]; }; window.__gumb = { gumbOdstrani: odstraniNapravo, gumbPreimenuj: odpriPreimenovanje, gumbShraniIme: shraniIme, poljeZaKodo: function () { zacniKodo(); } };\n' + SIDRO).replace(LOVILEC, '} catch (e) { window.__napake.push(String((e && e.stack) || e)); }');
 
 function karkoli() {
   const f = function () { return karkoli(); };
@@ -85,6 +85,8 @@ if (koraki.length && koraki[0][0] === '__most') {
     vzdevki() { return JSON.stringify(shranjeniVzdevki); },
     shraniVzdevek(id, ime) { if (ime) shranjeniVzdevki[id] = ime; else delete shranjeniVzdevki[id]; },
     preimenujNapravo(id, ime) { klici.push([id, ime]); }, posljiBesedilo() {},
+    odstraniNapravo(id) { klici.push(['odstrani', id]); },
+    krogNedosegljive() { return JSON.stringify([{ id: 'n-izg', ime: 'Izgubljeni', platforma: 'android' }]); },
     seznani() { klici.push(['nova koda']); }, poisciHub() { klici.push(['nova koda']); }
   }, { get(t, k) { return brezPreimenovanja && k === 'preimenujNapravo' ? undefined : t[k]; } });
 }
@@ -97,7 +99,7 @@ function zberi(e) {
   return svoje + (otroci ? '[' + otroci + ']' : '');
 }
 const BERI = ['vnosImena', 'gumbPreimenuj', 'seznamGlobalLink', 'opombaDeljenje', 'opombaNaprave', 'panelZaslonTece', 'zaslonTeceBesedilo', 'deljenjeBesedilo', 'preimenujBlok',
-              'dovoljenjaNaprav', 'opombaDovoljenja', 'seznamMape', 'opombaPrijavaKoda'];
+              'dovoljenjaNaprav', 'opombaDovoljenja', 'seznamMape', 'opombaPrijavaKoda', 'opombaPozabljeno', 'gumbOdstrani', 'seznamNaprav', 'opombaOdstranjena'];
 const slike = [];
 for (const korak of koraki) {
   if (korak[0] === '__nastavi') el(korak[1])[korak[2]] = korak[3];

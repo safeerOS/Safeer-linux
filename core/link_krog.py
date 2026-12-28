@@ -922,6 +922,19 @@ class Krog:
         # Uspeh samo, ce naprava po umiku res ni vec clan.
         return self.clan(device_id) is None
 
+    def umakni_neznano(self, device_id: str, kdo: str) -> bool:
+        """Umik naprave, ki je tukaj ne poznamo (vnosa drugega sredisca brez podpisa nismo sprejeli): podpisan nagrobnik
+        jo izbrise tam, kjer je vpisana in kjer imamo poln dostop. Samo id iz kljuca: staro ime ne pove, cigavo je."""
+        if not je_id_iz_kljuca(device_id):
+            return False
+        ob = _za_podpis(time.time())
+        try:
+            podpis = podpisi(podatki_umika(device_id, ob, kdo))
+        except Exception:  # noqa: BLE001 - brez podpisa drugi umika ne sprejmejo
+            return False
+        self.zdruzi({"umiki": {device_id: {"umaknjeno": ob, "umaknil": kdo, "podpis": podpis}}}, lokalno=True)
+        return device_id in self.json().get("umiki", {})
+
     def umiki_odhoda(self) -> dict:
         """Podpisani umiki vseh id-jev te naprave za odhod: na drugih napravah velja odhod samo z njenim podpisom ali podpisom
         poroka, sredisce, prek katerega odhaja, pa tam ni nujno porok."""

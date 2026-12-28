@@ -242,4 +242,4 @@ class OdjavaPozabiKrog(unittest.TestCase):
         telo = vir.split("def _pozabi_napravo", 1)[1].split("\n    def ", 1)[0]
         for niz in ("g.koncaj()", "link_krog.pozabi_krog()", "self.naprave = []", 'self._odziv("naprave", [])'):
             self.assertIn(niz, telo)
-        self.assertLess(telo.index('self._odziv("naprave", [])'), telo.index('self._odziv("pozabljeno", True)'))
+        self.assertLess(telo.index('self._odziv("naprave", [])'), telo.index('self._odziv("pozabljeno", obvesceni)'))

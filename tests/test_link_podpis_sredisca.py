@@ -2907,7 +2907,7 @@ class OdstranjenoVrneSamoPolnDostop(unittest.TestCase):
         wss, odtis = "wss://127.0.0.1:1/cast/ws", "ab" * 32
         sosed = {"id": self.a, "naslov": wss}
         mesh = lambda: link_mesh.MeshPovezovalec(self.hub, self.nas)._odpri(sosed)      # noqa: E731
-        link = types.SimpleNamespace(_clan_kroga=lambda: True, _ime=lambda: "x")
+        link = types.SimpleNamespace(_clan_kroga=lambda: True, _ime=lambda: "x", _odjav=0)
         potrdilo = mock.patch.object(link_tls, "potrdilo_huba", return_value=(odtis, self.k_a))
         for ime, klic, vmes in (
                 ("vstopnica", lambda: link_hub.vzemi_vstopnico_s_podpisom(wss, self.nas, odtis), "ticket"),

@@ -472,6 +472,10 @@ def zacni_seznanitev(ws_naslov: str, device_id: str, ime: str) -> Optional[dict]
     }
 
 
+#: Koliko kod sredisca preizkusimo z enim vnosom (HubUsmerjevalnik.NAJVEC_KOD na Androidu).
+NAJVEC_KOD = 3
+
+
 def potrdi_kodo(ws_naslov: str, prijava: dict, device_id: str, koda: str) -> Tuple[Optional[str], str]:
     """Dokaze Hubu, da poznamo kodo z njegovega zaslona (SPAKE2, RFC 9382), ne da bi
     jo poslali. Vrne (zeton, "") ob uspehu, sicer (None, razlog): napacna_koda,
@@ -484,23 +488,29 @@ def potrdi_kodo(ws_naslov: str, prijava: dict, device_id: str, koda: str) -> Tup
     vnos = "".join(z for z in str(koda) if z.isdigit())
     if not odtis or not pair_id or len(vnos) < 4:
         return None, "napacna_koda"
-    s = spake2.Spake2.odjemalec(vnos, device_id, hub_id, odtis.encode("utf-8"), pair_id.encode("utf-8"))
-    # Ves cas seznanitve govorimo z natanko tistim potrdilom, ki smo ga videli na zacetku.
-    k1, o1 = _zahteva(osnova + "/cast/pair/spake",
-                      {"pair_id": pair_id, "device_id": device_id, "pb": s.sporocilo().hex()},
-                      odtis=odtis)
-    if k1 != 200:
-        return None, str(o1.get("code", "") or "") or "povezava_ni_uspela"
-    try:
-        pa = bytes.fromhex(str(o1.get("pa", "")))
-        ca = bytes.fromhex(str(o1.get("ca", "")))
-        _, cb = s.zakljuci(pa)
-    except (ValueError, TypeError):
-        return None, "povezava_ni_uspela"
-    if not s.preveri(ca):
-        # Hub ne pozna iste kode ali pa je vmes kdo z drugim potrdilom. Nase potrditve
-        # mu ne posljemo; poskus pri njem vseeno steje.
-        return None, "napacna_koda"
+    # Sredisce (Android) ima lahko odprtih vec kod (svoj zaslon in povabilo druge naprave), krog preveri eno: isti vnos
+    # preizkusimo na vseh. Trdna meja, da lazno sredisce z enim vnosom ne dobi neomejeno poskusov.
+    for krog in range(1, NAJVEC_KOD + 1):
+        s = spake2.Spake2.odjemalec(vnos, device_id, hub_id, odtis.encode("utf-8"), pair_id.encode("utf-8"))
+        # Ves cas seznanitve govorimo z natanko tistim potrdilom, ki smo ga videli na zacetku.
+        k1, o1 = _zahteva(osnova + "/cast/pair/spake",
+                          {"pair_id": pair_id, "device_id": device_id, "pb": s.sporocilo().hex()},
+                          odtis=odtis)
+        if k1 != 200:
+            return None, str(o1.get("code", "") or "") or "povezava_ni_uspela"
+        try:
+            pa = bytes.fromhex(str(o1.get("pa", "")))
+            ca = bytes.fromhex(str(o1.get("ca", "")))
+            _, cb = s.zakljuci(pa)
+        except (ValueError, TypeError):
+            return None, "povezava_ni_uspela"
+        if s.preveri(ca):
+            break
+        se_kod = o1.get("se_kod")
+        if krog == NAJVEC_KOD or not isinstance(se_kod, (int, float)) or se_kod <= 0:
+            # Hub ne pozna iste kode ali pa je vmes kdo z drugim potrdilom. Nase potrditve
+            # mu ne posljemo; poskus pri njem vseeno steje.
+            return None, "napacna_koda"
     k2, o2 = _zahteva(osnova + "/cast/pair/finish",
                       {"pair_id": pair_id, "device_id": device_id, "cb": cb.hex(),
                        **link_krog.dokaz_kljuca(odtis, pair_id, device_id)},

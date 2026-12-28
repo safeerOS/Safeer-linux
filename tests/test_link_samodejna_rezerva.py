@@ -145,6 +145,7 @@ def _link():
     link.povezava = None
     link.datoteke = None
     link.zaslon = None
+    link._odjav = 0
     return link
 
 

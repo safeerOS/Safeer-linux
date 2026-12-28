@@ -1736,11 +1736,6 @@ class SafeerControl(_OSNOVA):
         zvok = Gio.SimpleAction.new("zvok-na-napravo", GLib.VariantType.new("s"))
         zvok.connect("activate", lambda _d, v: self.zvok_na_napravo(v.get_string()))
         self.add_action(zvok)
-        # "Poslji na napravo" z druge naprave: gumba Sprejmi/Zavrni v tihem obvestilu (pravila 28. 9.).
-        for ime, klic in (("predaja-sprejmi", self.predaja_sprejmi), ("predaja-zavrni", self.predaja_zavrni)):
-            dejanje = Gio.SimpleAction.new(ime, None)
-            dejanje.connect("activate", lambda _d, _v, k=klic: k())
-            self.add_action(dejanje)
         # Prosnja za dostop z druge naprave (core/link_dostop): obvestilo z Dovoli / Zavrni. Odobri samo klik
         # uporabnika tu; klik na obvestilo odpre seznam naprav. Velja za samostojni Control in Control v Safeer OS
         # (oba sta ta aplikacija z istim ID-jem).
@@ -2109,7 +2104,7 @@ class SafeerControl(_OSNOVA):
                 except Exception:  # noqa: BLE001
                     pass
             link.predvajanje.cakajoca = p
-            GLib.idle_add(self.predaja_sprejmi)
+            GLib.idle_add(self.predaja_sprejmi, p)
             return {"ok": True}
         if metoda == "Internet":
             # Internet prek telefona (Safeer OS, safeerctl internet): stanje, nastavitve, preizkus.
@@ -2917,8 +2912,8 @@ class SafeerControl(_OSNOVA):
                                  besedilo(jezik, "ponudba").format(naprava=ime or p.get("od", ""),
                                                                     kaj=link_predvajanje.opis_ponudbe(p)),
                                  ident="safeer-ponudba",
-                                 gumbi=[("sprejmi", besedilo(jezik, "sprejmi"), self.predaja_sprejmi),
-                                        ("zavrni", besedilo(jezik, "zavrni"), self.predaja_zavrni)],
+                                 gumbi=[("sprejmi", besedilo(jezik, "sprejmi"), lambda: self.predaja_sprejmi(p)),
+                                        ("zavrni", besedilo(jezik, "zavrni"), lambda: self.predaja_zavrni(p))],
                                  prioriteta="high", app=self)
                 return False
             okno = Gtk.Window(title=besedilo(jezik, "ponudba_naslov"))
@@ -2946,9 +2941,9 @@ class SafeerControl(_OSNOVA):
             napis.set_hexpand(True)
             skatla.append(napis)
             sprejmi = Gtk.Button(label=besedilo(jezik, "sprejmi"))
-            sprejmi.connect("clicked", lambda *_a: (self._umakni_pasico(), self.predaja_sprejmi()))
+            sprejmi.connect("clicked", lambda *_a: (self._umakni_pasico(), self.predaja_sprejmi(p)))
             zavrni = Gtk.Button(label=besedilo(jezik, "zavrni"))
-            zavrni.connect("clicked", lambda *_a: (self._umakni_pasico(), self.predaja_zavrni()))
+            zavrni.connect("clicked", lambda *_a: (self._umakni_pasico(), self.predaja_zavrni(p)))
             for gumb in (sprejmi, zavrni):
                 gumb.set_valign(Gtk.Align.CENTER)
                 skatla.append(gumb)
@@ -2982,16 +2977,16 @@ class SafeerControl(_OSNOVA):
         except Exception:  # noqa: BLE001
             pass
 
-    def predaja_zavrni(self) -> None:
+    def predaja_zavrni(self, prikazana: Optional[dict] = None) -> None:
         self._umakni_pasico()
         if self.link is not None and self.link.predvajanje is not None:
-            self.link.predvajanje.zavrni_ponudbo()
+            self.link.predvajanje.zavrni_ponudbo(prikazana)
 
-    def predaja_sprejmi(self) -> None:
+    def predaja_sprejmi(self, prikazana: Optional[dict] = None) -> None:
         """Sprejmi: ponudbo preda Safeer OS (tece -> dejanje `ponudba` prek D-Bus; sicer ga zazene z njo)."""
         self._umakni_pasico()
         pr = self.link.predvajanje if self.link is not None else None
-        p = pr.vzemi_ponudbo() if pr is not None else None
+        p = pr.vzemi_ponudbo(prikazana) if pr is not None else None
         if p is None:
             return
         try:

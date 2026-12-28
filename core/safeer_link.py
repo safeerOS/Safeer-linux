@@ -22,6 +22,7 @@ import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlparse
 from typing import Callable, Dict, List, Optional, Tuple
 
 import gi
@@ -182,6 +183,21 @@ def secrets_token() -> str:
     return secrets.token_urlsafe(9)
 
 
+def _kdo_ne_izve(naslov: str, povezava, naprave: List[dict]) -> bool:
+    """Ali kateri drug clan kroga za odhod te naprave ne bo izvedel. Tuje sredisce odhod hrani in ga pove pozneje; lastno
+    (127.0.0.1, ob odjavi ga ustavimo) ali nobeno ga pove samo temu, kdor je ta hip povezan."""
+    if naslov and not naslov.startswith("wss://127.0.0.1:"):
+        return False
+    try:
+        k = link_krog.krog()
+        povezane = naprave if naslov and povezava is not None and povezava.aktivna else []
+        znani = {(k.clan_za_id(str(n.get("id") or "")) or {}).get("kljuc") for n in povezane}
+        znani.add(link_krog.javni_kljuc_b64())
+        return any(k.clan(i) is not None and c.get("kljuc") not in znani for i, c in list(k.clani.items()))
+    except Exception:  # noqa: BLE001 - dvom: povemo, da morda niso izvedeli
+        return True
+
+
 def _zdruzi_sorodne_naprave(naprave: List[dict]) -> List[dict]:
     """Zdruzi vnose iste fizicne naprave v seznamu Linka.
 
@@ -222,6 +238,14 @@ def _dostop_naprave(id_naprave: str) -> dict:
                 "dom": bool(link_dostop.sme_domaco_mapo(id_naprave))}
     except Exception:  # noqa: BLE001
         return {"dostop": "", "jaz": False, "dom": False}
+
+
+def _ime_v_krogu(id_naprave: str) -> str:
+    """Ime, pod katerim napravo pozna NAS krog (ne tisto, ki ga oglasi sosed): z njim se potrdi »Odstrani«."""
+    try:
+        return str((link_krog.krog().clan_za_id(id_naprave) or {}).get("ime") or "")
+    except Exception:  # noqa: BLE001 - brez imena pokaze potrditev id
+        return ""
 
 
 def _prosnja_iz_odgovora(telo: dict) -> dict:
@@ -358,6 +382,9 @@ MOST_JS = """
     pomocStanje: function () { return JSON.stringify(window.__safeerLink.pomoc || null); },
     nastaviPomoc: function (vklop) { poslji("nastaviPomoc", [!!vklop]); },
     preimenujNapravo: function (id, ime) { poslji("preimenujNapravo", [id, String(ime || "")]); },
+    odstraniNapravo: function (id) { poslji("odstraniNapravo", [id]); },
+    // Clani kroga, ki zdaj niso povezani: odstraniti mora biti mogoce tudi ugasnjeno (izgubljeno) napravo.
+    krogNedosegljive: function () { return JSON.stringify(window.__safeerLink.nedosegljive || []); },
     // Dejanje stikala (zmoznost, vklop) - nabor `crke` je samo za starejse mostove (pregled 38, O1).
     nastaviDostop: function (id, crke, zmoznost, vklop) {
       poslji("nastaviDostop", [id, String(crke || ""), String(zmoznost || ""), vklop === true]);
@@ -861,10 +888,62 @@ class SafeerLink:
             "globalLink": self._global_link_stanje(),
             "pomoc": self._pomoc_stanje(),
             "viri": self._viri_stanje(),
+            "nedosegljive": self._nedosegljive(),
         }
         # ensure_ascii=True: imena naprav pridejo z omrezja, U+2028/U+2029 pa sta
         # v JavaScriptu ločilnika vrstic. Ubezimo vsemu, kar ni ASCII.
         self._js("window.__safeerLink = " + json.dumps(stanje, ensure_ascii=True) + ";")
+
+    def _nedosegljive(self) -> List[dict]:
+        """Naprave kroga, ki niso med povezanimi (ena na kljuc), brez te naprave."""
+        try:
+            krog = link_krog.krog()
+            jedra = {link_krog.id_iz_kljuca(link_krog.javni_kljuc_b64())}
+            for n in getattr(self, "naprave_vse", None) or []:
+                c = krog.clan_za_id(str(n.get("id") or ""))
+                if c:
+                    jedra.add(link_krog.id_iz_kljuca(c["kljuc"]))
+            izid = []
+            for i in krog.json()["clani"]:
+                c = krog.clan(i)
+                jedro = link_krog.id_iz_kljuca(c["kljuc"]) if c else ""
+                if jedro and jedro not in jedra:
+                    jedra.add(jedro)
+                    # Z dostopom, sicer bi plosca ugasnjene naprave kazala prazna stikala.
+                    izid.append(dict({"id": i, "ime": c.get("ime") or i, "platforma": c.get("platforma") or "",
+                                      "imeKrog": c.get("ime") or ""}, **_dostop_naprave(i)))
+            return izid
+        except Exception:  # noqa: BLE001 - stran brez tega seznama
+            return []
+
+    def _odstrani_napravo(self, id_naprave: str = "") -> None:
+        """»Odstrani« na strani (kot HubUsmerjevalnik.odstraniNapravo): vsi id-ji z istim kljucem gredo iz kroga, umik
+        podpise ta racunalnik; drugje velja, kjer ima ta racunalnik poln dostop. Naprave, ki jih je povabila, ostanejo."""
+        ok = naprej = False
+        try:
+            krog = link_krog.krog()
+            clan = krog.clan_za_id(str(id_naprave or ""))
+            nas = link_krog.id_iz_kljuca(link_krog.javni_kljuc_b64())
+            jedro = link_krog.id_iz_kljuca(clan["kljuc"]) if clan else ""
+            if jedro and jedro != nas:
+                idji = [i for i in krog.json()["clani"]
+                        if (c := krog.clan(i)) and link_krog.id_iz_kljuca(c["kljuc"]) == jedro]
+                ok = all([krog.umakni(i, nas) for i in idji]) and krog.clan_za_id(jedro) is None
+            elif not clan and str(id_naprave)[:len(nas)] != nas:
+                ok = krog.umakni_neznano(str(id_naprave), nas)
+            if ok:
+                g = getattr(self, "_hub_gostitelj", None)
+                hub = getattr(getattr(g, "streznik", None), "hub", None)
+                if hub is not None:
+                    hub.uveljavi_krog()
+                    hub.objavi_naprave()
+                # Drugim gre krog samo iz sredisca na tem racunalniku (tu ali v drugem programu). Kot odjemalec tujega
+                # sredisca in v rezervi ga nimamo komu poslati.
+                naprej = (g.gostimo() and not g.v_rezervi()) if g is not None else \
+                    urlparse(self._hub() or "").hostname == "127.0.0.1"
+        except Exception as e:  # noqa: BLE001 - stran na odgovor caka
+            logging.getLogger(__name__).warning("odstranitev naprave: %s", type(e).__name__)
+        self._odziv("odstranjeno", {"id": id_naprave, "ok": ok, **({"tukaj": True} if ok and not naprej else {})})
 
     def _odziv(self, vrsta: str, podatki) -> None:
         """Odziv strani. Vedno na glavni niti in vedno po osvezitvi stanja."""
@@ -915,6 +994,7 @@ class SafeerLink:
             "koncajDeljenjeZaslona": lambda: self._koncaj_deljenje_zaslona(),
             "preimenujNapravo": lambda: self._v_ozadju(lambda: self._preimenuj_napravo(*argumenti[:2])),
             "nastaviDostop": lambda: self._nastavi_dostop(*argumenti[:4]),
+            "odstraniNapravo": lambda: self._v_ozadju(lambda: self._odstrani_napravo(*argumenti[:1])),
             # V ozadju: zapis (zaklep datoteke, fsync) ne sme zamrzniti okna (pregled 29, G12). Ponovljen klik je
             # enak prvemu, vrstni red zato ni pomemben - pri nastaviDostop je (zadnje stanje stikal mora zmagati).
             "dovoliDomacoMapo": lambda: self._v_ozadju(lambda: self._dovoli_domaco_mapo(*argumenti[:1])),
@@ -1103,10 +1183,13 @@ class SafeerLink:
         # tega ne zna - potem ostane samo krajevno pozabljanje, kot doslej).
         naslov, odtis = self._hub(), self._odtis() or ""
         zeton = self._zeton_http() if naslov else None
+        # Ali so druge naprave za odhod izvedele (kot Android, HubPairing.odidi): brez znanega sredisca ni koga obvestiti.
+        brez = _kdo_ne_izve(naslov, self.povezava, self.naprave_vse)
+        obvesceni = not naslov and not brez
         if naslov and zeton:
             try:
-                link_hub.odidi(naslov, zeton, odtis)
-            except Exception:
+                obvesceni = link_hub.odidi(naslov, zeton, odtis) and not brez
+            except Exception:  # noqa: BLE001, S110 - odjava tu gre naprej, stran pove, da drugi niso izvedeli
                 pass
         povezava = self.povezava
         self.povezava = None
@@ -1146,7 +1229,7 @@ class SafeerLink:
             print("[SafeerLink] kroga zaupanja ob odjavi ni bilo mogoce pozabiti:", e)
         self.naprave = []
         self._odziv("naprave", [])
-        self._odziv("pozabljeno", True)
+        self._odziv("pozabljeno", obvesceni)
 
     def _preklici_prijave(self) -> None:
         """Prijava v teku bi napravo po odjavi povezala nazaj."""
@@ -1219,18 +1302,24 @@ class SafeerLink:
             return
         self._povezi()
 
-    def _prevzemi_gostovanje(self) -> bool:
+    def _prevzemi_gostovanje(self, odjav: Optional[int] = None) -> bool:
         """Ce Huba ni nikjer, ga zazenemo sami in se nanj povezemo.
 
         Tako ugasnjen televizor ne pomeni vec, da telefon in tablica izgubita racunalnik. Ko se
         televizor vrne, se nas Hub umakne (HubGostitelj.preveri) in naprave gredo nazaj k njemu.
         """
+        odjav = self._odjav if odjav is None else odjav      # klicatelj poda svoj posnetek
+        if self._odjav != odjav:
+            return False
         try:
             g = self._gostitelj()
             if not g.preveri():
                 return False
         except Exception as e:  # noqa: BLE001
             print("[SafeerLink] gostovanja ni bilo mogoce zagnati:", e)
+            return False
+        if self._odjav != odjav:
+            g.koncaj()      # odjava med zagonom: gostovanja ne pustimo in naslova ne zapisemo
             return False
         naslov = "wss://127.0.0.1:%d%s" % (g.streznik.vrata, link_hub_streznik.POT_WS)
         self.nastavitve.podatki["hub_url"] = naslov
@@ -1258,6 +1347,7 @@ class SafeerLink:
         `tiho` pomeni, da neuspeha ne javimo strani - med hitrim iskanjem bi uporabnik v treh
         sekundah dobil stiri sporocila »ni naprav«, ceprav iskanje se tece.
         """
+        odjav = self._odjav
         g = getattr(self, "_hub_gostitelj", None)
         if link_hub_streznik.mesh_vklopljen() and not (g is not None and g.v_rezervi()) and self._clan_kroga():
             # Link Mesh: povezemo se na SVOJ Hub; do drugih naprav nas pelje on (sosednje povezave).
@@ -1267,12 +1357,14 @@ class SafeerLink:
                 # Stran caka na odziv (gumb »Poveži«): brez njega bi ostala na »Iščem …«.
                 self._odziv("hub", {"najden": True, "naslov": p.ws_naslov, "gostimo": True})
                 return True
-            if self._prevzemi_gostovanje():
+            if self._prevzemi_gostovanje(odjav):
                 return True
         najden = self._poisci_tuj_hub()
+        if self._odjav != odjav:
+            return False        # odjava med iskanjem: izid ne velja vec
         if not najden:
             # Huba ni nikjer: ce smo v krogu zaupanja, ga zazenemo sami.
-            if self._v_krogu() and self._prevzemi_gostovanje():
+            if self._v_krogu() and self._prevzemi_gostovanje(odjav):
                 return True
             if not tiho:
                 self._odziv("hub", {"najden": False, "naslov": ""})
@@ -1284,6 +1376,8 @@ class SafeerLink:
                 gostitelj.preveri()
             except Exception:
                 pass
+        if self._odjav != odjav:
+            return False
         naslov, fp = najden["naslov"], najden.get("fp") or ""
         if najden.get("isti"):
             # Isti Hub (isti naslov ali isti odtis na novem naslovu): naslov posodobimo, zeton velja.
@@ -1365,6 +1459,7 @@ class SafeerLink:
         in ima sredisce v potrdilu kljuc clana kroga (kot izvoljeni hub, link_hub.poisci_hub_z_odtisom), se prijavimo s
         podpisom - nova seznanitev ni potrebna. Sredisca, ki ga krog ne pozna, ne vprasamo: njegov krog (`ring`) bi
         zdruzili brez preverbe. Vrne True, ce se povezujemo; sicer uporabnik dobi pojasnilo (brez ponavljanja)."""
+        odjav = self._odjav
         try:
             oznaka = link_krog.oznaka_odjave()
             if not naslov or not self._clan_kroga():
@@ -1376,6 +1471,8 @@ class SafeerLink:
         except Exception as e:  # noqa: BLE001
             print(f"[SafeerLink] prijava s podpisom ni uspela: {e}")
             return False
+        if self._odjav != odjav:
+            return True         # odjavljena naprava: nic ne zapisemo in strani ne kazemo napake
         if not vstopnica:
             return False
         self._prijava = None
@@ -1728,6 +1825,7 @@ class SafeerLink:
     def _mesh_lastni_hub(self) -> None:
         """Link Mesh: racunalnik gosti SVOJ Hub in se nanj poveze - tudi ce je shranjen naslov televizorja.
         Do drugih naprav nas pelje nas Hub (sosednje povezave), zato izpad televizorja ne podre nicesar."""
+        odjav = self._odjav
         if not link_hub_streznik.mesh_vklopljen() or not self._clan_kroga():
             return
         g = getattr(self, "_hub_gostitelj", None)
@@ -1739,10 +1837,15 @@ class SafeerLink:
                 print("[SafeerLink] rezerva: pregled ni uspel:", type(e).__name__)
             if g.v_rezervi():
                 return
+        if self._odjav != odjav:
+            return
         try:
             g = self._gostitelj()
             if not g.gostimo():
                 g.preveri()
+            if self._odjav != odjav:
+                g.koncaj()
+                return
             if not g.gostimo():
                 return
         except Exception as e:  # noqa: BLE001
@@ -1904,6 +2007,7 @@ class SafeerLink:
                     "naprava": d.get("device") or "",
                     # Kaj je tej napravi odprto na TEM racunalniku (crke d p v z; prazno = samo pomaga pri povezavi).
                     **_dostop_naprave(str(d.get("id") or "")),
+                    "imeKrog": _ime_v_krogu(str(d.get("id") or "")),
                 })
             self.naprave = _zdruzi_sorodne_naprave(naprave)
             self.naprave_vse = naprave

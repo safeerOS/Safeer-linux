@@ -359,6 +359,7 @@ class _Most:
         self.povezav = 0
         self._seznanjanje = False
         self._prijava = None
+        self._odjav = 0
         self._qr_rod = 0
         self._qr = None
         self.ob_seznanitvi = None

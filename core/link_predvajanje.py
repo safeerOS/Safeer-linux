@@ -215,12 +215,16 @@ class Predvajanje:
         return {"queued": True, "shown": "banner"}
 
 
-    def vzemi_ponudbo(self) -> Optional[dict]:
+    def vzemi_ponudbo(self, prikazana: Optional[dict] = None) -> Optional[dict]:
+        """`prikazana`: ponudba, na katero je uporabnik kliknil; ce jo je medtem zamenjala druga, ta ostane cakati."""
+        if prikazana is not None and self.cakajoca is not prikazana:
+            return None
         p, self.cakajoca = self.cakajoca, None
         return p if p and time.time() - float(p.get("cas") or 0) < PONUDBA_VELJA_S else None
 
-    def zavrni_ponudbo(self) -> None:
-        self.cakajoca = None
+    def zavrni_ponudbo(self, prikazana: Optional[dict] = None) -> None:
+        if prikazana is None or self.cakajoca is prikazana:
+            self.cakajoca = None
 
 
 def izid_ponudbe(odgovor: dict) -> dict:

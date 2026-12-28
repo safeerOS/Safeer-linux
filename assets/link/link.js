@@ -171,6 +171,12 @@
       pozabiNapravo: "Odjavi to napravo",
       pozabiPotrdi: "Res? Dotakni se še enkrat — ta naprava se bo odklopila.",
       pozabljeno: "Naprava je odklopljena. Znova jo lahko povežeš kadar koli.",
+      pozabljenoTu: "Naprava je odklopljena, drugih pa ni bilo mogoče obvestiti. Odstrani jo še na eni od njih.",
+      napravaOdstranjena: "Naprava je odstranjena. Druge naprave jo odstranijo, ko se povežejo, če ima ta računalnik pri njih poln dostop.",
+      napravaNiOdstranjena: "Naprave ni bilo mogoče odstraniti.",
+      napravaOdstranjenaTukaj: "Naprava je odstranjena samo tukaj. Odstrani jo še na drugi napravi.",
+      sePotrdiOdstrani: "Še enkrat pritisni za odstranitev: {ime}",
+      nedosegljiva: "nedosegljiva",
       sinhronizacija: "Sinhronizacija",
       syncOpis: "Zaznamki potujejo med tvojimi napravami prek domačega Safeer Linka. Nič ne gre v oblak.",
       mapeNaslov: "Datoteke za televizor",
@@ -302,6 +308,12 @@
       pozabiNapravo: "Sign out this device",
       pozabiPotrdi: "Sure? Tap once more — this device will be disconnected.",
       pozabljeno: "The device is disconnected. You can connect it again any time.",
+      pozabljenoTu: "The device is disconnected, but the others could not be notified. Remove it on one of them too.",
+      napravaOdstranjena: "The device has been removed. Other devices remove it when they connect, if this computer has full access on them.",
+      napravaNiOdstranjena: "The device could not be removed.",
+      napravaOdstranjenaTukaj: "The device has been removed only here. Remove it on another device too.",
+      sePotrdiOdstrani: "Press again to remove: {ime}",
+      nedosegljiva: "offline",
       sinhronizacija: "Sync",
       syncOpis: "Your bookmarks travel between your devices through your home Safeer Link. Nothing goes to the cloud.",
       mapeNaslov: "Files for the TV",
@@ -433,6 +445,12 @@
       pozabiNapravo: "Dieses Gerät abmelden",
       pozabiPotrdi: "Sicher? Tippe noch einmal — dieses Gerät wird getrennt.",
       pozabljeno: "Das Gerät ist getrennt. Du kannst es jederzeit wieder verbinden.",
+      pozabljenoTu: "Das Gerät ist getrennt, die anderen konnten aber nicht benachrichtigt werden. Entferne es auch auf einem davon.",
+      napravaOdstranjena: "Das Gerät wurde entfernt. Andere Geräte entfernen es beim Verbinden, wenn dieser Computer dort vollen Zugriff hat.",
+      napravaNiOdstranjena: "Das Gerät konnte nicht entfernt werden.",
+      napravaOdstranjenaTukaj: "Das Gerät wurde nur hier entfernt. Entferne es auch auf einem anderen Gerät.",
+      sePotrdiOdstrani: "Erneut drücken, um zu entfernen: {ime}",
+      nedosegljiva: "nicht erreichbar",
       sinhronizacija: "Synchronisierung",
       syncOpis: "Deine Lesezeichen wandern über deinen Safeer Link zu Hause zwischen deinen Geräten. Nichts geht in die Cloud.",
       mapeNaslov: "Dateien für den Fernseher",
@@ -564,6 +582,12 @@
       pozabiNapravo: "Cerrar sesión en este dispositivo",
       pozabiPotrdi: "¿Seguro? Toca una vez más: este dispositivo se desconectará.",
       pozabljeno: "El dispositivo está desconectado. Puedes volver a conectarlo cuando quieras.",
+      pozabljenoTu: "El dispositivo está desconectado, pero no se pudo avisar a los demás. Elimínalo también en uno de ellos.",
+      napravaOdstranjena: "El dispositivo se ha quitado. Los demás lo quitan al conectarse, si este ordenador tiene acceso completo en ellos.",
+      napravaNiOdstranjena: "No se ha podido quitar el dispositivo.",
+      napravaOdstranjenaTukaj: "El dispositivo se ha quitado solo aquí. Quítalo también en otro dispositivo.",
+      sePotrdiOdstrani: "Pulsa de nuevo para quitar: {ime}",
+      nedosegljiva: "sin conexión",
       sinhronizacija: "Sincronización",
       syncOpis: "Tus marcadores viajan entre tus dispositivos a través de tu Safeer Link de casa. Nada va a la nube.",
       mapeNaslov: "Archivos para el televisor",
@@ -695,6 +719,12 @@
       pozabiNapravo: "Déconnecter cet appareil",
       pozabiPotrdi: "Sûr ? Appuie encore une fois — cet appareil sera déconnecté.",
       pozabljeno: "L\'appareil est déconnecté. Tu peux le reconnecter quand tu veux.",
+      pozabljenoTu: "L\'appareil est déconnecté, mais les autres n\'ont pas pu être prévenus. Supprime-le aussi sur l\'un d\'eux.",
+      napravaOdstranjena: "L'appareil est retiré. Les autres le retirent à leur connexion, si cet ordinateur y a un accès complet.",
+      napravaNiOdstranjena: "Impossible de retirer l'appareil.",
+      napravaOdstranjenaTukaj: "L'appareil est retiré seulement ici. Retire-le aussi sur un autre appareil.",
+      sePotrdiOdstrani: "Appuie encore une fois pour retirer : {ime}",
+      nedosegljiva: "hors ligne",
       sinhronizacija: "Synchronisation",
       syncOpis: "Tes favoris circulent entre tes appareils via ton Safeer Link à la maison. Rien ne part vers le cloud.",
       mapeNaslov: "Fichiers pour le téléviseur",
@@ -826,6 +856,12 @@
       pozabiNapravo: "Disconnetti questo dispositivo",
       pozabiPotrdi: "Sicuro? Tocca ancora una volta: questo dispositivo verrà scollegato.",
       pozabljeno: "Il dispositivo è scollegato. Puoi ricollegarlo quando vuoi.",
+      pozabljenoTu: "Il dispositivo è scollegato, ma non è stato possibile avvisare gli altri. Rimuovilo anche su uno di essi.",
+      napravaOdstranjena: "Il dispositivo è stato rimosso. Gli altri lo rimuovono quando si collegano, se questo computer vi ha accesso completo.",
+      napravaNiOdstranjena: "Impossibile rimuovere il dispositivo.",
+      napravaOdstranjenaTukaj: "Il dispositivo è stato rimosso solo qui. Rimuovilo anche su un altro dispositivo.",
+      sePotrdiOdstrani: "Premi di nuovo per rimuovere: {ime}",
+      nedosegljiva: "non in linea",
       sinhronizacija: "Sincronizzazione",
       syncOpis: "I tuoi preferiti viaggiano tra i tuoi dispositivi attraverso il Safeer Link di casa. Niente finisce nel cloud.",
       mapeNaslov: "File per il televisore",
@@ -2236,6 +2272,7 @@
     pokazi("zaslonBrezHuba", brezHuba);
     pokazi("zaslonPreseljen", !tuSredisce && stanje.preseljen);
     pokazi("zaslonSeznanitev", caka);
+    if (stanje.seznanjen || stanje.povezan) pokazi("opombaPozabljeno", false);
     pokazi("zaslonPovezan", !samoSredisce && !brezHuba && !caka && !stanje.preseljen);
     pokazi("gumbPozabi", !tuSredisce && !brezHuba && !caka && !!(most && most.pozabiNapravo));
     pokazi("hubStikalo", podpiraHub);
@@ -2316,6 +2353,13 @@
         deljivo ? function () { odpriDeljenje(n); } : null, mocNaprave[n.id] || "");
       seznam.appendChild(vrsticaNaprave);
       if (!zasedena) spustNaNapravo(vrsticaNaprave, n);
+    });
+    // Clani Linka, ki zdaj niso povezani: brez vrstice jih ne bi bilo mogoce odstraniti (izgubljen telefon).
+    var nedosegljive = [];
+    try { if (most && most.krogNedosegljive) nedosegljive = JSON.parse(most.krogNedosegljive() || "[]"); } catch (e) {}
+    nedosegljive.forEach(function (n) {
+      seznam.appendChild(vrstica(ikonaNapraveVSeznamu(n), prijaznoIme(n), t("naprava"), t("nedosegljiva"), "",
+        most.odstraniNapravo ? function () { odpriDeljenje(n, true); } : null, ""));
     });
     vprasajZaMoc(jaz ? druge.concat([jaz]) : druge);
 
@@ -3346,7 +3390,10 @@
       } else if (vrsta === "kodaPrijave") {
         narisiKodoPrijave(podatki || {});
       } else if (vrsta === "pozabljeno") {
-        besedilo("opombaPozabi", t("pozabljeno"));
+        besedilo("opombaPozabi", "");
+        // Izven zaslonov: zaslon »povezan« se ob odjavi skrije, uporabnik pa mora videti, ali so druge naprave izvedele.
+        besedilo("opombaPozabljeno", t(podatki === false ? "pozabljenoTu" : "pozabljeno"));
+        pokazi("opombaPozabljeno", true);
         stanje.seznanjen = false;
         stanje.povezan = false;
         // Odjavljena naprava ne sme vec videti naprav, s katerimi je bila povezana.
@@ -3383,6 +3430,11 @@
         naDeljenje(podatki);
       } else if (vrsta === "prejeto") {
         naPrejeto(podatki);
+      } else if (vrsta === "odstranjeno") {
+        besedilo("opombaOdstranjena", t(!(podatki && podatki.ok) ? "napravaNiOdstranjena"
+          : podatki.tukaj ? "napravaOdstranjenaTukaj" : "napravaOdstranjena"));
+        pokazi("opombaOdstranjena", true);
+        narisiVse();
       } else if (vrsta === "preimenovano") {
         naPreimenovano(podatki);
       } else if (vrsta === "napaka") {
@@ -3486,7 +3538,8 @@
     deljenje.hubVnos = !!hubVnos;
     odvzemam = "";
     besedilo("gumbOdstrani", t("odstrani"));
-    pokazi("gumbOdstrani", !!hubVnos);
+    deljenje.odstranljiv = !!(most && most.odstraniNapravo) && !hubVnos && naprava.id !== stanje.idNaprave && !naprava.jaz;
+    pokazi("gumbOdstrani", !!hubVnos || deljenje.odstranljiv);
     besedilo("deljenjeNaslov", samoIme ? prijaznoIme(naprava) : t("deliZ", { ime: prijaznoIme(naprava) }));
     besedilo("opombaDeljenje", "");
     besedilo("deljenjeOpis", "");
@@ -3662,14 +3715,15 @@
   /** Odvzem dostopa napravi s plosce: prvi pritisk vprasa, drugi odvzame. */
   function odstraniNapravo() {
     var n = deljenje.naprava;
-    if (!n || !deljenje.hubVnos) return;
+    if (!n || !(deljenje.hubVnos || deljenje.odstranljiv)) return;
     if (odvzemam !== n.id) {
       odvzemam = n.id;
-      besedilo("gumbOdstrani", t("sePotrdi"));
+      besedilo("gumbOdstrani", deljenje.odstranljiv ? t("sePotrdiOdstrani", { ime: n.imeKrog || n.id }) : t("sePotrdi"));
       return;
     }
     odvzemam = "";
-    if (most && most.hubPreklici) most.hubPreklici(n.id);
+    if (deljenje.odstranljiv) most.odstraniNapravo(n.id);
+    else if (most && most.hubPreklici) most.hubPreklici(n.id);
     zapriDeljenje();
   }
 
