@@ -396,7 +396,7 @@ class Krog:
             vedel = zapis["krajevno"] if krajevno[0] else {}
             self._uveljavi_med_programi(nase, self._casi(
                 _vnosi(zapis, "clani"), {**_vnosi(zapis, "umikiPrej"), **_vnosi(zapis, "umiki")}, vedel.get("umik_kljuca") or {}))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - pokvarjena ali tuja datoteka kroga ne sme ustaviti branja
             pass
         self._vrnitve_urejene = True
         # Umik z diska brez casa prejema (starejsa razlicica): umik iz prihodnosti velja od zdaj.
@@ -473,7 +473,7 @@ class Krog:
         try:
             with open(self._pot_stikov(), "r", encoding="utf-8") as d:
                 self.stiki = {str(k): float(v) for k, v in (json.load(d) or {}).items()}
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - pokvarjena datoteka stikov: prazni stiki
             self.stiki = {}
 
     def zabelezi_stik(self, idji, zdaj: Optional[float] = None) -> None:
@@ -912,7 +912,7 @@ class Krog:
             if self._smo_mi(kdo):
                 try:
                     umik["podpis"] = podpisi(podatki_umika(i, ob, kdo))
-                except Exception:
+                except Exception:  # noqa: BLE001, S110 - brez kljuca ostane nepodpisan umik
                     pass
             if odjava:
                 with self._zaklep:

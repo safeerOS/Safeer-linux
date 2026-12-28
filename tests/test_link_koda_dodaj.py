@@ -37,11 +37,13 @@ OGRODJE = osnova.OGRODJE.replace(
     "  else if (korak[0] === '__vnesi') { const e = el(korak[1]); (e.__poslusalci.focus || []).forEach(f => f({}));"
     " e.value = korak[2]; (e.__poslusalci.keydown || []).forEach(f => f({ key: 'Enter', preventDefault() {} })); }",
 ).replace(
-    "const BERI = ['opombaDeljenje',", "const BERI = ['opombaDodajKoda', 'dodajVnosKode', 'prijavaKodaTe', 'prijavaKodaTeBlok', 'opombaDeljenje',"
+    "const BERI = [", "const BERI = ['opombaDodajKoda', 'dodajVnosKode', 'prijavaKodaTe', 'prijavaKodaTeBlok', "
 ).replace(
     "console.log(JSON.stringify({ napake: okno.__napake, slike: slike }));",
     "console.log(JSON.stringify({ napake: okno.__napake, slike: slike, klici: okno.__klici }));",
 )
+
+assert "'prijavaKodaTeBlok'" in OGRODJE, "seznam BERI v osnovnem ogrodju se je spremenil"
 
 
 def _stran(koraki):
