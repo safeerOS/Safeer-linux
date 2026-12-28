@@ -38,9 +38,10 @@ class Pravila(unittest.TestCase):
         self.assertTrue(all(x["vrsta"] in ("flatpak", "apt", "snap") for x in p.PONUDNIKI))
         self.assertFalse(any("privzet" in x for x in p.PONUDNIKI))
 
-    def test_stanje_namescen_in_namestljiv(self):
+    @mock.patch.object(p.dpkg_pot, "dpkg_query", return_value="/usr/bin/dpkg-query")
+    def test_stanje_namescen_in_namestljiv(self, _dpkg):
         tek = Zapis({"flatpak info it.mijorus.gearlever": (0, ""),
-                     "dpkg-query -W -f=${Status} mintinstall": (0, "install ok installed")})
+                     "/usr/bin/dpkg-query -W -f=${Status} mintinstall": (0, "install ok installed")})
         brez_snapa = lambda ime: None if ime in ("snap", "snap-store") else vse_je(ime)
         s = {x["id"]: x for x in p.stanje(tek, brez_snapa, nosnap=True)}
         self.assertTrue(s["gearlever"]["namescen"])

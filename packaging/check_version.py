@@ -10,7 +10,7 @@ ne preverjamo -- te so pravilno stare.
 import os
 import re
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # samo lastne datoteke repozitorija (Suricode: Harden Runtime XML Parsing)
 from pathlib import Path
 
 r = Path(__file__).resolve().parents[1]

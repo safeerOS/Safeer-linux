@@ -25,6 +25,8 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
+from . import varen_xml
+
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 XML_NS = "http://www.w3.org/XML/1998/namespace"
@@ -216,9 +218,9 @@ def ocisti(svg) -> str:
     besedilo = re.sub(r"^\s*<\?xml[^>]*\?>", "", besedilo)
     besedilo = _razresi_doctype(besedilo)
     try:
-        # Ni varen_xml: ta bi zavrnil tudi dovoljene preproste notranje entitete (npr. Illustratorjeve &ns_ai;),
-        # ki jih _razresi_doctype razresi in DOCTYPE odstrani. Zunanje/parametrske entitete zavrne ze _razresi_doctype.
-        koren = ET.fromstring(besedilo)
+        # DOCTYPE je _razresi_doctype ze razresil in odstranil (dovoljene preproste entitete, npr. &ns_ai;), zato varen_xml
+        # tu zavrne samo se, kar bi ostalo.
+        koren = varen_xml.fromstring(besedilo)
     except ET.ParseError:
         raise NevarnaSvg("xml") from None
     ns, ime = _lokalno(koren.tag)

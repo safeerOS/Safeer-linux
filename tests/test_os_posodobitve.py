@@ -169,16 +169,15 @@ class Razlicice(unittest.TestCase):
             def tek(ukaz, **_k):
                 return mock.Mock(returncode=0, stdout=stanja.get(ukaz[-1], "un "))
             return tek
-        with mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
-                mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os": "ii ", "safeer-os-app": "rc "})), \
-                mock.patch.object(op.os.path, "exists", return_value=True):
+        with mock.patch.object(op.dpkg_pot, "dpkg_query", return_value="/usr/bin/dpkg-query"), \
+                mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os": "ii ", "safeer-os-app": "rc "})):
             self.assertFalse(op.je_aplikacija_deb())
             self.assertTrue(op.namescen_deb("safeer-os"))
-        with mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+        with mock.patch.object(op.dpkg_pot, "dpkg_query", return_value="/usr/bin/dpkg-query"), \
                 mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os-app": "ii "})):
             self.assertTrue(op.je_aplikacija_deb())
             self.assertFalse(op.namescen_deb("safeer-os"))
-        with mock.patch.object(op.shutil, "which", return_value=None):
+        with mock.patch.object(op.dpkg_pot, "dpkg_query", return_value=None):
             self.assertFalse(op.je_aplikacija_deb())
 
     def test_napol_namescen_paket_se_da_posodobiti(self):
@@ -189,7 +188,7 @@ class Razlicice(unittest.TestCase):
         for stanje, pricakovano in (("iF ", True), ("iU ", True), ("ii ", True), ("ic ", False), ("rc ", False),
                                     ("iH ", False), ("in ", False), ("un ", False), ("", False)):
             with self.subTest(stanje), mock.patch.dict(op.os.environ, {}, clear=False), \
-                    mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+                    mock.patch.object(op.dpkg_pot, "dpkg_query", return_value="/usr/bin/dpkg-query"), \
                     mock.patch.object(op.subprocess, "run", side_effect=dpkg(stanje)):
                 op.os.environ.pop("FLATPAK_ID", None)
                 op.os.environ.pop("APPIMAGE", None)
@@ -247,10 +246,10 @@ class Razlicice(unittest.TestCase):
             def tek(ukaz, **_k):
                 return mock.Mock(returncode=0, stdout=stanja.get(ukaz[-1], "un "))
             return tek
-        with mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+        with mock.patch.object(op.dpkg_pot, "dpkg_query", return_value="/usr/bin/dpkg-query"), \
                 mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os": "ii ", "safeer-os-app": "iF "})):
             self.assertFalse(op.je_aplikacija_deb())
-        with mock.patch.object(op.shutil, "which", return_value="/usr/bin/dpkg-query"), \
+        with mock.patch.object(op.dpkg_pot, "dpkg_query", return_value="/usr/bin/dpkg-query"), \
                 mock.patch.object(op.subprocess, "run", side_effect=dpkg({"safeer-os": "iF ", "safeer-os-app": "ii "})):
             self.assertTrue(op.je_aplikacija_deb())
 

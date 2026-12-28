@@ -32,7 +32,7 @@ KOREN = os.path.dirname(os.path.abspath(__file__))
 if KOREN not in sys.path:
     sys.path.insert(0, KOREN)
 
-from core import urejen_izhod  # noqa: E402
+from core import dpkg_pot, urejen_izhod  # noqa: E402
 urejen_izhod.namesti_zgodnje_signale("safeer-control")
 
 import json
@@ -3088,11 +3088,9 @@ class SafeerControl(_OSNOVA):
             # Namizno okolje (safeer-os) ali aplikacija (safeer-os-app, od 20. 10. 2026): ista razlicica Safeer OS, paket za
             # posodobitev izbere os_posodobitve (aplikacija dobi "deb_app"). Ime paketa je v izpisu, da razlicica in
             # izbrani paket ne razideta, ko sta oba v stanju i* (napol namescen ostanek ne preglasi cistega ii).
-            from core import root_ukaz
-            ukaz = root_ukaz.sistemski_ukaz([
-                "dpkg-query", "-W", "-f=${Package} ${db:Status-Abbrev} ${Version}\n",
-                "safeer-os", "safeer-os-app"])
-            izpis = subprocess.run(ukaz, capture_output=True, text=True, timeout=10).stdout if ukaz else ""
+            dpkg = dpkg_pot.dpkg_query()
+            izpis = subprocess.run([dpkg, "-W", "-f=${Package} ${db:Status-Abbrev} ${Version}\n", "safeer-os", "safeer-os-app"],
+                                   capture_output=True, text=True, timeout=10).stdout if dpkg else ""
             razlicica = os_posodobitve.razlicica_os_iz_dpkg(izpis)
             if razlicica:
                 r["safeer-os"] = razlicica

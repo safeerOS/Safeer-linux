@@ -372,7 +372,11 @@ def _prevzemi(ws_naslov: str, odtis: str, pot_huba: str, ime: str, pricakovan_od
         return None, str(e), 0
 
 
-def _dovolj_prostora(mapa: str, bajtov: int) -> bool:
+#: Zgornja meja prejema, kadar prostora na disku ni mogoce izmeriti (sicer meje ne bi bilo).
+MEJA_BREZ_MERITVE = 8 << 30
+
+
+def _dovolj_prostora(mapa: str, bajtov: int, prejeto: int = 0) -> bool:
     """Ali po prejemu `bajtov` na disku ostane vsaj najmanjsa rezerva (link_viri.NAJMANJ_REZERVE_DISKA, 1 GiB). Prej je
     prejem pisal do polnega diska (ENOSPC) in sele nato delno datoteko zbrisal - za trenutek je bil disk sistema poln
     (koncni pregled 19. 10. 2026). Polna rezerva (2 % diska, do 10 GiB) bi na velikem disku zavrnila tudi fotografijo,
@@ -381,7 +385,7 @@ def _dovolj_prostora(mapa: str, bajtov: int) -> bool:
         from core import link_viri
         return shutil.disk_usage(mapa).free - max(0, bajtov) >= link_viri.NAJMANJ_REZERVE_DISKA
     except (OSError, ImportError):
-        return True                      # prostora ne znamo izmeriti: kot prej (ENOSPC ostane varovalka)
+        return prejeto + max(0, bajtov) <= MEJA_BREZ_MERITVE
 
 
 def _odstrani(pot: str) -> None:
@@ -434,7 +438,7 @@ def _prevzem_enkrat(gostitelj: str, vrata: int, odtis: str, pot_huba: str, delno
                         return "znova", "prenos prepocasen", 0
                     if skupaj - preverjeno >= PROSTOR_NA_BAJTOV:
                         preverjeno = skupaj
-                        if not _dovolj_prostora(os.path.dirname(delno), 0):
+                        if not _dovolj_prostora(os.path.dirname(delno), 0, skupaj):
                             return "koncno", "ni prostora", 0
                     f.write(kos)
                     h.update(kos)

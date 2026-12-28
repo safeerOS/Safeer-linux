@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 from urllib.parse import urlsplit, urlunsplit
 
-from core import root_ukaz
+from core import dpkg_pot, root_ukaz
 
 from .signed_feed import _signature_ok
 
@@ -332,10 +332,11 @@ NAMESCENA_STANJA = ("ii", "iU", "iF")
 
 def stanje_deb(paket: str) -> str:
     """Prva dva znaka ${db:Status-Abbrev} ali '' (paketa ni, dpkg-query manjka ali je klic spodletel)."""
-    if not shutil.which("dpkg-query"):
+    dpkg = dpkg_pot.dpkg_query()
+    if not dpkg:
         return ""
     try:
-        r = subprocess.run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}", paket], capture_output=True, text=True,
+        r = subprocess.run([dpkg, "-W", "-f", "${db:Status-Abbrev}", paket], capture_output=True, text=True,
                            timeout=10)
     except Exception:  # noqa: BLE001
         return ""
@@ -407,7 +408,7 @@ def gostitelj_ima_deb() -> bool:
         return False
     try:
         # Isto pravilo kot namescen_deb: »${Status}«.endswith("installed") je stel tudi half-installed in not-installed.
-        r = subprocess.run(["flatpak-spawn", "--host", "dpkg-query", "-W", "-f", "${db:Status-Abbrev}", "safeer-os"],
+        r = subprocess.run(["flatpak-spawn", "--host", dpkg_pot.GOSTITELJ, "-W", "-f", "${db:Status-Abbrev}", "safeer-os"],
                            capture_output=True, text=True, timeout=10)
         return r.returncode == 0 and r.stdout[:2] in NAMESCENA_STANJA
     except Exception:

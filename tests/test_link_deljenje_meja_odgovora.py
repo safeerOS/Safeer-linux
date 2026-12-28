@@ -195,3 +195,16 @@ class NajmanjsaHitrost(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_neizmerljiv_disk_ima_zgornjo_mejo(monkeypatch, tmp_path):
+    """Ce prostora ni mogoce izmeriti, prejem ne sme biti brez meje (napovedana velikost in ze prejeto)."""
+    from core import link_deljenje as d
+
+    def brez_meritve(_):
+        raise OSError("statvfs")
+    monkeypatch.setattr(d.shutil, "disk_usage", brez_meritve)
+    meja = d.MEJA_BREZ_MERITVE
+    assert d._dovolj_prostora(str(tmp_path), meja)
+    assert not d._dovolj_prostora(str(tmp_path), meja + 1)
+    assert not d._dovolj_prostora(str(tmp_path), 0, prejeto=meja + 1)
