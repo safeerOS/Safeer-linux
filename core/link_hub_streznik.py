@@ -1259,8 +1259,7 @@ class Hub:
                 return None, napaka or "qr_ne_obstaja"
             return {"device_id": p["device_id"], "name": p["name"], "platform": p["platform"]}, None
 
-    def odobri_qr(self, qr_id: str, skrivnost: str, odobril_device_id: str, porok: str = "",
-                  samo_porok: bool = False) -> tuple:
+    def odobri_qr(self, qr_id: str, skrivnost: str, odobril_device_id: str, porok: str = "") -> tuple:
         po_kodi = None if (qr_id or "").strip() else self._qr_po_kodi(skrivnost)
         with self._zaklep:
             self._pocisti_qr()
@@ -1276,7 +1275,7 @@ class Hub:
             if not p["token"] and self._id_ze_v_krogu(p["device_id"]):
                 self._qr_prijave.pop(qr_id, None)
                 return None, "id_zaseden"
-            if not p["token"] and not porok and (samo_porok or not p["dokazan"]):
+            if not p["token"] and not porok and not p["dokazan"]:
                 return None, "rabi_poroka"      # prijava ostane: odobri jo lahko porok (glej _porok_ali_dokaz)
             if not p["token"]:
                 zeton = self._nov_zeton(p["device_id"], p["name"], porok=porok)
@@ -3952,8 +3951,7 @@ class _Obravnava(http.server.BaseHTTPRequestHandler):
             else:
                 podatki, napaka = self._hub.odobri_qr(
                     qr_id, skrivnost, (odobril or clan)[0],
-                    clan[1] if clan else self._hub.porok_zetona(self.headers.get("X-Safeer-Token") or ""),
-                    samo_porok=bool(clan))       # s podpisom doda napravo samo clan s polnim dostopom
+                    clan[1] if clan else self._hub.porok_zetona(self.headers.get("X-Safeer-Token") or ""))
             if not podatki:
                 if napaka in ("id_zaseden", "rabi_poroka"):
                     self._zaseden(napaka)

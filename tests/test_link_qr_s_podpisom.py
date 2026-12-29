@@ -46,13 +46,17 @@ class QrSPodpisom(unittest.TestCase):
         self.assertTrue(self.post("/cast/pair/qr/approve", self.telo("approve", qr_id, self.a, self.k_a))["approved"])
         self.assertTrue(self.zeton(qr_id, i))
 
-    def test_clan_brez_polnega_dostopa_ne_doda_niti_naprave_z_dokazom(self):
+    def test_clan_brez_polnega_dostopa_doda_samo_napravo_z_dokazom(self):
+        """Isto pravilo kot z zetonom (in kot na Androidu); brez dokaza kljuca se vedno rabi poroka."""
         for dokazana in (False, True):
             qr_id, i = self.prijava(dokazana)
             self.post("/cast/pair/qr/info", self.telo("info", qr_id, self.a, self.k_a))
-            o = self.post("/cast/pair/qr/approve", self.telo("approve", qr_id, self.a, self.k_a), pricakovano=409)
-            self.assertEqual(o["reason"], "rabi_poroka")
-            self.assertFalse(self.zeton(qr_id, i))
+            self.post("/cast/pair/qr/approve", self.telo("approve", qr_id, self.a, self.k_a),
+                      pricakovano=200 if dokazana else 409)
+            zeton = self.zeton(qr_id, i)
+            self.assertEqual(bool(zeton), dokazana)
+            if dokazana:
+                self.assertEqual(self.hub._porok_naprave(zeton), "")
 
     def test_zavrnitve(self):
         self.polni.add(self.a)
