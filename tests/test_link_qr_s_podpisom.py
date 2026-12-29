@@ -51,8 +51,9 @@ class QrSPodpisom(unittest.TestCase):
         for dokazana in (False, True):
             qr_id, i = self.prijava(dokazana)
             self.post("/cast/pair/qr/info", self.telo("info", qr_id, self.a, self.k_a))
-            self.post("/cast/pair/qr/approve", self.telo("approve", qr_id, self.a, self.k_a),
-                      pricakovano=200 if dokazana else 409)
+            o = self.post("/cast/pair/qr/approve", self.telo("approve", qr_id, self.a, self.k_a),
+                          pricakovano=200 if dokazana else 409)
+            self.assertEqual(o.get("reason"), None if dokazana else "rabi_poroka")
             zeton = self.zeton(qr_id, i)
             self.assertEqual(bool(zeton), dokazana)
             if dokazana:
